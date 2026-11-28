@@ -30,8 +30,11 @@ Notes:
 - Version parsing: semver edge cases
 
 ## Test Naming
-- Use descriptive names: `test_parse_manifest_with_flavors`, `test_resolve_conflict_nearest_wins`
-- Prefix with `test_` (Rust convention)
+- Use descriptive names: `parse_manifest_with_flavors`, `resolve_conflict_nearest_wins`
+- No `test_` prefix, in either location. The `#[test]` attribute already marks the function,
+  and inside `#[cfg(test)] mod tests` the prefix stutters. Keeping one rule for both locations
+  means a test that moves between them is never also renamed.
+- 99 tests still carry the prefix; the rename is tracked separately, not a drive-by.
 
 ## Assertions
 - Use `assert_eq!(actual, expected, "descriptive message")` for equality
