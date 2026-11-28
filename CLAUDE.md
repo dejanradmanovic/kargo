@@ -1,0 +1,150 @@
+# Kargo
+
+A fast, modern build and dependency management tool for Kotlin, written in Rust. Replaces
+Gradle's complexity with a single declarative `Kargo.toml` manifest while staying compatible
+with the Maven ecosystem.
+
+Converted from `.cursor/rules/` — those files are kept in sync for Cursor users. Crate-specific
+rules live in nested `CLAUDE.md` files under `crates/*/` and load when you work in that crate.
+
+## Commands
+
+```bash
+cargo build                                       # build all crates
+cargo test --workspace                            # run all tests
+cargo clippy --workspace --all-targets -- -D warnings   # lint (CI gate)
+cargo fmt --all -- --check                        # format check (CI gate)
+cargo run -- new my-app                           # exercise the CLI
+```
+
+CI runs `check`, `test` (ubuntu/macos/windows), `fmt`, `clippy`, and `coverage` with
+`RUSTFLAGS: -Dwarnings` on `dtolnay/rust-toolchain@stable`. Clippy and fmt are hard gates —
+run both before pushing.
+
+The MSRV lives in `[workspace.package].rust-version` — check there for the current floor rather
+than trusting a number quoted elsewhere. Dependency versions are the binding constraint: a dep
+bump can raise the floor and make the workspace refuse to build, so update `rust-version` and
+the README Prerequisites together when it moves.
+
+## Crate Architecture
+
+Dependency direction (arrows mean "depends on"):
+
+```
+kargo-cli -> kargo-ops -> kargo-core
+                       -> kargo-resolver -> kargo-maven -> kargo-core
+                       -> kargo-compiler -> kargo-toolchain
+                                         -> kargo-core
+                       -> kargo-lint     -> kargo-core
+                       -> kargo-plugin   -> kargo-core
+All crates -> kargo-util (shared utilities)
+```
+
+| Crate | Responsibility |
+|---|---|
+| `kargo-util` | Error types, FS helpers, process spawning, hashing, progress bars. No domain logic. |
+| `kargo-core` | Data types only (Manifest, Package, Workspace, Target, SourceSet, Dependency, Flavor, Variant, Profile, Config, Lockfile, VersionCatalog, Properties) plus parsing and serialization. No I/O beyond reading config files. |
+| `kargo-maven` | Maven repository protocol: POM parsing, metadata.xml, artifact download, checksums, auth, publishing. |
+| `kargo-resolver` | Dependency resolution algorithm. Uses kargo-maven for metadata. |
+| `kargo-compiler` | Kotlin compiler invocation, build cache, incremental builds, unit graph, job queue. |
+| `kargo-toolchain` | Kotlin/JDK download, version management, SDK discovery. No domain logic beyond toolchain management. |
+| `kargo-plugin` | Plugin system: Rhai scripting, subcommand discovery, hook dispatch. |
+| `kargo-lint` | Lint engine and formatter. Tree-sitter Kotlin parsing, rule execution. |
+| `kargo-ops` | High-level operations wiring multiple crates together. One function per CLI command. Depends on everything except kargo-cli. |
+| `kargo-cli` | Binary entry point. Clap parsing, delegates to kargo-ops. No business logic. |
+
+Hard constraints:
+
+- Never add a dependency from `kargo-core` to another `kargo-*` crate, except `kargo-util`.
+- Never add a dependency from `kargo-util` to another `kargo-*` crate.
+- `kargo-cli` depends only on `kargo-ops`, `kargo-core`, and `kargo-util`.
+- Keep `kargo-core` free of async code and network I/O.
+- If you need a new crate, discuss the boundary first.
+
+## Rust Conventions
+
+**Error handling**
+
+- `thiserror` for error type definitions in library crates; `miette` for user-facing reporting
+  with context and help text.
+- Never `.unwrap()` or `.expect()` in library code (anything other than `kargo-cli`) — use `?`
+  or return `Result`. In `kargo-cli`, `.expect()` is acceptable only in `main()` setup.
+- Propagate with `?`; add context via `.map_err()` or miette's `.wrap_err()`.
+
+**Logging**
+
+- Use `tracing` macros (`info!`, `debug!`, `warn!`, `error!`).
+- Never `println!`/`eprintln!` for diagnostics in library code. `println!` is fine in CLI
+  command handlers for user-facing output.
+
+**API design**
+
+- Prefer `&str` over `String` and `&Path` over `PathBuf` in parameters when ownership isn't needed.
+- Use `impl Into<String>` or `impl AsRef<Path>` for builder-pattern APIs.
+- Return owned types (`String`, `PathBuf`, `Vec`) from functions.
+
+**Types**
+
+- `BTreeMap` over `HashMap` wherever deterministic ordering matters (manifests, lockfiles,
+  serialization).
+- Derive `Debug, Clone, Serialize, Deserialize` on public data types.
+- `#[serde(rename_all = "kebab-case")]` for TOML field names.
+
+**Dependencies**
+
+- All external versions live in the workspace `[workspace.dependencies]`; individual crates
+  reference them with `.workspace = true`. Never pin a version in an individual crate manifest.
+
+## Testing
+
+**Placement.** The two Cursor rules disagreed here, and so does the tree: 18 files under
+`crates/*/src/` use inline `#[cfg(test)] mod tests`, while `kargo-cli`, `kargo-core`,
+`kargo-toolchain`, and `kargo-util` also have a `tests/` directory parallel to `src/`. The
+README states the convention as dedicated `tests/` directories. Until that is settled, follow
+whichever pattern the crate you are editing already uses, and don't convert existing tests
+as a drive-by.
+
+- Workspace-level integration tests: `tests/` at the repo root.
+- Fixtures (sample manifests, mock Maven repos): `tests/fixtures/` — small, each focused on one
+  scenario, named descriptively (`simple-jvm.toml`, `with-flavors.toml`,
+  `invalid-missing-name.toml`).
+- Sample projects for end-to-end runs: `tests/projects/` (`jvm-sample`, `ksp-sample`,
+  `kapt-sample`).
+
+**What to cover**
+
+- Manifest parsing, valid and invalid `Kargo.toml`
+- Environment interpolation (`${env:...}` substitution)
+- Dependency resolution: transitive deps, conflicts, scope propagation, exclusions
+- Maven protocol: POM parsing, metadata parsing, URL layout construction
+- CLI commands: snapshot testing for output
+- Version parsing: semver edge cases
+
+**Naming and assertions**
+
+- Descriptive `test_`-prefixed names: `test_parse_manifest_with_flavors`,
+  `test_resolve_conflict_nearest_wins`.
+- `assert_eq!(actual, expected, "descriptive message")` and `assert!(condition, "what went wrong")`.
+- For error cases assert `result.is_err()` and verify the message.
+
+## Commit Style
+
+Conventional Commits:
+
+```
+<type>(<scope>): <description>
+
+[optional body]
+```
+
+Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`.
+
+Scopes are crate names minus the `kargo-` prefix: `cli`, `core`, `ops`, `maven`, `resolver`,
+`compiler`, `plugin`, `lint`, `toolchain`, `util`. Omit the scope for workspace-wide changes.
+
+```
+feat(core): add flavor and variant types to manifest parsing
+fix(maven): handle missing checksum in POM metadata
+refactor(resolver): extract conflict resolution into separate module
+chore: update workspace dependencies
+```
