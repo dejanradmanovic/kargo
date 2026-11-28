@@ -49,7 +49,7 @@ optimization = true
 "#;
 
 #[test]
-fn test_parse_minimal_manifest() {
+fn parse_minimal_manifest() {
     let manifest = Manifest::parse_toml(MINIMAL_TOML).unwrap();
     assert_eq!(manifest.package.name, "test-app");
     assert_eq!(manifest.package.version, "0.1.0");
@@ -59,7 +59,7 @@ fn test_parse_minimal_manifest() {
 }
 
 #[test]
-fn test_parse_kmp_manifest() {
+fn parse_kmp_manifest() {
     let manifest = Manifest::parse_toml(KMP_TOML).unwrap();
     assert_eq!(manifest.package.name, "kmp-app");
     assert_eq!(manifest.package.description.as_deref(), Some("A KMP app"));
@@ -78,7 +78,7 @@ fn test_parse_kmp_manifest() {
 }
 
 #[test]
-fn test_parse_manifest_with_repositories() {
+fn parse_manifest_with_repositories() {
     let toml = r#"
 [package]
 name = "test"
@@ -93,7 +93,7 @@ central = "https://repo.maven.apache.org/maven2"
 }
 
 #[test]
-fn test_parse_manifest_missing_package_fails() {
+fn parse_manifest_missing_package_fails() {
     let toml = r#"
 [dependencies]
 foo = "bar"
@@ -103,7 +103,7 @@ foo = "bar"
 }
 
 #[test]
-fn test_parse_manifest_missing_name_fails() {
+fn parse_manifest_missing_name_fails() {
     let toml = r#"
 [package]
 version = "0.1.0"
@@ -114,13 +114,13 @@ kotlin = "2.3.0"
 }
 
 #[test]
-fn test_parse_manifest_empty_string_fails() {
+fn parse_manifest_empty_string_fails() {
     let result = Manifest::parse_toml("");
     assert!(result.is_err());
 }
 
 #[test]
-fn test_parse_manifest_with_toolchain() {
+fn parse_manifest_with_toolchain() {
     let toml = r#"
 [package]
 name = "test"
@@ -138,7 +138,7 @@ auto-download = false
 }
 
 #[test]
-fn test_parse_manifest_with_workspace() {
+fn parse_manifest_with_workspace() {
     let toml = r#"
 [package]
 name = "root"
@@ -154,13 +154,13 @@ members = ["app", "shared", "libs/*"]
 }
 
 #[test]
-fn test_parse_manifest_from_nonexistent_path() {
+fn parse_manifest_from_nonexistent_path() {
     let result = Manifest::from_path(std::path::Path::new("/nonexistent/Kargo.toml"));
     assert!(result.is_err());
 }
 
 #[test]
-fn test_parse_android_target_inline_style() {
+fn parse_android_target_inline_style() {
     let toml = r#"
 [package]
 name = "test"
@@ -182,7 +182,7 @@ ios-simulator-arm64 = {}
 }
 
 #[test]
-fn test_parse_android_target_section_style() {
+fn parse_android_target_section_style() {
     let toml = r#"
 [package]
 name = "test"

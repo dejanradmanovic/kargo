@@ -2,7 +2,7 @@ use kargo_util::fs::{ensure_dir, find_ancestor_with};
 use tempfile::TempDir;
 
 #[test]
-fn test_find_ancestor_with_direct() {
+fn find_ancestor_with_direct() {
     let tmp = TempDir::new().unwrap();
     std::fs::write(tmp.path().join("Kargo.toml"), "").unwrap();
     let result = find_ancestor_with(tmp.path(), "Kargo.toml");
@@ -10,7 +10,7 @@ fn test_find_ancestor_with_direct() {
 }
 
 #[test]
-fn test_find_ancestor_with_nested() {
+fn find_ancestor_with_nested() {
     let tmp = TempDir::new().unwrap();
     std::fs::write(tmp.path().join("Kargo.toml"), "").unwrap();
     let nested = tmp.path().join("a").join("b").join("c");
@@ -20,14 +20,14 @@ fn test_find_ancestor_with_nested() {
 }
 
 #[test]
-fn test_find_ancestor_with_not_found() {
+fn find_ancestor_with_not_found() {
     let tmp = TempDir::new().unwrap();
     let result = find_ancestor_with(tmp.path(), "NonExistent.file");
     assert_eq!(result, None);
 }
 
 #[test]
-fn test_ensure_dir_creates_nested() {
+fn ensure_dir_creates_nested() {
     let tmp = TempDir::new().unwrap();
     let deep = tmp.path().join("x").join("y").join("z");
     assert!(!deep.exists());
@@ -36,7 +36,7 @@ fn test_ensure_dir_creates_nested() {
 }
 
 #[test]
-fn test_ensure_dir_idempotent() {
+fn ensure_dir_idempotent() {
     let tmp = TempDir::new().unwrap();
     let dir = tmp.path().join("already");
     std::fs::create_dir(&dir).unwrap();

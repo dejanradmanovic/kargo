@@ -4,7 +4,7 @@ use std::path::Path;
 use tempfile::NamedTempFile;
 
 #[test]
-fn test_sha256_bytes_empty() {
+fn sha256_bytes_empty() {
     let hash = sha256_bytes(b"");
     assert_eq!(
         hash,
@@ -13,7 +13,7 @@ fn test_sha256_bytes_empty() {
 }
 
 #[test]
-fn test_sha256_bytes_hello() {
+fn sha256_bytes_hello() {
     let hash = sha256_bytes(b"hello");
     assert_eq!(
         hash,
@@ -22,14 +22,14 @@ fn test_sha256_bytes_hello() {
 }
 
 #[test]
-fn test_sha256_bytes_deterministic() {
+fn sha256_bytes_deterministic() {
     let a = sha256_bytes(b"kargo");
     let b = sha256_bytes(b"kargo");
     assert_eq!(a, b);
 }
 
 #[test]
-fn test_sha256_file_matches_bytes() {
+fn sha256_file_matches_bytes() {
     let mut tmp = NamedTempFile::new().unwrap();
     tmp.write_all(b"hello").unwrap();
     tmp.flush().unwrap();
@@ -39,14 +39,14 @@ fn test_sha256_file_matches_bytes() {
 }
 
 #[test]
-fn test_sha256_file_empty() {
+fn sha256_file_empty() {
     let tmp = NamedTempFile::new().unwrap();
     let hash = sha256_file(tmp.path()).unwrap();
     assert_eq!(hash, sha256_bytes(b""));
 }
 
 #[test]
-fn test_sha256_file_not_found() {
+fn sha256_file_not_found() {
     let result = sha256_file(Path::new("/nonexistent/path/file.txt"));
     assert!(result.is_err());
 }

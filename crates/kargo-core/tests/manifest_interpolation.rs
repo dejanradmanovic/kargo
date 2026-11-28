@@ -4,7 +4,7 @@ use tempfile::TempDir;
 use kargo_core::manifest::Manifest;
 
 #[test]
-fn test_from_path_resolves_env_references() {
+fn from_path_resolves_env_references() {
     let tmp = TempDir::new().unwrap();
 
     fs::write(
@@ -33,7 +33,7 @@ description = "${env:MY_APP_DESC}"
 }
 
 #[test]
-fn test_from_path_without_env_file_still_works() {
+fn from_path_without_env_file_still_works() {
     let tmp = TempDir::new().unwrap();
 
     fs::write(
@@ -52,7 +52,7 @@ kotlin = "2.3.0"
 }
 
 #[test]
-fn test_from_path_unresolved_env_refs_become_empty() {
+fn from_path_unresolved_env_refs_become_empty() {
     let tmp = TempDir::new().unwrap();
 
     fs::write(
@@ -72,7 +72,7 @@ description = "${env:NONEXISTENT_VAR_12345}"
 }
 
 #[test]
-fn test_from_path_env_used_in_repository_config() {
+fn from_path_env_used_in_repository_config() {
     let tmp = TempDir::new().unwrap();
 
     fs::write(

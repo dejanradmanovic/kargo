@@ -11,7 +11,7 @@ fn fixtures_dir() -> PathBuf {
 }
 
 #[test]
-fn test_load_env_from_fixture() {
+fn load_env_from_fixture() {
     let path = fixtures_dir().join("test.kargo.env");
     let env_vars = load_env_file(&path).unwrap();
 
@@ -28,7 +28,7 @@ fn test_load_env_from_fixture() {
 }
 
 #[test]
-fn test_interpolate_with_fixture_env() {
+fn interpolate_with_fixture_env() {
     let path = fixtures_dir().join("test.kargo.env");
     let env_overrides = load_env_file(&path).unwrap();
 
@@ -41,7 +41,7 @@ fn test_interpolate_with_fixture_env() {
 }
 
 #[test]
-fn test_interpolate_mixed_env_refs() {
+fn interpolate_mixed_env_refs() {
     let path = fixtures_dir().join("test.kargo.env");
     let env_overrides = load_env_file(&path).unwrap();
 

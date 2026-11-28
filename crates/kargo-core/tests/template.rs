@@ -7,28 +7,28 @@ use kargo_core::template::{interpolate, ProjectTemplate, TemplateContext, Templa
 use tempfile::TempDir;
 
 #[test]
-fn test_interpolate_replaces_known_vars() {
+fn interpolate_replaces_known_vars() {
     let ctx = TemplateContext::new("my-app", "2.3.0");
     let result = interpolate("name={{project_name}} kotlin={{kotlin_version}}", &ctx);
     assert_eq!(result, "name=my-app kotlin=2.3.0");
 }
 
 #[test]
-fn test_interpolate_unknown_var_left_intact() {
+fn interpolate_unknown_var_left_intact() {
     let ctx = TemplateContext::new("app", "2.3.0");
     let result = interpolate("{{unknown_var}}", &ctx);
     assert_eq!(result, "{{unknown_var}}");
 }
 
 #[test]
-fn test_interpolate_no_placeholders() {
+fn interpolate_no_placeholders() {
     let ctx = TemplateContext::new("app", "2.3.0");
     let result = interpolate("no placeholders here", &ctx);
     assert_eq!(result, "no placeholders here");
 }
 
 #[test]
-fn test_interpolate_custom_variable() {
+fn interpolate_custom_variable() {
     let mut ctx = TemplateContext::new("app", "2.3.0");
     ctx.set("custom_key", "custom_value");
     let result = interpolate("{{custom_key}}", &ctx);
@@ -36,7 +36,7 @@ fn test_interpolate_custom_variable() {
 }
 
 #[test]
-fn test_template_from_str_valid() {
+fn template_from_str_valid() {
     let toml = r##"
 [template]
 name = "test"
@@ -59,13 +59,13 @@ content = "Hello {{project_name}}"
 }
 
 #[test]
-fn test_template_from_str_invalid() {
+fn template_from_str_invalid() {
     let result = ProjectTemplate::parse_toml("not valid toml {{");
     assert!(result.is_err());
 }
 
 #[test]
-fn test_template_render_creates_all_files() {
+fn template_render_creates_all_files() {
     let toml = r##"
 [template]
 name = "test"
@@ -117,7 +117,7 @@ content = "fun main() = println(\"{{project_name}}\")"
 }
 
 #[test]
-fn test_render_core_only_skips_existing_and_omits_src() {
+fn render_core_only_skips_existing_and_omits_src() {
     let toml = r##"
 [template]
 name = "test"
@@ -171,7 +171,7 @@ content = "fun main() {}"
 }
 
 #[test]
-fn test_registry_loads_all_builtin_templates() {
+fn registry_loads_all_builtin_templates() {
     let registry = TemplateRegistry::new().unwrap();
     let names = registry.names();
     assert!(names.contains(&"jvm"));
@@ -183,7 +183,7 @@ fn test_registry_loads_all_builtin_templates() {
 }
 
 #[test]
-fn test_registry_get_returns_correct_template() {
+fn registry_get_returns_correct_template() {
     let registry = TemplateRegistry::new().unwrap();
     let jvm = registry.get("jvm").unwrap();
     assert_eq!(jvm.template.name, "jvm");
@@ -193,13 +193,13 @@ fn test_registry_get_returns_correct_template() {
 }
 
 #[test]
-fn test_registry_get_unknown_returns_none() {
+fn registry_get_unknown_returns_none() {
     let registry = TemplateRegistry::new().unwrap();
     assert!(registry.get("nonexistent").is_none());
 }
 
 #[test]
-fn test_registry_list_returns_descriptions() {
+fn registry_list_returns_descriptions() {
     let registry = TemplateRegistry::new().unwrap();
     let list = registry.list();
     assert_eq!(list.len(), 5);
@@ -210,7 +210,7 @@ fn test_registry_list_returns_descriptions() {
 }
 
 #[test]
-fn test_cmp_template_differs_from_kmp() {
+fn cmp_template_differs_from_kmp() {
     let registry = TemplateRegistry::new().unwrap();
     let kmp = registry.get("kmp").unwrap();
     let cmp = registry.get("cmp").unwrap();
@@ -243,7 +243,7 @@ fn test_cmp_template_differs_from_kmp() {
 }
 
 #[test]
-fn test_context_defaults_java_target_to_latest_lts() {
+fn context_defaults_java_target_to_latest_lts() {
     let ctx = TemplateContext::new("app", DEFAULT_KOTLIN_VERSION);
     assert_eq!(
         interpolate("{{java_target}}", &ctx),
@@ -253,14 +253,14 @@ fn test_context_defaults_java_target_to_latest_lts() {
 }
 
 #[test]
-fn test_context_java_target_is_overridable() {
+fn context_java_target_is_overridable() {
     let mut ctx = TemplateContext::new("app", DEFAULT_KOTLIN_VERSION);
     ctx.set("java_target", "17");
     assert_eq!(interpolate("{{java_target}}", &ctx), "17");
 }
 
 #[test]
-fn test_builtin_templates_do_not_hardcode_versions() {
+fn builtin_templates_do_not_hardcode_versions() {
     let registry = TemplateRegistry::new().unwrap();
     for name in registry.names() {
         let content = &registry.get(name).unwrap().manifest.content;
@@ -290,7 +290,7 @@ fn test_builtin_templates_do_not_hardcode_versions() {
 }
 
 #[test]
-fn test_builtin_templates_render_current_default_versions() {
+fn builtin_templates_render_current_default_versions() {
     let registry = TemplateRegistry::new().unwrap();
     let ctx = TemplateContext::new("my-app", DEFAULT_KOTLIN_VERSION);
 
