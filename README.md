@@ -271,7 +271,7 @@ graph LR
 
 ### Prerequisites
 
-- Rust 1.80+
+- Rust 1.91+
 - Cargo
 
 ### Build & Test
