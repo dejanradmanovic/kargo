@@ -164,6 +164,13 @@ merge. Test targets under `tests/` are excluded — they are test code, not code
 under test — and the exclusion is duplicated in `codecov.yml`, so change both
 together.
 
+The workspace does not meet this threshold yet, so expect the gate to fail
+until it does. `kargo-ops` is by far the largest gap; the
+[Codecov dashboard](https://app.codecov.io/gh/dejanradmanovic/kargo) has the
+current per-crate figures. Raising coverage toward 90% is the work the gate
+exists to prompt, so a pull request that adds tests to a thin module is always
+welcome.
+
 Codecov reports the same threshold on each pull request: one comment, updated in
 place on every push, plus inline annotations on uncovered lines in Files
 Changed. The patch status covers the lines the change touched, which is the
