@@ -11,23 +11,41 @@ path separator or a home directory layout will fail on one of them.
 
 ## Where tests go
 
-The tree currently uses both patterns, and that is a known inconsistency:
+One question decides it: **does the test need to reach something that is not
+`pub`?**
 
-- Eighteen files under `crates/*/src/` use inline `#[cfg(test)] mod tests`.
-- `kargo-cli`, `kargo-core`, `kargo-toolchain`, and `kargo-util` also have a
-  `tests/` directory beside `src/`.
+- **Yes** — it goes inline, in an `#[cfg(test)] mod tests` at the bottom of the
+  file that defines the item. A test for a private helper has nowhere else to live.
+- **No** — it goes in `crates/<crate>/tests/`, which cargo compiles as a separate
+  crate that links yours the way a real consumer does.
 
-**Follow whichever pattern the crate you are editing already uses.** Do not
-convert existing tests as a drive-by — a PR that moves tests and changes behavior
-is one nobody can review.
+That is the whole rule. Reach for "unit versus integration" and you will argue
+about the label; ask whether the test needs to see inside the module and you have
+an answer in five seconds.
 
 | Location | For |
 |---|---|
-| `crates/<crate>/src/**` inline | Unit tests of private functions |
-| `crates/<crate>/tests/` | Integration tests of a crate's public API |
-| `tests/` at the repo root | Cross-crate integration tests |
-| `tests/fixtures/` | Sample manifests and mock repository data |
-| `tests/projects/` | Whole sample projects for end-to-end runs |
+| `crates/<crate>/src/**` inline | Tests that touch non-`pub` items |
+| `crates/<crate>/tests/` | Everything else: public API, fixture-driven cases, CLI behavior |
+| `tests/fixtures/` | Sample manifests and mock repository data, shared across crates |
+| `tests/projects/` | Whole sample projects for end-to-end runs (no runner wired up yet) |
+
+Two things worth knowing about that table:
+
+The repo root has no test tier. The root `Cargo.toml` is a virtual workspace —
+`[workspace]` with no `[package]` — so cargo compiles nothing from a root
+`tests/*.rs`. `tests/fixtures/` and `tests/projects/` are data directories read by
+crate tests, not test targets. A cross-crate test belongs in the `tests/`
+directory of the crate that owns the entry point; CLI-level behavior goes in
+`crates/kargo-cli/tests/`, which drives the built binary through `assert_cmd`.
+
+Most modules in this workspace are declared `pub mod`, so a `tests/` test can
+reach almost everything. That means the split is about keeping source files
+readable and tests honest about the surface they exercise, not about encapsulation
+the compiler is enforcing for you.
+
+Do not convert existing tests as a drive-by. A PR that moves tests and changes
+behavior is one nobody can review — move them in a PR that does nothing else.
 
 ## Fixtures
 

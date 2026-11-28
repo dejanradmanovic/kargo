@@ -6,9 +6,20 @@ globs: ["**/*.rs", "tests/**"]
 # Testing Conventions
 
 ## Test Organization
-- Unit tests: in the tests folder which lives in parallel with the src folder
-- Integration tests: in `tests/` at workspace root
-- Test fixtures (sample Kargo.toml files, mock Maven repos): in `tests/fixtures/`
+
+One question decides placement: does the test need to reach something that is not `pub`?
+
+- Yes: inline `#[cfg(test)] mod tests` in the file that defines the item.
+- No: `crates/<crate>/tests/`, compiled as a separate crate that links yours like a consumer.
+
+Notes:
+- The repo root has no test tier — the root `Cargo.toml` is a virtual workspace, so cargo
+  compiles nothing from a root `tests/*.rs`. Cross-crate tests go in the `tests/` directory of
+  the crate owning the entry point; CLI behavior in `crates/kargo-cli/tests/` via `assert_cmd`.
+- Test fixtures (sample Kargo.toml files, mock Maven repos): `tests/fixtures/` — a data
+  directory read by crate tests, not a test target.
+- Sample projects for end-to-end runs: `tests/projects/`. No runner is wired up yet.
+- Don't convert existing tests as a drive-by; the migration is tracked separately.
 
 ## What to Test
 - Manifest parsing: valid and invalid Kargo.toml files
