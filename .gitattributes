@@ -1,0 +1,5 @@
+# Shell scripts must keep LF endings. With core.autocrlf=true (the common Windows
+# default) a checkout would otherwise rewrite them to CRLF, and a CRLF `#!` line
+# makes the hooks in .githooks/ unrunnable under sh.
+*.sh            text eol=lf
+.githooks/*     text eol=lf

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Pre-commit: the fast gates (format + lint), mirroring CI's `fmt` and `clippy` jobs.
+#
+# Bypass with `git commit --no-verify`, or disable with KARGO_SKIP_HOOKS=1.
+# Note: checks run against the working tree, not the staged snapshot, so keep
+# unrelated work-in-progress in mind when a check fails.
+set -u
+
+. "$(dirname "$0")/common.sh"
+
+hook_skipped pre-commit && exit 0
+
+enter_repo_root
+require_cargo
+
+failed=0
+
+run_step 'rustfmt  (cargo fmt --all -- --check)' \
+    'cargo fmt --all' \
+    cargo fmt --all -- --check || failed=1
+
+run_step 'clippy   (cargo clippy --workspace --all-targets -- -D warnings)' \
+    'address the lints above, or run: cargo clippy --workspace --all-targets --fix' \
+    cargo clippy --workspace --all-targets -- -D warnings || failed=1
+
+if [ "$failed" -ne 0 ]; then
+    printf '\npre-commit: checks failed; commit aborted.\n' >&2
+    printf 'To commit anyway: git commit --no-verify\n' >&2
+    exit 1
+fi
+
+printf '\npre-commit: all checks passed.\n'
