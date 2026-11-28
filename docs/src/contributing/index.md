@@ -59,8 +59,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 CI runs with `RUSTFLAGS: -Dwarnings` on `dtolnay/rust-toolchain@stable`. Clippy
-and fmt are hard gates — run both before pushing. Coverage is collected via
-`cargo-llvm-cov` and reported to Codecov, but does not block.
+and fmt are hard gates — run both before pushing. Coverage is a hard gate too:
+`cargo-llvm-cov` measures the workspace and the job fails below 90% line
+coverage. See [Testing](testing.md#coverage).
 
 ## Finding something to work on
 

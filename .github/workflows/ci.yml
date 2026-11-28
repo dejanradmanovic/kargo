@@ -6,6 +6,11 @@ on:
   push:
     branches: [main]
 
+# No job here writes to the repository. The Codecov comment and annotations
+# come from the Codecov GitHub App, not from this token.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -Dwarnings
@@ -63,10 +68,24 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
+      # This job is a required status check on `main`, so --fail-under-lines is
+      # what blocks a merge. The regex keeps test targets out of the measurement
+      # and must stay in sync with the `ignore` list in codecov.yml.
       - name: Generate coverage
-        run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+        run: |
+          cargo llvm-cov --workspace \
+            --ignore-filename-regex '(^|/)tests/' \
+            --fail-under-lines 90 \
+            --lcov --output-path lcov.info
+      # Uploads even when the gate fails, so the comment and annotations can
+      # show which lines are missing.
       - name: Upload to Codecov
+        if: always()
         uses: codecov/codecov-action@v6
         with:
           files: lcov.info
-          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
+          # Protected branches reject tokenless uploads, and suppressing that
+          # error is why coverage reached nobody. Fork pull requests cannot read
+          # secrets, so stay lenient there.
+          fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}

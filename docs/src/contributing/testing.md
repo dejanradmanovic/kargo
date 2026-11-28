@@ -150,12 +150,29 @@ under test. A `#[cfg(unix)]` test is one CI matrix leg's worth of coverage.
 
 ## Coverage
 
+Coverage gates at **90% line coverage** across the workspace. Reproduce the CI
+measurement locally with the same flags the `Coverage` job uses:
+
 ```bash
-cargo llvm-cov --workspace --lcov --output-path lcov.info
+cargo llvm-cov --workspace \
+  --ignore-filename-regex '(^|/)tests/' \
+  --fail-under-lines 90
 ```
 
-CI reports to Codecov but does not gate on it. Coverage is a diagnostic — a module
-with none is worth a look; a percentage target is worth nothing.
+The `Coverage` job is a required status check, so falling below 90% blocks the
+merge. Test targets under `tests/` are excluded — they are test code, not code
+under test — and the exclusion is duplicated in `codecov.yml`, so change both
+together.
+
+Codecov reports the same threshold on each pull request: one comment, updated in
+place on every push, plus inline annotations on uncovered lines in Files
+Changed. The patch status covers the lines the change touched, which is the
+number worth reading on a review — a change that adds uncovered lines is the
+case the gate exists to catch.
+
+Treat the percentage as a floor, not a goal. Hitting 90% by testing what is easy
+to test is how a suite becomes expensive to maintain and bad at finding bugs; a
+module with no coverage at all is still the strongest signal on the report.
 
 ## Next
 

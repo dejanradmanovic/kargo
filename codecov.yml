@@ -1,0 +1,46 @@
+# The gate that blocks a merge is `--fail-under-lines` in the Coverage job,
+# which is already a required status check on `main`. The statuses here mirror
+# that threshold so the PR comment and the blocking check report the same
+# number; they are not required contexts themselves.
+#
+# The comment and the inline annotations are posted by the Codecov GitHub App,
+# not by the upload step's token. If they stop appearing, check the App
+# installation before this file.
+
+codecov:
+  require_ci_to_pass: false
+
+coverage:
+  precision: 2
+  round: down
+  range: "90...100"
+
+  status:
+    project:
+      default:
+        target: 90%
+        threshold: 0%
+        if_ci_failed: error
+    patch:
+      default:
+        target: 90%
+        threshold: 0%
+        if_ci_failed: error
+
+comment:
+  layout: "condensed_header, diff, flags, components, condensed_files, condensed_footer"
+  # `default` edits the existing comment in place; `new` and `spammy` repost on
+  # every push, which is how a coverage bot gets muted.
+  behavior: default
+  require_changes: false
+  require_base: false
+  require_head: true
+
+github_checks:
+  annotations: true
+
+# Must stay in sync with --ignore-filename-regex in .github/workflows/ci.yml,
+# or the blocking gate and the reported number will disagree.
+ignore:
+  - "crates/*/tests/**"
+  - "tests/**"
