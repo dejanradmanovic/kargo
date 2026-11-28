@@ -5,8 +5,9 @@
 //! reference them through `{{variable}}` placeholders rather than hardcoding
 //! versions, so bumping a release only means editing this file.
 //!
-//! When bumping any of these, re-check the corresponding snippets in
-//! `docs/USER_GUIDE.md` and `docs/ARCHITECTURE.md`.
+//! When bumping any of these, re-check the corresponding snippets in the book
+//! under `docs/src/` — in particular `getting-started/templates.md`,
+//! `reference/targets.md`, and the manifest examples in `guide/manifest.md`.
 
 /// Default Kotlin version.
 ///

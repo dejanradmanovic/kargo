@@ -13,7 +13,7 @@ reading config files; no async, no network. See the root `CLAUDE.md` for workspa
 
 1. Add it to the appropriate struct in `src/manifest.rs`.
 2. Mark it `#[serde(default)]` if optional, so existing `Kargo.toml` files stay valid.
-3. Add it to the `Kargo.toml` examples in `docs/ARCHITECTURE.md`.
+3. Add it to the manifest reference at `docs/src/reference/manifest.md`.
 4. If it supports `${env:...}` interpolation, document that.
 
 ## Validation

@@ -1,0 +1,174 @@
+# Global Configuration
+
+> **Status:** 🟢 The file is read and most keys are honored. ⚪ Remote cache keys parse but have no transport yet, and `[lint]` / `[format]` defaults await the linter.
+
+`~/.kargo/config.toml` holds machine-wide settings: parallelism, cache location,
+credentials, toolchain preferences. On Windows, `%USERPROFILE%\.kargo\config.toml`.
+
+Project settings in `Kargo.toml` always win. Global config is for what belongs to
+the *machine*, not the project — nothing here should be required for a checkout to
+build.
+
+## A complete example
+
+```toml
+[build]
+jobs = 8
+default-target = "jvm"
+
+[repositories]
+google = "https://maven.google.com"
+internal = "https://nexus.example.com/repository/maven-public"
+
+[credentials.my-nexus]
+username = "deploy"
+token-cmd = "op read 'op://Dev/Nexus/token'"
+
+[cache]
+dir = "~/.kargo/build-cache"
+max-size = "10GB"
+remote = "https://cache.example.com/kargo"
+remote-auth = "${env:KARGO_CACHE_TOKEN}"
+remote-push = false
+
+[toolchain]
+kotlin-mirror = "https://mirror.example.com/kotlin/releases"
+auto-download = true
+jdk = "/usr/lib/jvm/java-25-openjdk"
+
+[lint]
+default-rules = ["naming", "style"]
+
+[format]
+style = "official"
+```
+
+## `[build]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `jobs` | integer | CPU count | Parallel compilation jobs. |
+| `default-target` | string | none | Target used when a project declares several and you pass no `--target`. |
+
+Lower `jobs` on a machine where builds compete with other work; raise it on a
+dedicated builder.
+
+## `[repositories]`
+
+A map of name to URL, merged with each project's `[repositories]`. For
+repositories every project on this machine should see — an internal mirror, for
+instance.
+
+```toml
+[repositories]
+internal = "https://nexus.example.com/repository/maven-public"
+```
+
+Credentials do not belong here. Use `[credentials]`.
+
+## `[credentials]`
+
+Named credential sets that a project references by name, so a shared manifest
+never needs to know how your machine stores secrets.
+
+```toml
+[credentials.my-nexus]
+username = "deploy"
+password = "literal-but-please-do-not"
+
+[credentials.ci-registry]
+username = "ci"
+token-cmd = "secret-tool lookup service registry"
+```
+
+| Key | Type | Description |
+|---|---|---|
+| `username` | string | Basic auth user. |
+| `password` | string | Basic auth password or token. |
+| `token-cmd` | string | Command whose stdout is the credential. |
+
+```toml
+# in a project's Kargo.toml
+[repositories]
+internal = { url = "https://nexus.example.com/maven", auth = "my-nexus" }
+```
+
+Prefer `token-cmd`. It keeps the secret in your password manager rather than in a
+plaintext file, and it works with anything that has a CLI — 1Password, `pass`,
+`secret-tool`, Vault.
+
+## `[cache]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `dir` | string | `~/.kargo/build-cache` | Local build cache location. |
+| `max-size` | string | `10GB` | LRU eviction threshold. `"500MB"`, `"10GB"`. |
+| `remote` | string | none | ⚪ Remote cache base URL. |
+| `remote-auth` | string | none | ⚪ Bearer token for the remote cache. |
+| `remote-push` | bool | `false` | ⚪ Whether this machine uploads. |
+
+Keep `remote-push = false` on developer machines. A cache any client can write to
+lets whoever can push an entry decide what your next build compiles to.
+
+See [The Build Cache](../guide/build-cache.md).
+
+## `[toolchain]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `kotlin-mirror` | string | JetBrains releases | Alternative download source. |
+| `auto-download` | bool | `true` | Fetch missing toolchains automatically. |
+| `jdk` | string | discovered | A major version, or an absolute path. |
+
+`auto-download = false` is the air-gapped setting: builds then fail naming the
+missing version instead of attempting a download.
+
+See [Toolchains](../guide/toolchains.md).
+
+## `[lint]` and `[format]`
+
+> ⚪ Defaults for projects that declare none. Awaiting the linter.
+
+```toml
+[lint]
+default-rules = ["naming", "style"]
+
+[format]
+style = "official"
+```
+
+## Precedence
+
+For any setting, later wins:
+
+1. `~/.kargo/config.toml`
+2. `Kargo.toml`
+3. `.kargo.env` (for `${env:…}` values)
+4. The process environment
+5. Command-line flags
+
+So `kargo build --offline` beats any configured value, and a project that pins
+`[toolchain] jdk` beats your machine's default.
+
+## Inspecting
+
+```bash
+kargo self info     # paths, versions, sizes
+kargo env           # resolved environment, secrets masked
+```
+
+## Paths
+
+| Path | Contents |
+|---|---|
+| `~/.kargo/config.toml` | This file |
+| `~/.kargo/toolchains/` | Kotlin compilers, managed JDKs, Android SDK |
+| `~/.kargo/cache/` | Maven artifacts, in Maven layout |
+| `~/.kargo/build-cache/` | Compiled output, content-addressed |
+
+`~` is expanded in `dir` values.
+
+## Next
+
+- [Manifest Format](manifest.md) — per-project settings
+- [Secrets and Environment](../guide/secrets.md)
