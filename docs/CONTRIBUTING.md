@@ -38,6 +38,11 @@ cargo --version
    cargo run -- <command>
    ```
 
+5. **Enable the git hooks** (see [Git Hooks](#git-hooks))
+   ```bash
+   git config core.hooksPath .githooks
+   ```
+
 ## Project Structure
 
 Kargo is a Rust workspace with 10 crates. Each has a focused role:
@@ -123,6 +128,32 @@ docs(util): document progress API
 test(maven): add POM metadata parsing tests
 chore(deps): bump tokio to 1.x
 ```
+
+## Git Hooks
+
+The repo ships hooks in [`.githooks/`](../.githooks) that run the same gates as CI, so
+problems surface before you open a PR. Enable them once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+| Hook | Runs | Typical cost (warm cache) |
+|------|------|---------------------------|
+| `pre-commit` | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` | ~10s |
+| `pre-push` | the above plus `cargo test --workspace` | ~25s |
+
+Notes:
+
+- **Bypassing:** `git commit --no-verify` / `git push --no-verify` for a single command,
+  or `KARGO_SKIP_HOOKS=1` to disable the hooks for an invocation.
+- **Formatting is checked, not applied** — the hooks never rewrite your files. When the
+  format check fails, run `cargo fmt --all`.
+- **Checks see the working tree**, not the staged snapshot, so a failure may come from
+  unstaged work in progress.
+- A push that only deletes remote refs skips the `pre-push` checks.
+- The hooks call plain `cargo`, so they honor `rustup`'s toolchain selection. Set
+  `RUSTUP_TOOLCHAIN` if this repo needs a toolchain other than your default.
 
 ## Pull Request Process
 
