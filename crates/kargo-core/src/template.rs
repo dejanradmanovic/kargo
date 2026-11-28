@@ -11,6 +11,11 @@ use std::path::Path;
 
 use kargo_util::errors::KargoError;
 
+use crate::defaults::{
+    DEFAULT_ANDROID_COMPILE_SDK, DEFAULT_ANDROID_MIN_SDK, DEFAULT_ANDROID_TARGET_SDK,
+    DEFAULT_JAVA_TARGET,
+};
+
 /// Metadata about a project template (name, description).
 #[derive(Debug, Clone, Deserialize)]
 pub struct TemplateMeta {
@@ -55,10 +60,27 @@ pub struct TemplateContext {
 
 impl TemplateContext {
     /// Create a context with the standard project variables.
+    ///
+    /// Every version other than `kotlin_version` is seeded from
+    /// [`crate::defaults`]; override any of them with
+    /// [`TemplateContext::set`] if a project needs different values.
     pub fn new(project_name: &str, kotlin_version: &str) -> Self {
         let mut vars = BTreeMap::new();
         vars.insert("project_name".to_string(), project_name.to_string());
         vars.insert("kotlin_version".to_string(), kotlin_version.to_string());
+        vars.insert("java_target".to_string(), DEFAULT_JAVA_TARGET.to_string());
+        vars.insert(
+            "android_min_sdk".to_string(),
+            DEFAULT_ANDROID_MIN_SDK.to_string(),
+        );
+        vars.insert(
+            "android_target_sdk".to_string(),
+            DEFAULT_ANDROID_TARGET_SDK.to_string(),
+        );
+        vars.insert(
+            "android_compile_sdk".to_string(),
+            DEFAULT_ANDROID_COMPILE_SDK.to_string(),
+        );
         Self { vars }
     }
 

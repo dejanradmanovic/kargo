@@ -73,16 +73,16 @@ Use `kargo init` to add Kargo to an existing project without generating source f
 [package]
 name = "my-app"
 version = "0.1.0"
-kotlin = "2.3.0"
+kotlin = "2.4.21"
 
 [targets.jvm]
-java-target = "21"
+java-target = "25"
 
 [dependencies]
 kotlinx-coroutines = "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0"
 
 [dev-dependencies]
-kotlin-test = "org.jetbrains.kotlin:kotlin-test:2.3.0"
+kotlin-test = "org.jetbrains.kotlin:kotlin-test:2.4.21"
 ```
 
 ### Compose Multiplatform
@@ -91,11 +91,11 @@ kotlin-test = "org.jetbrains.kotlin:kotlin-test:2.3.0"
 [package]
 name = "my-cmp-app"
 version = "0.1.0"
-kotlin = "2.3.0"
+kotlin = "2.4.21"
 
 [targets]
-jvm = { java-target = "21" }
-android = { min-sdk = 24, target-sdk = 35, compile-sdk = 35 }
+jvm = { java-target = "25" }
+android = { min-sdk = 24, target-sdk = 36, compile-sdk = 36 }
 ios-arm64 = {}
 ios-simulator-arm64 = {}
 
@@ -167,9 +167,9 @@ kargo test --coverage            # With coverage
 ### Toolchain
 
 ```bash
-kargo toolchain install 2.3.0    # Install Kotlin version
+kargo toolchain install 2.4.21    # Install Kotlin version
 kargo toolchain list             # List installed
-kargo toolchain use 2.3.0        # Set default
+kargo toolchain use 2.4.21        # Set default
 ```
 
 ### Environment & Secrets

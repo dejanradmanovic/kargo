@@ -1,4 +1,5 @@
 use assert_cmd::Command;
+use kargo_core::defaults::{DEFAULT_JAVA_TARGET, DEFAULT_KOTLIN_VERSION};
 use predicates::prelude::*;
 use std::fs;
 use tempfile::TempDir;
@@ -38,8 +39,12 @@ fn test_new_jvm_project() {
     let manifest = fs::read_to_string(project_dir.join("Kargo.toml")).unwrap();
     assert!(manifest.contains(&format!("name = \"{project_name}\"")));
     assert!(manifest.contains("group = \"com.example\""));
-    assert!(manifest.contains("kotlin = \"2.3.0\""));
+    assert!(manifest.contains(&format!("kotlin = \"{DEFAULT_KOTLIN_VERSION}\"")));
     assert!(manifest.contains("[targets.jvm]"));
+    assert!(manifest.contains(&format!("java-target = \"{DEFAULT_JAVA_TARGET}\"")));
+    assert!(manifest.contains(&format!(
+        "kotlin-test = \"org.jetbrains.kotlin:kotlin-test:{DEFAULT_KOTLIN_VERSION}\""
+    )));
 
     let main_kt =
         fs::read_to_string(project_dir.join("src/main/kotlin/com/example/Main.kt")).unwrap();

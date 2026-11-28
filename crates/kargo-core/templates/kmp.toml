@@ -11,7 +11,7 @@ version = "0.1.0"
 kotlin = "{{kotlin_version}}"
 
 [targets]
-jvm = { java-target = "21" }
+jvm = { java-target = "{{java_target}}" }
 ios-arm64 = {}
 ios-simulator-arm64 = {}
 

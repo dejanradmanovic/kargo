@@ -7,10 +7,8 @@
 //!
 //! This crate is intentionally free of async code and network I/O.
 
-/// Default Kotlin version used when scaffolding new projects.
-pub const DEFAULT_KOTLIN_VERSION: &str = "2.3.0";
-
 pub mod config;
+pub mod defaults;
 pub mod dependency;
 pub mod flavor;
 pub mod lockfile;

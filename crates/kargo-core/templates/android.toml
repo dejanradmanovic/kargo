@@ -11,9 +11,9 @@ version = "0.1.0"
 kotlin = "{{kotlin_version}}"
 
 [targets.android]
-min-sdk = 24
-target-sdk = 35
-compile-sdk = 35
+min-sdk = {{android_min_sdk}}
+target-sdk = {{android_target_sdk}}
+compile-sdk = {{android_compile_sdk}}
 
 [dependencies]
 
