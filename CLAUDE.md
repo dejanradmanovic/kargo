@@ -97,19 +97,24 @@ Hard constraints:
 
 ## Testing
 
-**Placement.** The two Cursor rules disagreed here, and so does the tree: 18 files under
-`crates/*/src/` use inline `#[cfg(test)] mod tests`, while `kargo-cli`, `kargo-core`,
-`kargo-toolchain`, and `kargo-util` also have a `tests/` directory parallel to `src/`. The
-README states the convention as dedicated `tests/` directories. Until that is settled, follow
-whichever pattern the crate you are editing already uses, and don't convert existing tests
-as a drive-by.
+**Placement.** One question decides it: does the test need to reach something that is not
+`pub`? If yes, it goes inline in an `#[cfg(test)] mod tests` in the file defining the item. If
+no, it goes in `crates/<crate>/tests/`, which cargo compiles as a separate crate linking yours
+the way a real consumer does.
 
-- Workspace-level integration tests: `tests/` at the repo root.
+The tree does not fully match this yet — 18 files under `crates/*/src/` have inline test mods,
+of which 14 touch no private item and are slated to move. Don't convert existing tests as a
+drive-by; the migration is tracked separately.
+
+- The repo root has no test tier. The root `Cargo.toml` is a virtual workspace, so cargo
+  compiles nothing from a root `tests/*.rs`. A cross-crate test belongs in the `tests/`
+  directory of the crate owning the entry point; CLI behavior goes in `crates/kargo-cli/tests/`
+  via `assert_cmd`.
 - Fixtures (sample manifests, mock Maven repos): `tests/fixtures/` — small, each focused on one
   scenario, named descriptively (`simple-jvm.toml`, `with-flavors.toml`,
-  `invalid-missing-name.toml`).
+  `invalid-missing-name.toml`). A data directory, not a test target.
 - Sample projects for end-to-end runs: `tests/projects/` (`jvm-sample`, `ksp-sample`,
-  `kapt-sample`).
+  `kapt-sample`). No runner is wired up to these yet.
 
 **What to cover**
 
