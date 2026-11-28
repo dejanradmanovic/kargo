@@ -1,6 +1,6 @@
 # Working on the Docs
 
-This book is [mdBook](https://rust-lang.github.io/mdBook/): plain Markdown files
+The documentation site is [mdBook](https://rust-lang.github.io/mdBook/): plain Markdown files
 plus a navigation file, built to static HTML and published to GitHub Pages.
 
 ## Build it locally
@@ -78,9 +78,9 @@ Mark individual sections too when a page is mixed:
 in the same PR that changes what works, and keep the per-page markers consistent
 with it.
 
-## Writing for this book
+## Writing for these docs
 
-**Document the design, not the current state.** This book describes Kargo as it is
+**Document the design, not the current state.** These docs describe Kargo as it is
 being built to be; the status markers carry the difference. A planned feature is
 documented fully, in the present tense, with its marker — not hedged into
 vagueness.
@@ -98,7 +98,7 @@ document.
 
 **Keep the architecture in its place.** [How Kargo
 Works](../design/lifecycle.md) exists for people debugging something surprising.
-It is not the point of the book, and user-facing pages should not require it.
+It is not the point of the site, and user-facing pages should not require it.
 
 ## Conventions
 
@@ -127,7 +127,7 @@ diagram source stays visible as code, which still reads.
 
 ## Publishing
 
-`.github/workflows/docs.yml` builds the book on every push to `main` and deploys
+`.github/workflows/docs.yml` builds the site on every push to `main` and deploys
 to GitHub Pages. Pull requests build it without deploying, so a broken
 `SUMMARY.md` or a missing page fails the PR.
 
@@ -154,4 +154,4 @@ inside pages — only `SUMMARY.md` entries.
 | `crates/*/CLAUDE.md` | Crate-local conventions. |
 
 Keep `README.md` short. It should orient a newcomer and send them here, not
-duplicate the book.
+duplicate the docs.

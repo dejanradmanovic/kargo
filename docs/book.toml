@@ -1,5 +1,5 @@
 [book]
-title = "The Kargo Book"
+title = "Kargo"
 description = "Kargo is a fast, modern build and dependency management tool for Kotlin, written in Rust."
 authors = ["The Kargo contributors"]
 language = "en"
@@ -13,13 +13,13 @@ build-dir = "book"
 create-missing = false
 
 [output.html]
-default-theme = "rust"
+default-theme = "light"
 preferred-dark-theme = "navy"
 git-repository-url = "https://github.com/dejanradmanovic/kargo"
 git-repository-icon = "fa-github"
 edit-url-template = "https://github.com/dejanradmanovic/kargo/edit/main/docs/{path}"
 additional-css = ["theme/custom.css"]
-additional-js = ["theme/mermaid-init.js"]
+additional-js = ["theme/mermaid-init.js", "theme/ui.js"]
 no-section-label = false
 hash-files = true
 

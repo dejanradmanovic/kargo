@@ -1,10 +1,23 @@
-# Kargo
+<p align="center">
+  <img src="docs/src/assets/kargo-logo.svg" alt="Kargo" width="248" height="64">
+</p>
 
-A fast, modern build and dependency management tool for Kotlin, written in Rust.
+<h1 align="center">Kargo</h1>
+
+<p align="center">
+  A fast, modern build and dependency management tool for Kotlin, written in Rust.
+</p>
+
+<p align="center">
+  <a href="https://dejanradmanovic.github.io/kargo/"><strong>Documentation</strong></a> ·
+  <a href="https://dejanradmanovic.github.io/kargo/getting-started/installation.html">Getting Started</a> ·
+  <a href="https://dejanradmanovic.github.io/kargo/reference/commands.html">Commands</a> ·
+  <a href="https://dejanradmanovic.github.io/kargo/status.html">Status</a>
+</p>
+
+---
 
 Inspired by [Cargo](https://doc.rust-lang.org/cargo/), Kargo replaces Gradle's complexity with a single declarative `Kargo.toml` manifest while staying fully compatible with the Maven ecosystem.
-
-**📖 [Documentation](https://dejanradmanovic.github.io/kargo/)** · [Getting Started](https://dejanradmanovic.github.io/kargo/getting-started/installation.html) · [Command Reference](https://dejanradmanovic.github.io/kargo/reference/commands.html) · [Implementation Status](https://dejanradmanovic.github.io/kargo/status.html)
 
 > **Status:** Pre-1.0 and under active development. Project scaffolding, toolchain management, Maven resolution, and JVM compilation work today; multiplatform builds, flavors, linting, and publishing are in progress. The [Implementation Status](https://dejanradmanovic.github.io/kargo/status.html) page tracks every feature.
 
@@ -89,7 +102,7 @@ Full details in the **[Command Reference](https://dejanradmanovic.github.io/karg
 
 ## Documentation
 
-The [Kargo Book](https://dejanradmanovic.github.io/kargo/) is the complete documentation:
+The [Kargo documentation](https://dejanradmanovic.github.io/kargo/) covers everything:
 
 - **[Getting Started](https://dejanradmanovic.github.io/kargo/getting-started/installation.html)** — install, scaffold, understand the layout
 - **[Using Kargo](https://dejanradmanovic.github.io/kargo/guide/manifest.html)** — task-oriented guides: dependencies, building, testing, multiplatform, flavors, CI

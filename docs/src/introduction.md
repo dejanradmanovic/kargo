@@ -1,8 +1,42 @@
-# The Kargo Book
+<div class="k-hero">
+  <img class="k-hero-logo" src="assets/kargo-mark.svg" alt="" width="56" height="56">
+  <span class="k-hero-eyebrow">Pre-1.0 &middot; <b>Phase 5 in progress</b></span>
 
-Kargo is a build and dependency management tool for Kotlin, written in Rust. One
-declarative `Kargo.toml` file describes your whole project — targets, dependencies,
-flavors, lint rules, publishing — and a single native binary builds it.
+# Kargo
+
+  <p class="k-hero-lede">
+    A build and dependency management tool for Kotlin, written in Rust.
+    One declarative <code>Kargo.toml</code> describes your whole project,
+    and a single native binary builds it.
+  </p>
+  <div class="k-hero-actions">
+    <a class="k-btn k-btn-primary" href="getting-started/installation.html">Get started &rarr;</a>
+    <a class="k-btn k-btn-ghost" href="status.html">Implementation status</a>
+  </div>
+</div>
+
+<div class="k-cards">
+  <a class="k-card" href="getting-started/first-project.html">
+    <span class="k-card-icon">◆</span>
+    <span class="k-card-title">Your first project</span>
+    <p>Scaffold, run, add a dependency, and ship a release build in ten minutes.</p>
+  </a>
+  <a class="k-card" href="guide/manifest.html">
+    <span class="k-card-icon">▦</span>
+    <span class="k-card-title">Using Kargo</span>
+    <p>Task-oriented guides: dependencies, builds, tests, multiplatform, CI.</p>
+  </a>
+  <a class="k-card" href="reference/commands.html">
+    <span class="k-card-icon">▤</span>
+    <span class="k-card-title">Reference</span>
+    <p>Every command, manifest key, target, and environment variable.</p>
+  </a>
+  <a class="k-card" href="guide/from-gradle.html">
+    <span class="k-card-icon">↔</span>
+    <span class="k-card-title">Coming from Gradle</span>
+    <p>Concept and command mapping, and what deliberately does not translate.</p>
+  </a>
+</div>
 
 If you have used [Cargo], you already know how Kargo feels:
 
@@ -52,7 +86,7 @@ programmable task graphs, Gradle is the right tool and Kargo will not replace it
 - **Compose Multiplatform** developers who want one target list, not one plugin per target.
 - **Android-adjacent** projects that need build flavors without the whole Android Gradle Plugin.
 
-## How this book is organized
+## How these docs are organized
 
 - **[Getting Started](getting-started/installation.md)** — install Kargo, create a project,
   understand the layout it generates.
@@ -66,7 +100,7 @@ programmable task graphs, Gradle is the right tool and Kargo will not replace it
 
 ## A note on status
 
-Kargo is pre-1.0 and under active development. This book documents the tool Kargo is
+Kargo is pre-1.0 and under active development. These docs describe the tool Kargo is
 being built to be — it is the specification the implementation works toward, not a
 report on what compiled this morning. Features that do not fully exist yet are
 marked, so you can tell the difference at a glance:
@@ -84,7 +118,7 @@ of truth when a page and your terminal disagree.
 ## Getting help
 
 - **Issues and discussion** — [github.com/dejanradmanovic/kargo](https://github.com/dejanradmanovic/kargo)
-- **Something wrong in this book?** Every page has an edit link in the top-right corner.
+- **Something wrong here?** Every page has an edit link in the top-right corner.
 - **Stuck?** [Troubleshooting](guide/troubleshooting.md) covers the common failures.
 
 ## License

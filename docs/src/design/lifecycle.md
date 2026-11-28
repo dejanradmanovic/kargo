@@ -7,13 +7,13 @@ not required reading.
 
 ```mermaid
 graph TD
-    LOAD["1. Load manifest"] --> VARIANTS["2. Resolve variants"]
-    VARIANTS --> RESOLVE["3. Resolve dependencies"]
-    RESOLVE --> FETCH["4. Fetch artifacts"]
-    FETCH --> PLAN["5. Plan the unit graph"]
-    PLAN --> CODEGEN["6. Generate code"]
-    CODEGEN --> COMPILE["7. Compile"]
-    COMPILE --> PACKAGE["8. Package"]
+    LOAD["1 · Load manifest"] --> VARIANTS["2 · Resolve variants"]
+    VARIANTS --> RESOLVE["3 · Resolve dependencies"]
+    RESOLVE --> FETCH["4 · Fetch artifacts"]
+    FETCH --> PLAN["5 · Plan the unit graph"]
+    PLAN --> CODEGEN["6 · Generate code"]
+    CODEGEN --> COMPILE["7 · Compile"]
+    COMPILE --> PACKAGE["8 · Package"]
 ```
 
 The order is fixed. Kargo has no user-defined task graph, which is the trade it
