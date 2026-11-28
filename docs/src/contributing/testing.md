@@ -44,8 +44,11 @@ reach almost everything. That means the split is about keeping source files
 readable and tests honest about the surface they exercise, not about encapsulation
 the compiler is enforcing for you.
 
-Do not convert existing tests as a drive-by. A PR that moves tests and changes
-behavior is one nobody can review — move them in a PR that does nothing else.
+Do not convert existing tests as a drive-by, for placement or for naming. A PR
+that moves tests and changes behavior is one nobody can review — move them in a
+PR that does nothing else. The tree is not fully converted on either axis yet:
+roughly 75 inline tests still belong in `tests/`, and 99 still carry a `test_`
+prefix. Both migrations are tracked as their own issues.
 
 ## Fixtures
 
@@ -80,20 +83,32 @@ neighbor.
 
 ## Naming
 
-`test_` prefix, then what and under which condition:
+No `test_` prefix. Name the behavior and the condition it holds under:
 
 ```rust
 #[test]
-fn test_parse_manifest_with_flavors() { … }
+fn parse_manifest_with_flavors() { … }
 
 #[test]
-fn test_resolve_conflict_nearest_wins() { … }
+fn resolve_conflict_nearest_wins() { … }
 
 #[test]
-fn test_manifest_rejects_invalid_semver() { … }
+fn manifest_rejects_invalid_semver() { … }
 ```
 
-A test name should tell you what broke without opening the file.
+A test name should tell you what broke without opening the file, and `test_`
+is five characters that never do. The `#[test]` attribute directly above says
+it is a test; inside `#[cfg(test)] mod tests` the module path says it twice;
+and in `crates/<crate>/tests/` cargo prints the target name as a header above
+that file's results. Prefixing only buries the part of the name that varies.
+
+The rule is deliberately the same in both locations. Naming that depended on
+where a test lived would turn every move between the two into a rename, and
+tests move — the placement rule above sends them one way the first time
+something stops being `pub`.
+
+rustc and cargo drop the prefix in their own suites, so this also keeps the
+tree reading like idiomatic Rust rather than like a port from another language.
 
 ## Assertions
 
@@ -138,11 +153,11 @@ construction and response parsing rather than end-to-end behavior.
 ```rust
 #[cfg(unix)]
 #[test]
-fn test_executable_bit_is_set() { … }
+fn executable_bit_is_set() { … }
 
 #[cfg(windows)]
 #[test]
-fn test_path_normalization_on_windows() { … }
+fn path_normalization_on_windows() { … }
 ```
 
 Prefer writing the test for every platform and normalizing paths in the code

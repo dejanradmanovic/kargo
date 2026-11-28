@@ -26,4 +26,4 @@ deterministic too, so they diff cleanly in tests.
 ## Testing
 
 Cover transitive dependencies, version conflicts, scope propagation, and exclusions. Name tests
-for the behavior under test, e.g. `test_resolve_conflict_nearest_wins`.
+for the behavior under test, with no `test_` prefix, e.g. `resolve_conflict_nearest_wins`.
