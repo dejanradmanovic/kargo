@@ -11,6 +11,7 @@ pub async fn exec(
     timings: bool,
     offline: bool,
     verbose: bool,
+    quiet: bool,
 ) -> Result<()> {
     let cwd = std::env::current_dir().map_err(kargo_util::errors::KargoError::Io)?;
 
@@ -19,9 +20,9 @@ pub async fn exec(
         profile: profile.map(String::from),
         release,
         verbose,
+        quiet,
         timings,
         offline,
-        ..Default::default()
     };
 
     let result = ops_build::build(&cwd, &opts).await?;

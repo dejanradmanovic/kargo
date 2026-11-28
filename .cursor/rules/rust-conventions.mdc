@@ -12,10 +12,17 @@ globs: ["**/*.rs"]
 - In kargo-cli (binary), `.expect()` is acceptable only in `main()` setup code
 - Propagate errors with `?`; add context via `.map_err()` or miette's `.wrap_err()`
 
-## Logging
+## Logging and output
 - Use `tracing` macros (`tracing::info!`, `tracing::debug!`, `tracing::warn!`, `tracing::error!`)
-- Never use `println!` or `eprintln!` for diagnostic output in library code
-- `println!` is acceptable in CLI command handlers for user-facing output
+  for diagnostics; the subscriber writes them to stderr
+- Route all user-facing output through `kargo_util::ui`, in library crates and in `kargo-cli`
+  alike — it owns verbosity (`-q`/`-v`), colour (`--color`), and ASCII fallback for glyphs, so a
+  raw `println!` silently opts out of all three
+- `ui::status`/`status_info` for action lines, `ui::status_success`/`status_warn`/`status_error`
+  for terminal states, `ui::note`/`detail` for continuation lines, `ui::data` for pipeable output
+- `ui::data` is the only function that writes to stdout; everything else goes to stderr
+- A glyph marks a command's last line, not every line
+- Existing `println!` call sites are being migrated onto `ui`; new code should not add more
 
 ## API Design
 - Prefer `&str` over `String` in function parameters when ownership is not needed

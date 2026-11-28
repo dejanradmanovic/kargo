@@ -19,7 +19,9 @@ fn new_jvm_project() {
         .args(["new", project_name])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Created new Kargo project"));
+        .stderr(predicate::str::contains(
+            "Created jvm project `test-jvm-app`",
+        ));
 
     let project_dir = tmp.path().join(project_name);
     assert!(project_dir.join("Kargo.toml").is_file());

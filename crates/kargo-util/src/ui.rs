@@ -1,0 +1,352 @@
+//! Kargo's terminal output surface.
+//!
+//! Every user-facing line Kargo prints goes through this module, so that
+//! verbosity, colour, and glyph fallback are decided in one place instead of
+//! at each call site.
+//!
+//! Status lines, progress indicators, and diagnostics go to stderr. [`data`]
+//! writes to stdout, which is reserved for output a caller may pipe into
+//! another program: dependency trees, cache sizes, version listings.
+
+use std::io::Write;
+use std::sync::OnceLock;
+
+use console::{Emoji, Style};
+use indicatif::{ProgressBar, ProgressStyle};
+
+/// Width of the label column. Matches Cargo, so the two tools' output reads
+/// the same way for a developer alternating between them.
+const LABEL_WIDTH: usize = 12;
+
+/// Width of the glyph margin left of the label. Lines without a glyph pad this
+/// out, so labels stay right-aligned on the same column whether or not the
+/// line carries a symbol.
+const GLYPH_WIDTH: usize = 2;
+
+// Glyphs fall back to ASCII when the stream is piped or the terminal cannot
+// encode the symbol, which keeps CI logs and older Windows consoles readable.
+// `console::Emoji` makes that choice at format time, not at startup.
+const CHECK: Emoji<'static, 'static> = Emoji("✓", "+");
+const CROSS: Emoji<'static, 'static> = Emoji("✗", "x");
+const ALERT: Emoji<'static, 'static> = Emoji("⚠", "!");
+
+/// How much Kargo prints, set from the CLI's `-q` and `-v` flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Verbosity {
+    /// Warnings and errors only.
+    Quiet,
+    /// Status lines, warnings, and errors.
+    #[default]
+    Normal,
+    /// Everything, including per-step detail.
+    Verbose,
+}
+
+/// Whether to emit ANSI colour, mirroring the `--color` flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ColorChoice {
+    /// Let the terminal and environment decide.
+    #[default]
+    Auto,
+    /// Always colour, even when piped.
+    Always,
+    /// Never colour.
+    Never,
+}
+
+/// Importance of a line, which decides whether a given [`Verbosity`] shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Level {
+    /// Shown even when quiet.
+    Important,
+    /// Shown unless quiet.
+    Normal,
+    /// Shown only when verbose.
+    Detail,
+}
+
+static VERBOSITY: OnceLock<Verbosity> = OnceLock::new();
+
+/// Apply the invocation's verbosity and colour choices process-wide.
+///
+/// Called once from `main`. A second call is ignored rather than honoured:
+/// the mode belongs to the invocation, and letting a library change it mid-run
+/// would make output depend on call order.
+pub fn init(verbosity: Verbosity, color: ColorChoice) {
+    let _ = VERBOSITY.set(verbosity);
+
+    match color {
+        // `console` already resolves this from TTY detection plus NO_COLOR,
+        // CLICOLOR, and CLICOLOR_FORCE, so Auto means "do not interfere".
+        ColorChoice::Auto => {}
+        ColorChoice::Always => set_colors(true),
+        ColorChoice::Never => set_colors(false),
+    }
+}
+
+fn set_colors(on: bool) {
+    console::set_colors_enabled(on);
+    console::set_colors_enabled_stderr(on);
+}
+
+/// The verbosity set by [`init`], or [`Verbosity::Normal`] if unset.
+pub fn verbosity() -> Verbosity {
+    VERBOSITY.get().copied().unwrap_or_default()
+}
+
+fn visible(level: Level, verbosity: Verbosity) -> bool {
+    match level {
+        Level::Important => true,
+        Level::Normal => verbosity != Verbosity::Quiet,
+        Level::Detail => verbosity == Verbosity::Verbose,
+    }
+}
+
+/// Indent that aligns a continuation line under the message column.
+fn continuation_indent() -> usize {
+    GLYPH_WIDTH + LABEL_WIDTH + 1
+}
+
+fn render(glyph: &str, label: &str, message: &str, style: &Style) -> String {
+    // Padding is computed on unstyled text and the result styled as a whole,
+    // so column alignment never depends on whether colour is on.
+    let prefix = format!(
+        "{glyph:<gw$}{label:>lw$}",
+        gw = GLYPH_WIDTH,
+        lw = LABEL_WIDTH
+    );
+    let line = format!("{} {message}", style.apply_to(prefix));
+    line.trim_end().to_string()
+}
+
+fn emit(level: Level, glyph: &str, label: &str, message: &str, style: &Style) {
+    if !visible(level, verbosity()) {
+        return;
+    }
+    let _ = writeln!(
+        std::io::stderr(),
+        "{}",
+        render(glyph, label, message, style)
+    );
+}
+
+fn action_style() -> Style {
+    Style::new().green().bold().for_stderr()
+}
+
+/// Print an action status line: `   Compiling my-app v0.1.0`.
+pub fn status(label: &str, message: &str) {
+    emit(Level::Normal, "", label, message, &action_style());
+}
+
+/// Like [`status`], for informational lines that report no action.
+pub fn status_info(label: &str, message: &str) {
+    emit(
+        Level::Normal,
+        "",
+        label,
+        message,
+        &Style::new().cyan().bold().for_stderr(),
+    );
+}
+
+/// Print a terminal success line, marked with a check glyph.
+///
+/// Reserved for the last line of a command. Intermediate steps use [`status`]:
+/// a glyph on every line stops carrying information.
+pub fn status_success(label: &str, message: &str) {
+    emit(
+        Level::Normal,
+        &CHECK.to_string(),
+        label,
+        message,
+        &action_style(),
+    );
+}
+
+/// Print a warning, marked with an alert glyph. Shown even when quiet.
+pub fn status_warn(label: &str, message: &str) {
+    emit(
+        Level::Important,
+        &ALERT.to_string(),
+        label,
+        message,
+        &Style::new().yellow().bold().for_stderr(),
+    );
+}
+
+/// Print a failure, marked with a cross glyph. Shown even when quiet.
+pub fn status_error(label: &str, message: &str) {
+    emit(
+        Level::Important,
+        &CROSS.to_string(),
+        label,
+        message,
+        &Style::new().red().bold().for_stderr(),
+    );
+}
+
+fn continuation(level: Level, message: &str) {
+    if !visible(level, verbosity()) {
+        return;
+    }
+    let _ = writeln!(
+        std::io::stderr(),
+        "{:indent$}{}",
+        "",
+        Style::new().dim().for_stderr().apply_to(message),
+        indent = continuation_indent()
+    );
+}
+
+/// Print a continuation line under the preceding status line.
+pub fn note(message: &str) {
+    continuation(Level::Normal, message);
+}
+
+/// Like [`note`], but shown only under `-v`.
+pub fn detail(message: &str) {
+    continuation(Level::Detail, message);
+}
+
+/// Write a line to stdout.
+///
+/// Reserved for output a caller may pipe elsewhere. Never suppressed by `-q`:
+/// running the command is itself the request for this output.
+pub fn data(line: &str) {
+    let _ = writeln!(std::io::stdout(), "{line}");
+}
+
+/// Create an animated spinner for indeterminate progress.
+///
+/// The spinner ticks automatically and should be finished with
+/// [`ProgressBar::finish_with_message`] or [`ProgressBar::finish_and_clear`].
+/// Returns a hidden bar when quiet, so callers need no special case.
+pub fn spinner(message: &str) -> ProgressBar {
+    if verbosity() == Verbosity::Quiet {
+        return ProgressBar::hidden();
+    }
+
+    let pb = ProgressBar::new_spinner();
+    pb.set_style(
+        ProgressStyle::default_spinner()
+            .template("{spinner:.green} {msg}")
+            .expect("valid template"),
+    );
+    pb.set_message(message.to_string());
+    pb.enable_steady_tick(std::time::Duration::from_millis(80));
+    pb
+}
+
+/// Create a progress bar of known length for determinate progress.
+///
+/// Returns a hidden bar when quiet, so callers need no special case.
+pub fn progress_bar(len: u64, message: &str) -> ProgressBar {
+    if verbosity() == Verbosity::Quiet {
+        return ProgressBar::hidden();
+    }
+
+    let pb = ProgressBar::new(len);
+    pb.set_style(
+        ProgressStyle::default_bar()
+            .template("{msg} [{bar:40.cyan/blue}] {pos}/{len} ({eta})")
+            .expect("valid template")
+            .progress_chars("=> "),
+    );
+    pb.set_message(message.to_string());
+    pb
+}
+
+// `render` and the verbosity gate are private, and they are the two pieces
+// most likely to regress, so these tests live here rather than under tests/.
+// An unstyled `Style` emits no escape codes, which keeps expected strings
+// readable and independent of whether the test runner is a terminal.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_line_puts_label_in_a_fixed_column() {
+        let line = render("", "Compiling", "my-app v0.1.0", &Style::new());
+        assert_eq!(
+            line, "     Compiling my-app v0.1.0",
+            "label should be right-aligned past the glyph margin"
+        );
+    }
+
+    #[test]
+    fn glyph_line_keeps_the_label_column() {
+        let plain = render("", "Finished", "in 2.31s", &Style::new());
+        let marked = render("+", "Finished", "in 2.31s", &Style::new());
+
+        let label_end = |line: &str| line.find("Finished").map(|i| i + "Finished".len());
+        assert_eq!(
+            label_end(&plain),
+            label_end(&marked),
+            "a glyph must not shift the label column"
+        );
+        assert!(
+            marked.starts_with("+ "),
+            "glyph should occupy the left margin, got {marked:?}"
+        );
+    }
+
+    #[test]
+    fn long_label_is_not_truncated() {
+        let line = render("", "Downloading", "kotlin-stdlib", &Style::new());
+        assert!(
+            line.contains("Downloading kotlin-stdlib"),
+            "an over-wide label should push the message, not clip, got {line:?}"
+        );
+    }
+
+    #[test]
+    fn empty_message_leaves_no_trailing_space() {
+        let line = render("", "Finished", "", &Style::new());
+        assert_eq!(
+            line, "      Finished",
+            "trailing whitespace should be trimmed"
+        );
+    }
+
+    #[test]
+    fn continuation_aligns_under_the_message_column() {
+        let status = render("", "Compiling", "my-app", &Style::new());
+        let message_column = status.find("my-app").expect("message present");
+        assert_eq!(
+            continuation_indent(),
+            message_column,
+            "note() and detail() should line up with the message above them"
+        );
+    }
+
+    #[test]
+    fn quiet_shows_only_warnings_and_errors() {
+        assert!(visible(Level::Important, Verbosity::Quiet));
+        assert!(!visible(Level::Normal, Verbosity::Quiet));
+        assert!(!visible(Level::Detail, Verbosity::Quiet));
+    }
+
+    #[test]
+    fn normal_hides_only_detail() {
+        assert!(visible(Level::Important, Verbosity::Normal));
+        assert!(visible(Level::Normal, Verbosity::Normal));
+        assert!(!visible(Level::Detail, Verbosity::Normal));
+    }
+
+    #[test]
+    fn verbose_shows_everything() {
+        assert!(visible(Level::Important, Verbosity::Verbose));
+        assert!(visible(Level::Normal, Verbosity::Verbose));
+        assert!(visible(Level::Detail, Verbosity::Verbose));
+    }
+
+    #[test]
+    fn verbosity_defaults_to_normal() {
+        assert_eq!(
+            Verbosity::default(),
+            Verbosity::Normal,
+            "an uninitialised process should print normal status output"
+        );
+    }
+}

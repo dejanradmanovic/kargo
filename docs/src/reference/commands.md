@@ -4,7 +4,15 @@
 > 🟢 implemented, 🟡 partial, ⚪ planned. Planned commands parse and then exit with
 > "this command is not yet implemented". See [Implementation Status](../status.md).
 
-A global `-v, --verbose` works on every command.
+## Global flags
+
+These work on every command.
+
+| Flag | Status | Effect |
+|---|---|---|
+| `-v, --verbose` | 🟢 | Full compiler command lines and resolution detail. |
+| `-q, --quiet` | 🟡 | Print only warnings and errors. Cannot be combined with `-v`. |
+| `--color <when>` | 🟢 | `auto` (default), `always`, or `never`. |
 
 | Command | Status | Purpose |
 |---|---|---|

@@ -2,7 +2,7 @@
 //!
 //! This crate provides cross-cutting concerns used by all other Kargo crates:
 //! error types, filesystem helpers, cryptographic hashing, process spawning,
-//! and terminal progress indicators.
+//! terminal output, and progress indicators.
 
 // thiserror's Display impl for `Manifest { message }` triggers a
 // false-positive `unused_assignments` lint in generated code.
@@ -12,7 +12,11 @@ pub mod errors;
 pub mod fs;
 pub mod hash;
 pub mod process;
-pub mod progress;
+pub mod ui;
+
+/// Former name of [`ui`]. Kept until the remaining call sites move over in the
+/// output sweep, so that rename and behaviour changes land in separate commits.
+pub use crate::ui as progress;
 
 use std::path::{Path, PathBuf};
 

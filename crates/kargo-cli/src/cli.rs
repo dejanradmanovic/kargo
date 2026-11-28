@@ -3,7 +3,9 @@
 //! Uses `clap` derive macros to define the full command surface. Each command
 //! corresponds to a handler in the [`super::commands`] module.
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
+
+use kargo_util::ui::{ColorChoice, Verbosity};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -18,8 +20,52 @@ pub struct Cli {
     pub command: Command,
 
     /// Enable verbose output
-    #[arg(short, long, global = true)]
+    #[arg(short, long, global = true, conflicts_with = "quiet")]
     pub verbose: bool,
+
+    /// Print only warnings and errors
+    #[arg(short, long, global = true)]
+    pub quiet: bool,
+
+    /// Control colored output
+    #[arg(long, global = true, value_name = "WHEN", default_value = "auto")]
+    pub color: ColorArg,
+}
+
+impl Cli {
+    /// Resolve the output verbosity from the `-q` and `-v` flags.
+    pub fn verbosity(&self) -> Verbosity {
+        match (self.quiet, self.verbose) {
+            (true, _) => Verbosity::Quiet,
+            (false, true) => Verbosity::Verbose,
+            (false, false) => Verbosity::Normal,
+        }
+    }
+}
+
+/// Accepted `--color` values.
+///
+/// Mirrors [`ColorChoice`] rather than reusing it, because `kargo-util` must
+/// not depend on `clap`.
+#[derive(ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColorArg {
+    /// Colour when writing to a terminal.
+    #[default]
+    Auto,
+    /// Always colour, even when piped.
+    Always,
+    /// Never colour.
+    Never,
+}
+
+impl From<ColorArg> for ColorChoice {
+    fn from(arg: ColorArg) -> Self {
+        match arg {
+            ColorArg::Auto => ColorChoice::Auto,
+            ColorArg::Always => ColorChoice::Always,
+            ColorArg::Never => ColorChoice::Never,
+        }
+    }
 }
 
 #[derive(Subcommand, Debug)]

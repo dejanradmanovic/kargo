@@ -79,11 +79,19 @@ Hard constraints:
   or return `Result`. In `kargo-cli`, `.expect()` is acceptable only in `main()` setup.
 - Propagate with `?`; add context via `.map_err()` or miette's `.wrap_err()`.
 
-**Logging**
+**Logging and output**
 
-- Use `tracing` macros (`info!`, `debug!`, `warn!`, `error!`).
-- Never `println!`/`eprintln!` for diagnostics in library code. `println!` is fine in CLI
-  command handlers for user-facing output.
+- Use `tracing` macros (`info!`, `debug!`, `warn!`, `error!`) for diagnostics. The subscriber
+  writes them to stderr.
+- All user-facing output goes through `kargo_util::ui`, in library crates and in `kargo-cli`
+  alike. It owns verbosity (`-q`/`-v`), colour (`--color`), and ASCII fallback for glyphs, so a
+  raw `println!` silently opts out of all three. Use `status`/`status_info` for action lines,
+  `status_success`/`status_warn`/`status_error` for terminal states, `note`/`detail` for
+  continuation lines, and `data` for output a caller may pipe.
+- Stream split: `ui::data` is the only one that writes to stdout, which is reserved for
+  pipeable output. Everything else goes to stderr.
+- A glyph marks a command's last line, not every line. On every line it stops meaning anything.
+- Existing `println!` call sites are being migrated onto `ui`; new code should not add more.
 
 **API design**
 
