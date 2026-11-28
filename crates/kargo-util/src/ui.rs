@@ -23,9 +23,8 @@ const LABEL_WIDTH: usize = 12;
 /// line carries a symbol.
 const GLYPH_WIDTH: usize = 2;
 
-// Glyphs fall back to ASCII when the stream is piped or the terminal cannot
-// encode the symbol, which keeps CI logs and older Windows consoles readable.
-// `console::Emoji` makes that choice at format time, not at startup.
+// Each glyph carries the ASCII it degrades to. See [`resolve_glyph`] for when
+// that happens.
 const CHECK: Emoji<'static, 'static> = Emoji("✓", "+");
 const CROSS: Emoji<'static, 'static> = Emoji("✗", "x");
 const ALERT: Emoji<'static, 'static> = Emoji("⚠", "!");
@@ -107,6 +106,23 @@ fn continuation_indent() -> usize {
     GLYPH_WIDTH + LABEL_WIDTH + 1
 }
 
+/// Pick a glyph's symbol or its ASCII fallback.
+///
+/// Not `Emoji`'s own `Display`: that consults the locale alone, so it answers
+/// yes for a piped stream on macOS and on any UTF-8 Linux. Asking the terminal
+/// for its features instead also requires stderr to be a terminal, so a
+/// redirected stream gets ASCII and CI logs stay readable.
+fn resolve_glyph(symbol: Emoji<'static, 'static>) -> &'static str {
+    static WANTS_GLYPHS: OnceLock<bool> = OnceLock::new();
+
+    let wants = *WANTS_GLYPHS.get_or_init(|| console::Term::stderr().features().wants_emoji());
+    if wants {
+        symbol.0
+    } else {
+        symbol.1
+    }
+}
+
 fn render(glyph: &str, label: &str, message: &str, style: &Style) -> String {
     // Padding is computed on unstyled text and the result styled as a whole,
     // so column alignment never depends on whether colour is on.
@@ -157,7 +173,7 @@ pub fn status_info(label: &str, message: &str) {
 pub fn status_success(label: &str, message: &str) {
     emit(
         Level::Normal,
-        &CHECK.to_string(),
+        resolve_glyph(CHECK),
         label,
         message,
         &action_style(),
@@ -168,7 +184,7 @@ pub fn status_success(label: &str, message: &str) {
 pub fn status_warn(label: &str, message: &str) {
     emit(
         Level::Important,
-        &ALERT.to_string(),
+        resolve_glyph(ALERT),
         label,
         message,
         &Style::new().yellow().bold().for_stderr(),
@@ -179,7 +195,7 @@ pub fn status_warn(label: &str, message: &str) {
 pub fn status_error(label: &str, message: &str) {
     emit(
         Level::Important,
-        &CROSS.to_string(),
+        resolve_glyph(CROSS),
         label,
         message,
         &Style::new().red().bold().for_stderr(),
