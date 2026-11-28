@@ -194,9 +194,6 @@ Secrets come from the environment, never a committed `.kargo.env` — see
 ## GitLab CI
 
 ```yaml
-variables:
-  KARGO_HOME: "$CI_PROJECT_DIR/.kargo-home"
-
 cache:
   key:
     files: [Kargo.lock]
@@ -207,6 +204,8 @@ cache:
 
 build:
   image: rust:latest
+  variables:
+    KARGO_HOME: "$CI_PROJECT_DIR/.kargo-home"   # ⚪ planned, see below
   before_script:
     - cargo install --git https://github.com/dejanradmanovic/kargo kargo-cli
   script:
@@ -214,7 +213,13 @@ build:
     - kargo test
 ```
 
-GitLab only caches paths inside the project directory, hence `KARGO_HOME`.
+GitLab only caches paths inside the project directory, which is what `KARGO_HOME`
+is for.
+
+> **Status:** ⚪ `KARGO_HOME` is not read yet — the data directory resolves to
+> `$HOME/.kargo` unconditionally. Until it lands, cache `$HOME/.kargo` with
+> GitLab's `cache:paths` relative-path limitation in mind, or run the job in a
+> container whose `HOME` is inside the project directory.
 
 ## Docker
 

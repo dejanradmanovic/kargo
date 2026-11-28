@@ -86,16 +86,20 @@ echo "Artifacts in $KARGO_BUILD_DIR/$KARGO_TARGET/$KARGO_PROFILE/output"
 
 Alongside what it exports, Kargo honors these from your environment:
 
-| Variable | Used for |
-|---|---|
-| `JAVA_HOME` | JDK discovery |
-| `ANDROID_HOME`, `ANDROID_SDK_ROOT` | Android SDK discovery |
-| `KARGO_HOME` | Overrides `~/.kargo` — useful in CI where only project paths are cached |
-| `NO_COLOR` | Disables colored output |
-| `RUST_LOG` | Verbosity of internal `tracing` output, for debugging Kargo itself |
+| Variable | Used for | Status |
+|---|---|---|
+| `JAVA_HOME` | JDK discovery | 🟢 |
+| `ANDROID_HOME`, `ANDROID_SDK_ROOT` | Android SDK discovery | 🟢 |
+| `RUST_LOG` | Verbosity of internal `tracing` output, for debugging Kargo itself | 🟢 |
+| `KARGO_HOME` | Overrides `~/.kargo` — useful in CI where only project paths are cached | ⚪ |
+| `NO_COLOR` | Disables colored output | ⚪ |
+
+> **Status:** ⚪ `KARGO_HOME` and `NO_COLOR` are not read yet. The data
+> directory currently resolves to `$HOME/.kargo` (or `%USERPROFILE%\.kargo`) with
+> no override. See [Implementation Status](../status.md).
 
 ```bash
-export KARGO_HOME="$CI_PROJECT_DIR/.kargo-home"
+export KARGO_HOME="$CI_PROJECT_DIR/.kargo-home"   # ⚪ planned
 ```
 
 ## In practice

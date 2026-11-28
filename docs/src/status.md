@@ -119,6 +119,9 @@ Last reviewed against the source tree at version **0.2.0**.
 | [`kargo repl`](reference/commands.md#kargo-repl) / [`kargo script`](reference/commands.md#kargo-script) | ⚪ | |
 | [`kargo completions`](reference/commands.md#kargo-completions) | ⚪ | |
 | [Workspaces](guide/workspaces.md) | 🟡 | `[workspace]` parses; member builds are not orchestrated. |
+| [`KARGO_HOME` override](reference/environment-variables.md#variables-kargo-reads) | ⚪ | The data directory resolves to `$HOME/.kargo` unconditionally. |
+| [`NO_COLOR`](reference/environment-variables.md#variables-kargo-reads) | ⚪ | Colored output is not yet suppressible. |
+| [`KARGO_CACHE_DIR` export](reference/environment-variables.md#build-context) | ⚪ | Documented as a build variable; not exported. |
 
 ## Roadmap
 
