@@ -1,6 +1,6 @@
 # Implementation Status
 
-This book describes Kargo as designed. This page tracks how much of it runs today.
+These docs describe Kargo as designed. This page tracks how much of it runs today.
 
 When a page and your terminal disagree, this table is right.
 

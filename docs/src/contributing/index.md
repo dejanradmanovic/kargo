@@ -115,4 +115,4 @@ kargo build -v
   dependency rules
 - [Code Conventions](conventions.md) — error handling, logging, API style
 - [Testing](testing.md) — where tests go and what to cover
-- [Working on the Docs](docs.md) — building this book locally
+- [Working on the Docs](docs.md) — building the docs site locally

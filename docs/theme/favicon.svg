@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Kargo">
+  <title>Kargo</title>
+  <defs>
+    <linearGradient id="kargoGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffb020"/>
+      <stop offset="55%" stop-color="#ff7a3d"/>
+      <stop offset="100%" stop-color="#f2552c"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#kargoGrad)"/>
+  <!-- A bold K: left stem, upper arm, lower leg. -->
+  <path fill="#fff" d="M20 16h7.6v13L39.4 16h9.2L35.2 31.3 49 48h-9.6l-9-11.7-2.8 3v8.7H20z"/>
+</svg>
