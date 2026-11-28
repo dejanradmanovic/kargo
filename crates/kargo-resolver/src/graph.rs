@@ -343,7 +343,7 @@ impl DependencyGraph {
             .filter(|&idx| idx != root)
             .map(|idx| (idx, &self.graph[idx]))
             .collect();
-        nodes.sort_by(|a, b| a.1.key().cmp(&b.1.key()));
+        nodes.sort_by_key(|a| a.1.key());
 
         for (idx, node) in &nodes {
             let dependents = self.dependents_of(*idx);
