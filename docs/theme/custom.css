@@ -1,0 +1,78 @@
+/* Kargo book — supplemental styling.
+   Kept deliberately small: the stock mdBook themes carry the visual weight,
+   this file only styles things mdBook has no opinion about (status callouts,
+   mermaid diagrams, wide reference tables). */
+
+:root {
+    --kargo-status-done: #2f8132;
+    --kargo-status-partial: #a86b00;
+    --kargo-status-planned: #6c737f;
+}
+
+/* ---- Status callout -------------------------------------------------------
+   Every page opens with a blockquote stating implementation status. Give it a
+   flatter, more label-like treatment than a quotation. */
+
+.content blockquote:first-of-type {
+    border-inline-start: 3px solid var(--links);
+    background: var(--quote-bg);
+    border-block: none;
+    border-inline-end: none;
+    padding: 0.6rem 1rem;
+    margin-block: 1.2rem 1.8rem;
+    font-size: 0.95em;
+}
+
+/* ---- Tables ---------------------------------------------------------------
+   Reference tables are wide; let them scroll inside the content column rather
+   than forcing the page to scroll sideways. */
+
+.content table {
+    display: table;
+    width: 100%;
+    margin-block: 1rem;
+}
+
+.content .table-wrapper {
+    overflow-x: auto;
+}
+
+.content table td,
+.content table th {
+    vertical-align: top;
+}
+
+.content table code {
+    white-space: nowrap;
+}
+
+/* ---- Mermaid -------------------------------------------------------------- */
+
+.mermaid {
+    display: flex;
+    justify-content: center;
+    margin-block: 1.75rem;
+    overflow-x: auto;
+}
+
+.mermaid > svg {
+    max-width: 100%;
+    height: auto;
+}
+
+/* ---- Misc ---------------------------------------------------------------- */
+
+.content h2 {
+    margin-block-start: 2.2rem;
+    padding-block-end: 0.3rem;
+    border-block-end: 1px solid var(--quote-border);
+}
+
+.content h3 {
+    margin-block-start: 1.8rem;
+}
+
+/* Inline status markers inside tables and headings. */
+.content td:first-child code {
+    font-weight: 600;
+}

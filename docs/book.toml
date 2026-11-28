@@ -1,0 +1,41 @@
+[book]
+title = "The Kargo Book"
+description = "Kargo is a fast, modern build and dependency management tool for Kotlin, written in Rust."
+authors = ["The Kargo contributors"]
+language = "en"
+src = "src"
+
+[rust]
+edition = "2021"
+
+[build]
+build-dir = "book"
+create-missing = false
+
+[output.html]
+default-theme = "rust"
+preferred-dark-theme = "navy"
+git-repository-url = "https://github.com/dejanradmanovic/kargo"
+git-repository-icon = "fa-github"
+edit-url-template = "https://github.com/dejanradmanovic/kargo/edit/main/docs/{path}"
+additional-css = ["theme/custom.css"]
+additional-js = ["theme/mermaid-init.js"]
+no-section-label = false
+hash-files = true
+
+[output.html.fold]
+enable = true
+level = 1
+
+[output.html.playground]
+runnable = false
+
+[output.html.search]
+enable = true
+limit-results = 30
+use-boolean-and = true
+boost-title = 2
+boost-hierarchy = 2
+boost-paragraph = 1
+expand = true
+heading-split-level = 2

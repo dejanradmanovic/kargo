@@ -12,3 +12,6 @@ Thumbs.db
 
 # Kargo user-local files (when testing Kargo on itself)
 .kargo.env
+
+# Built documentation
+docs/book/
