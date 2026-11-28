@@ -137,7 +137,7 @@ and the configuration to use for a release build.
         with:
           name: test-results
           path: build/reports/
-      - uses: codecov/codecov-action@v4
+      - uses: codecov/codecov-action@v6
         with:
           files: build/reports/coverage/coverage.xml
 ```

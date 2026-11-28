@@ -6,6 +6,11 @@ on:
   push:
     branches: [main]
 
+# No job here writes to the repository. The Codecov comment and annotations
+# come from the Codecov GitHub App, not from this token.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -Dwarnings
@@ -63,10 +68,36 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
-      - name: Generate coverage
-        run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+      - name: Run tests under instrumentation
+        run: cargo llvm-cov --workspace --no-report
+      # Reporting is split from the gate so that a threshold failure still
+      # leaves an lcov.info to upload. The regex keeps test targets out of the
+      # measurement and must stay in sync with codecov.yml's `ignore` list.
+      - name: Write coverage report
+        run: |
+          cargo llvm-cov report \
+            --ignore-filename-regex '(^|/)tests/' \
+            --lcov --output-path lcov.info
+      # Prints the per-file table before exiting non-zero, so a failure names
+      # the files that are short instead of only the exit code. This job is a
+      # required status check on `main`, so this is what blocks a merge.
+      - name: Check coverage threshold
+        run: |
+          cargo llvm-cov report \
+            --ignore-filename-regex '(^|/)tests/' \
+            --summary-only \
+            --fail-under-lines 90
+      # Runs even when the threshold check fails, so the comment and the
+      # annotations can show which lines are missing. Guarded on the report
+      # existing, so an earlier failure surfaces as itself rather than as a
+      # confusing Codecov error.
       - name: Upload to Codecov
+        if: always() && hashFiles('lcov.info') != ''
         uses: codecov/codecov-action@v6
         with:
           files: lcov.info
-          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
+          # Protected branches reject tokenless uploads, and suppressing that
+          # error is why coverage reached nobody. Fork pull requests cannot read
+          # secrets, so stay lenient there.
+          fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}

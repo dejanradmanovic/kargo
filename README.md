@@ -2,8 +2,6 @@
   <img src="docs/src/assets/kargo-logo.svg" alt="Kargo" width="248" height="64">
 </p>
 
-<h1 align="center">Kargo</h1>
-
 <p align="center">
   A fast, modern build and dependency management tool for Kotlin, written in Rust.
 </p>
@@ -13,6 +11,12 @@
   <a href="https://dejanradmanovic.github.io/kargo/getting-started/installation.html">Getting Started</a> ·
   <a href="https://dejanradmanovic.github.io/kargo/reference/commands.html">Commands</a> ·
   <a href="https://dejanradmanovic.github.io/kargo/status.html">Status</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/dejanradmanovic/kargo/actions/workflows/ci.yml"><img src="https://github.com/dejanradmanovic/kargo/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://codecov.io/gh/dejanradmanovic/kargo"><img src="https://codecov.io/gh/dejanradmanovic/kargo/branch/main/graph/badge.svg" alt="Coverage"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue.svg" alt="License: MIT OR Apache-2.0"></a>
 </p>
 
 ---

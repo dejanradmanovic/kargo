@@ -19,7 +19,8 @@ cargo run -- new my-app                           # exercise the CLI
 
 CI runs `check`, `test` (ubuntu/macos/windows), `fmt`, `clippy`, and `coverage` with
 `RUSTFLAGS: -Dwarnings` on `dtolnay/rust-toolchain@stable`. Clippy and fmt are hard gates —
-run both before pushing.
+run both before pushing. So is coverage: the `coverage` job fails below 90% line coverage
+across the workspace, measured with test targets under `tests/` excluded.
 
 The MSRV lives in `[workspace.package].rust-version` — check there for the current floor rather
 than trusting a number quoted elsewhere. Dependency versions are the binding constraint: a dep
