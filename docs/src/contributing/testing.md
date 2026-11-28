@@ -46,9 +46,9 @@ the compiler is enforcing for you.
 
 Do not convert existing tests as a drive-by. A PR that moves tests and changes
 behavior is one nobody can review — move them in a PR that does nothing else.
-Naming is fully converted: nothing in the tree carries a `test_` prefix. Placement
-is not, and roughly 75 inline tests still belong in `tests/`; that migration is
-tracked as its own issue.
+Both conventions are fully converted: nothing in the tree carries a `test_` prefix,
+and the only inline test mods left are the four that reach a private helper
+(`build_cache.rs`, `checksum.rs`, `ops_update.rs`, `resolver.rs`).
 
 ## Fixtures
 

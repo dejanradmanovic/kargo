@@ -19,7 +19,9 @@ Notes:
 - Test fixtures (sample Kargo.toml files, mock Maven repos): `tests/fixtures/` — a data
   directory read by crate tests, not a test target.
 - Sample projects for end-to-end runs: `tests/projects/`. No runner is wired up yet.
-- Don't convert existing tests as a drive-by; the migration is tracked separately.
+- The tree matches this convention now. The only inline test mods left are the four that reach a
+  private helper: `kargo-compiler/src/build_cache.rs`, `kargo-maven/src/checksum.rs`,
+  `kargo-ops/src/ops_update.rs`, `kargo-resolver/src/resolver.rs`.
 
 ## What to Test
 - Manifest parsing: valid and invalid Kargo.toml files

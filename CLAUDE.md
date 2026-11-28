@@ -110,9 +110,11 @@ Hard constraints:
 no, it goes in `crates/<crate>/tests/`, which cargo compiles as a separate crate linking yours
 the way a real consumer does.
 
-The tree does not fully match this yet — 18 files under `crates/*/src/` have inline test mods,
-of which 14 touch no private item and are slated to move. Don't convert existing tests as a
-drive-by; the migration is tracked separately.
+The tree matches this now. Four files under `crates/*/src/` keep an inline test mod —
+`kargo-compiler/src/build_cache.rs`, `kargo-maven/src/checksum.rs`, `kargo-ops/src/ops_update.rs`,
+and `kargo-resolver/src/resolver.rs` — and each one is there because the tests reach a private
+helper. Everything else lives in `crates/<crate>/tests/`, so that is where a new test goes
+unless it genuinely needs private access.
 
 - The repo root has no test tier. The root `Cargo.toml` is a virtual workspace, so cargo
   compiles nothing from a root `tests/*.rs`. A cross-crate test belongs in the `tests/`

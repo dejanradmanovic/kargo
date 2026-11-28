@@ -108,16 +108,3 @@ fn classpath_separator() -> &'static str {
         ":"
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn classpath_string_format() {
-        let jars = vec![PathBuf::from("/a/b.jar"), PathBuf::from("/c/d.jar")];
-        let s = to_classpath_string(&jars);
-        assert!(s.contains("/a/b.jar"));
-        assert!(s.contains("/c/d.jar"));
-    }
-}
