@@ -49,6 +49,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 timings,
                 offline,
                 cli.verbose,
+                cli.quiet,
             )
             .await
         }

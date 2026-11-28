@@ -39,6 +39,7 @@ versions, verifies cached artifacts, and compiles.
 | `--offline` | Resolve only from the local cache; never touch the network. |
 | `--timings` | Print per-phase timing. |
 | `-v, --verbose` | Full compiler command lines and resolution detail. |
+| `-q, --quiet` | Print only warnings and errors. |
 | `--flavor <name>` | 🟡 Accepted, not yet applied. |
 | `--variant <name>` | 🟡 Accepted, not yet applied. |
 | `--all-variants` | 🟡 Accepted, not yet applied. |

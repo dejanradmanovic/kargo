@@ -98,6 +98,16 @@ Alongside what it exports, Kargo honors these from your environment:
 export KARGO_HOME="$CI_PROJECT_DIR/.kargo-home"
 ```
 
+## Terminal output
+
+Read by Kargo, not set by it. An explicit `--color` overrides them.
+
+| Variable | Effect |
+|---|---|
+| `NO_COLOR` | Set to anything to disable colour. |
+| `CLICOLOR=0` | Disable colour. |
+| `CLICOLOR_FORCE=1` | Colour even when the output is piped. |
+
 ## In practice
 
 ```bash
