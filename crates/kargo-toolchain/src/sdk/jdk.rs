@@ -125,9 +125,9 @@ fn discover_managed_jdk(min_major: Option<u32>) -> Option<JdkInfo> {
             let p = entry.path();
             validate_jdk(&p).map(|info| (p, info))
         })
-        .filter(|(_, info)| min_major.map_or(true, |min| jdk_major(&info.version) >= min))
+        .filter(|(_, info)| min_major.is_none_or(|min| jdk_major(&info.version) >= min))
         .collect();
-    found.sort_by(|a, b| jdk_major(&b.1.version).cmp(&jdk_major(&a.1.version)));
+    found.sort_by_key(|a| std::cmp::Reverse(jdk_major(&a.1.version)));
     found.into_iter().next().map(|(_, info)| info)
 }
 

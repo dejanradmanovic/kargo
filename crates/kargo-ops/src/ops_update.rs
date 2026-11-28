@@ -233,7 +233,7 @@ fn find_best_update(
         let rv = MavenVersion::parse(r);
         if rv > current_v {
             let passes_major = allow_major
-                || current_major.map_or(true, |cm| {
+                || current_major.is_none_or(|cm| {
                     r.split('.')
                         .next()
                         .and_then(|s| s.parse::<u64>().ok())

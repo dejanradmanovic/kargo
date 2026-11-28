@@ -168,7 +168,7 @@ pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<(
     }
 
     // Sort by severity (critical > high > moderate > low)
-    all_findings.sort_by(|a, b| severity_rank(&b.severity).cmp(&severity_rank(&a.severity)));
+    all_findings.sort_by_key(|a| std::cmp::Reverse(severity_rank(&a.severity)));
 
     // Print report
     println!();
