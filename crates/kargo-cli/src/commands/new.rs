@@ -1,8 +1,8 @@
 use miette::Result;
 use std::path::Path;
 
+use kargo_core::defaults::DEFAULT_KOTLIN_VERSION;
 use kargo_core::template::{TemplateContext, TemplateRegistry};
-use kargo_core::DEFAULT_KOTLIN_VERSION;
 use kargo_util::errors::KargoError;
 
 pub async fn exec(name: &str, template: &str) -> Result<()> {

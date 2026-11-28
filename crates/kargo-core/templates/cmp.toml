@@ -11,8 +11,8 @@ version = "0.1.0"
 kotlin = "{{kotlin_version}}"
 
 [targets]
-jvm = { java-target = "21" }
-android = { min-sdk = 24, target-sdk = 35, compile-sdk = 35 }
+jvm = { java-target = "{{java_target}}" }
+android = { min-sdk = {{android_min_sdk}}, target-sdk = {{android_target_sdk}}, compile-sdk = {{android_compile_sdk}} }
 ios-arm64 = {}
 ios-simulator-arm64 = {}
 

@@ -9,6 +9,13 @@ use kargo_util::errors::KargoError;
 
 use crate::download;
 
+/// Android build-tools revision installed alongside the compile-sdk platform.
+///
+/// Kept in step with `kargo_core::defaults::DEFAULT_ANDROID_COMPILE_SDK`
+/// (kargo-toolchain does not depend on kargo-core, so the value is mirrored
+/// here rather than imported).
+pub const DEFAULT_BUILD_TOOLS_VERSION: &str = "36.1.0";
+
 /// Information about a discovered Android SDK.
 #[derive(Debug, Clone)]
 pub struct AndroidSdkInfo {
@@ -90,7 +97,7 @@ pub fn ensure_android_components(info: &AndroidSdkInfo, compile_sdk: u32) -> mie
         missing.push(format!("platforms;android-{compile_sdk}"));
     }
     if info.installed_build_tools.is_empty() {
-        missing.push("build-tools;35.0.0".to_string());
+        missing.push(format!("build-tools;{DEFAULT_BUILD_TOOLS_VERSION}"));
     }
     if !info.home.join("platform-tools").is_dir() {
         missing.push("platform-tools".to_string());
@@ -226,7 +233,7 @@ pub async fn install_android_sdk(compile_sdk: u32) -> miette::Result<AndroidSdkI
         let status = Command::new(&sdkmanager)
             .args([
                 &format!("platforms;android-{compile_sdk}"),
-                "build-tools;35.0.0",
+                &format!("build-tools;{DEFAULT_BUILD_TOOLS_VERSION}"),
                 "platform-tools",
             ])
             .env("ANDROID_HOME", &sdk_home)
@@ -316,7 +323,7 @@ fn print_android_sdk_instructions(compile_sdk: u32) {
     println!("  3. Set ANDROID_HOME to that directory");
     println!("  4. Run:");
     println!(
-        "       sdkmanager \"platforms;android-{compile_sdk}\" \"build-tools;35.0.0\" \"platform-tools\""
+        "       sdkmanager \"platforms;android-{compile_sdk}\" \"build-tools;{DEFAULT_BUILD_TOOLS_VERSION}\" \"platform-tools\""
     );
     println!();
 }

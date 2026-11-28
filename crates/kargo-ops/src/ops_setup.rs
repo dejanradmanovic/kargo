@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use kargo_core::config::GlobalConfig;
+use kargo_core::defaults::DEFAULT_ANDROID_COMPILE_SDK;
 use kargo_core::manifest::Manifest;
 use kargo_toolchain::discovery::ToolchainPaths;
 use kargo_toolchain::install;
@@ -101,7 +102,7 @@ pub async fn preflight(project_dir: &Path) -> miette::Result<PreflightResult> {
             .targets
             .get("android")
             .and_then(|tc| tc.compile_sdk)
-            .unwrap_or(35);
+            .unwrap_or(DEFAULT_ANDROID_COMPILE_SDK);
 
         let info = sdk::discover_android_sdk().ok_or_else(|| KargoError::Toolchain {
             message: format!(
@@ -316,7 +317,7 @@ async fn setup_target_sdks(manifest: &Manifest) {
             .targets
             .get("android")
             .and_then(|tc| tc.compile_sdk)
-            .unwrap_or(35);
+            .unwrap_or(DEFAULT_ANDROID_COMPILE_SDK);
 
         match sdk::discover_android_sdk() {
             Some(android) => {

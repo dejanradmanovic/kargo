@@ -59,21 +59,21 @@ TOML-based, inspired by Cargo.toml but adapted for Kotlin's ecosystem. Parsed vi
 [package]
 name = "my-app"
 version = "0.1.0"
-kotlin = "2.3.0"
+kotlin = "2.4.21"
 description = "My Kotlin application"
 authors = ["Jane Doe <jane@example.com>"]
 license = "Apache-2.0"
 repository = "https://github.com/user/my-app"
 
 [targets.jvm]
-java-target = "21"
+java-target = "25"
 
 [dependencies]
 kotlinx-coroutines = "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0"
 kotlinx-serialization = "org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.0"
 
 [dev-dependencies]
-kotlin-test = "org.jetbrains.kotlin:kotlin-test:2.3.0"
+kotlin-test = "org.jetbrains.kotlin:kotlin-test:2.4.21"
 
 [plugins]
 serialization = "org.jetbrains.kotlin.plugin.serialization"
@@ -100,11 +100,11 @@ optimization = true
 [package]
 name = "my-cmp-app"
 version = "0.1.0"
-kotlin = "2.3.0"
+kotlin = "2.4.21"
 
 [targets]
-jvm = { java-target = "21" }
-android = { min-sdk = 24, target-sdk = 35, compile-sdk = 35 }
+jvm = { java-target = "25" }
+android = { min-sdk = 24, target-sdk = 36, compile-sdk = 36 }
 ios-arm64 = {}
 ios-simulator-arm64 = {}
 js = { module-kind = "es" }
@@ -123,7 +123,7 @@ ktor-server = "io.ktor:ktor-server-core:2.3.0"
 # iOS-specific deps
 
 [dev-dependencies]
-kotlin-test = "org.jetbrains.kotlin:kotlin-test:2.3.0"
+kotlin-test = "org.jetbrains.kotlin:kotlin-test:2.4.21"
 
 [hooks]
 pre-build = ["fmt --check", "lint"]
@@ -149,7 +149,7 @@ source = "https://repo.maven.apache.org/maven2"
 [[package.dependencies]]
 name = "kotlin-stdlib"
 group = "org.jetbrains.kotlin"
-version = "2.3.0"
+version = "2.4.21"
 ```
 
 ---
@@ -171,10 +171,10 @@ Build flavors let you produce multiple variants of an application from the same 
 [package]
 name = "my-app"
 version = "1.0.0"
-kotlin = "2.3.0"
+kotlin = "2.4.21"
 
 [targets.jvm]
-java-target = "21"
+java-target = "25"
 
 # Define flavor dimensions (order matters for variant naming)
 [flavors]
@@ -641,7 +641,7 @@ Kargo auto-downloads and manages Kotlin compiler installations so users never ne
 
 ### 10.1 How It Works
 
-- The `kotlin` field in `Kargo.toml` (`kotlin = "2.3.0"`) is authoritative
+- The `kotlin` field in `Kargo.toml` (`kotlin = "2.4.21"`) is authoritative
 - On first `kargo build`, if the required Kotlin version is not cached, Kargo downloads it from `https://github.com/JetBrains/kotlin/releases` (or a configurable mirror)
 - Toolchains are stored in `~/.kargo/toolchains/kotlin-<version>/`
 - Multiple versions can coexist; each project uses the version in its manifest
@@ -672,11 +672,11 @@ For platform-specific targets, Kargo also detects required SDKs:
 [toolchain]
 kotlin-mirror = "https://company-mirror.com/kotlin/releases"  # optional mirror
 auto-download = true    # default: true; set false for air-gapped environments
-jdk = "/usr/lib/jvm/java-21-openjdk"   # override JDK path
+jdk = "/usr/lib/jvm/java-25-openjdk"   # override JDK path
 
 # Per-project override in Kargo.toml
 [toolchain]
-jdk = "21"    # Kargo can auto-download JDK too
+jdk = "25"    # Kargo can auto-download JDK too
 ```
 
 ---
@@ -723,9 +723,9 @@ During all build phases, hooks, and plugin execution, Kargo sets standardized en
 
 | `KARGO_JOBS` | `8` | Number of parallel jobs |
 
-| `KARGO_KOTLIN_VERSION` | `2.3.0` | Kotlin compiler version |
+| `KARGO_KOTLIN_VERSION` | `2.4.21` | Kotlin compiler version |
 
-| `KARGO_TOOLCHAIN_DIR` | `~/.kargo/toolchains/kotlin-2.3.0` | Active toolchain path |
+| `KARGO_TOOLCHAIN_DIR` | `~/.kargo/toolchains/kotlin-2.4.21` | Active toolchain path |
 
 | `KARGO_CACHE_DIR` | `~/.kargo/cache` | Dependency cache directory |
 
@@ -976,7 +976,7 @@ Centralized dependency version management for workspaces with multiple modules, 
 members = ["app", "shared", "server"]
 
 [catalog.versions]
-kotlin = "2.3.0"
+kotlin = "2.4.21"
 coroutines = "1.8.0"
 ktor = "2.3.0"
 serialization = "1.6.0"

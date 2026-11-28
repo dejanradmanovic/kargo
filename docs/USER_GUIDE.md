@@ -183,7 +183,7 @@ The `Kargo.toml` manifest uses TOML. Below is a full reference of supported sect
 [package]
 name = "my-app"
 version = "0.1.0"
-kotlin = "2.3.0"
+kotlin = "2.4.21"
 description = "My Kotlin application"
 authors = ["Jane Doe <jane@example.com>"]
 license = "MIT"
@@ -196,14 +196,14 @@ Define compilation targets. Single target:
 
 ```toml
 [targets.jvm]
-java-target = "21"
+java-target = "25"
 ```
 
 Multiple targets (KMP):
 
 ```toml
 [targets]
-jvm = { java-target = "21" }
+jvm = { java-target = "25" }
 ios-arm64 = {}
 ios-simulator-arm64 = {}
 js = { module-kind = "es" }
@@ -214,7 +214,7 @@ Target options:
 
 | Option | Targets | Description |
 |--------|---------|-------------|
-| `java-target` | jvm | JVM bytecode target (e.g. `"17"`, `"21"`) |
+| `java-target` | jvm | JVM bytecode target (e.g. `"21"`, `"25"`) |
 | `module-kind` | js | `"es"` or `"commonjs"` |
 | `cinterop` | native | C interop definitions (see [target.rs](crates/kargo-core/src/target.rs)) |
 
@@ -234,10 +234,10 @@ enabled = true
 ```toml
 [dependencies]
 kotlinx-coroutines = "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0"
-kotlin-test = { group = "org.jetbrains.kotlin", artifact = "kotlin-test", version = "2.3.0" }
+kotlin-test = { group = "org.jetbrains.kotlin", artifact = "kotlin-test", version = "2.4.21" }
 
 [dev-dependencies]
-kotlin-test = "org.jetbrains.kotlin:kotlin-test:2.3.0"
+kotlin-test = "org.jetbrains.kotlin:kotlin-test:2.4.21"
 ```
 
 **Detailed form**:
@@ -282,7 +282,7 @@ Kotlin compiler plugins:
 ```toml
 [plugins]
 serialization = "org.jetbrains.kotlin.plugin.serialization"
-serialization-detailed = { id = "org.jetbrains.kotlin.plugin.serialization", version = "2.3.0" }
+serialization-detailed = { id = "org.jetbrains.kotlin.plugin.serialization", version = "2.4.21" }
 ```
 
 ### 6.8 `[flavors]`
@@ -375,7 +375,7 @@ Project-level toolchain overrides:
 
 ```toml
 [toolchain]
-jdk = "21"
+jdk = "25"
 kotlin-mirror = "https://mirror.example.com/kotlin"
 auto-download = true
 ```
@@ -386,7 +386,7 @@ Version catalog (Gradle-style):
 
 ```toml
 [catalog.versions]
-kotlin = "2.3.0"
+kotlin = "2.4.21"
 coroutines = "1.8.0"
 
 [catalog.libraries]
@@ -442,7 +442,7 @@ entrypoint = ["java", "-jar", "/app/app.jar"]
 kargo add org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0
 
 # Dev dependency
-kargo add org.jetbrains.kotlin:kotlin-test:2.3.0 --dev
+kargo add org.jetbrains.kotlin:kotlin-test:2.4.21 --dev
 
 # Target-specific
 kargo add io.ktor:ktor-server-core:2.3.0 --target jvm
@@ -765,10 +765,10 @@ Prints `.kargo.env` entries. Values are masked by default; use `--reveal` to sho
 ### Commands
 
 ```bash
-kargo toolchain install 2.3.0
+kargo toolchain install 2.4.21
 kargo toolchain list
-kargo toolchain remove 2.3.0
-kargo toolchain use 2.3.0
+kargo toolchain remove 2.4.21
+kargo toolchain use 2.4.21
 kargo toolchain path
 ```
 
@@ -925,8 +925,8 @@ Kargo sets these during builds, hooks, and plugins:
 | `KARGO_TARGET` | `jvm` | Current compilation target |
 | `KARGO_PROFILE` | `release` | Active build profile |
 | `KARGO_JOBS` | `8` | Parallel jobs |
-| `KARGO_KOTLIN_VERSION` | `2.3.0` | Kotlin compiler version |
-| `KARGO_TOOLCHAIN_DIR` | `~/.kargo/toolchains/kotlin-2.3.0` | Active toolchain path |
+| `KARGO_KOTLIN_VERSION` | `2.4.21` | Kotlin compiler version |
+| `KARGO_TOOLCHAIN_DIR` | `~/.kargo/toolchains/kotlin-2.4.21` | Active toolchain path |
 | `KARGO_CACHE_DIR` | `~/.kargo/cache` | Dependency cache |
 
 ### Flavor/Variant Variables (when flavors exist)

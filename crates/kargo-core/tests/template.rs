@@ -1,3 +1,8 @@
+use kargo_core::defaults::{
+    DEFAULT_ANDROID_COMPILE_SDK, DEFAULT_ANDROID_MIN_SDK, DEFAULT_ANDROID_TARGET_SDK,
+    DEFAULT_JAVA_TARGET, DEFAULT_KOTLIN_VERSION,
+};
+use kargo_core::manifest::Manifest;
 use kargo_core::template::{interpolate, ProjectTemplate, TemplateContext, TemplateRegistry};
 use tempfile::TempDir;
 
@@ -235,4 +240,106 @@ fn test_cmp_template_differs_from_kmp() {
     let kmp_dirs: Vec<&str> = kmp.directories.iter().map(|d| d.path.as_str()).collect();
     assert!(!kmp_dirs.contains(&"src/androidMain/kotlin"));
     assert!(!kmp_dirs.contains(&"src/desktopMain/kotlin"));
+}
+
+#[test]
+fn test_context_defaults_java_target_to_latest_lts() {
+    let ctx = TemplateContext::new("app", DEFAULT_KOTLIN_VERSION);
+    assert_eq!(
+        interpolate("{{java_target}}", &ctx),
+        DEFAULT_JAVA_TARGET,
+        "java_target must default to the current Java LTS"
+    );
+}
+
+#[test]
+fn test_context_java_target_is_overridable() {
+    let mut ctx = TemplateContext::new("app", DEFAULT_KOTLIN_VERSION);
+    ctx.set("java_target", "17");
+    assert_eq!(interpolate("{{java_target}}", &ctx), "17");
+}
+
+#[test]
+fn test_builtin_templates_do_not_hardcode_versions() {
+    let registry = TemplateRegistry::new().unwrap();
+    for name in registry.names() {
+        let content = &registry.get(name).unwrap().manifest.content;
+        assert!(
+            !content.contains("kotlin = \"2."),
+            "template '{name}' hardcodes a Kotlin version instead of using {{{{kotlin_version}}}}"
+        );
+        for line in content.lines().filter(|l| l.contains("java-target")) {
+            assert!(
+                line.contains("{{java_target}}"),
+                "template '{name}' hardcodes a java-target instead of using {{{{java_target}}}}: {line}"
+            );
+        }
+        for (key, var) in [
+            ("min-sdk", "{{android_min_sdk}}"),
+            ("target-sdk", "{{android_target_sdk}}"),
+            ("compile-sdk", "{{android_compile_sdk}}"),
+        ] {
+            for line in content.lines().filter(|l| l.contains(key)) {
+                assert!(
+                    line.contains(var),
+                    "template '{name}' hardcodes a {key} instead of using {var}: {line}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn test_builtin_templates_render_current_default_versions() {
+    let registry = TemplateRegistry::new().unwrap();
+    let ctx = TemplateContext::new("my-app", DEFAULT_KOTLIN_VERSION);
+
+    for name in registry.names() {
+        let rendered = interpolate(&registry.get(name).unwrap().manifest.content, &ctx);
+
+        let manifest = Manifest::parse_toml(&rendered)
+            .unwrap_or_else(|e| panic!("template '{name}' renders an unparseable manifest: {e:?}"));
+        manifest
+            .validate()
+            .unwrap_or_else(|e| panic!("template '{name}' renders an invalid manifest: {e:?}"));
+
+        assert_eq!(
+            manifest.package.kotlin, DEFAULT_KOTLIN_VERSION,
+            "template '{name}' must scaffold the default Kotlin version"
+        );
+
+        if let Some(jvm) = manifest.targets.get("jvm") {
+            assert_eq!(
+                jvm.java_target.as_deref(),
+                Some(DEFAULT_JAVA_TARGET),
+                "template '{name}' must scaffold the default Java target"
+            );
+        }
+
+        if let Some(android) = manifest.targets.get("android") {
+            assert_eq!(
+                android.min_sdk,
+                Some(DEFAULT_ANDROID_MIN_SDK),
+                "template '{name}' must scaffold the default Android min-sdk"
+            );
+            assert_eq!(
+                android.target_sdk,
+                Some(DEFAULT_ANDROID_TARGET_SDK),
+                "template '{name}' must scaffold the default Android target-sdk"
+            );
+            assert_eq!(
+                android.compile_sdk,
+                Some(DEFAULT_ANDROID_COMPILE_SDK),
+                "template '{name}' must scaffold the default Android compile-sdk"
+            );
+        }
+
+        for dep in manifest.dev_dependencies.values() {
+            let spec = format!("{dep:?}");
+            assert!(
+                !spec.contains("kotlin-test") || spec.contains(DEFAULT_KOTLIN_VERSION),
+                "template '{name}' pins kotlin-test off the default Kotlin version: {spec}"
+            );
+        }
+    }
 }
