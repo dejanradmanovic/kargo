@@ -17,10 +17,17 @@ cargo fmt --all -- --check                        # format check (CI gate)
 cargo run -- new my-app                           # exercise the CLI
 ```
 
-CI runs `check`, `test` (ubuntu/macos/windows), `fmt`, `clippy`, and `coverage` with
-`RUSTFLAGS: -Dwarnings` on `dtolnay/rust-toolchain@stable`. Clippy and fmt are hard gates —
-run both before pushing. So is coverage: the `coverage` job fails below 90% line coverage
-across the workspace, measured with test targets under `tests/` excluded.
+CI runs `test` (ubuntu/macos/windows), `fmt`, `clippy`, and `coverage` with
+`RUSTFLAGS: -Dwarnings` on `dtolnay/rust-toolchain@stable`. There is no separate `check` job:
+`cargo clippy --all-targets` performs the same type-check, so a compile error fails Clippy.
+Clippy and fmt are hard gates — run both before pushing. So is coverage: the `coverage` job
+fails below 90% line coverage across the workspace, measured with test targets under `tests/`
+excluded.
+
+Only `main` writes the Rust build cache (`save-if` on `Swatinem/rust-cache`). A pull request
+restores from main's cache but never saves its own, because a cache written on a pull request
+ref is unreadable from any other ref and only evicts the shared entries. If you add a job that
+compiles, carry the same `save-if` over.
 
 The MSRV lives in `[workspace.package].rust-version` — check there for the current floor rather
 than trusting a number quoted elsewhere. Dependency versions are the binding constraint: a dep
