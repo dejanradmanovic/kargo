@@ -1,7 +1,7 @@
 use kargo_util::process::CommandBuilder;
 
 #[test]
-fn test_builder_simple_command() {
+fn builder_simple_command() {
     let output = CommandBuilder::new("echo").arg("hello").exec().unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -9,7 +9,7 @@ fn test_builder_simple_command() {
 }
 
 #[test]
-fn test_builder_multiple_args() {
+fn builder_multiple_args() {
     let output = CommandBuilder::new("echo")
         .args(["one", "two", "three"])
         .exec()
@@ -20,7 +20,7 @@ fn test_builder_multiple_args() {
 }
 
 #[test]
-fn test_builder_with_env() {
+fn builder_with_env() {
     let output = CommandBuilder::new("sh")
         .arg("-c")
         .arg("echo $MY_TEST_VAR")
@@ -33,7 +33,7 @@ fn test_builder_with_env() {
 }
 
 #[test]
-fn test_builder_with_cwd() {
+fn builder_with_cwd() {
     let tmp = tempfile::TempDir::new().unwrap();
 
     // Write a marker file and verify the command can see it from the cwd.
@@ -61,13 +61,13 @@ fn test_builder_with_cwd() {
 }
 
 #[test]
-fn test_builder_nonexistent_program() {
+fn builder_nonexistent_program() {
     let result = CommandBuilder::new("nonexistent_program_xyz_123").exec();
     assert!(result.is_err());
 }
 
 #[test]
-fn test_builder_chaining() {
+fn builder_chaining() {
     let output = CommandBuilder::new("echo")
         .arg("a")
         .arg("b")

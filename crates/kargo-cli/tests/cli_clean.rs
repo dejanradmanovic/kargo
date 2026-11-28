@@ -9,7 +9,7 @@ fn kargo_cmd() -> Command {
 }
 
 #[test]
-fn test_clean_removes_build_directory() {
+fn clean_removes_build_directory() {
     let tmp = TempDir::new().unwrap();
 
     kargo_cmd()
@@ -35,7 +35,7 @@ fn test_clean_removes_build_directory() {
 }
 
 #[test]
-fn test_clean_no_build_dir_prints_nothing_to_clean() {
+fn clean_no_build_dir_prints_nothing_to_clean() {
     let tmp = TempDir::new().unwrap();
 
     kargo_cmd()
@@ -55,7 +55,7 @@ fn test_clean_no_build_dir_prints_nothing_to_clean() {
 }
 
 #[test]
-fn test_clean_specific_variant() {
+fn clean_specific_variant() {
     let tmp = TempDir::new().unwrap();
 
     kargo_cmd()
@@ -81,7 +81,7 @@ fn test_clean_specific_variant() {
 }
 
 #[test]
-fn test_clean_nonexistent_variant() {
+fn clean_nonexistent_variant() {
     let tmp = TempDir::new().unwrap();
 
     kargo_cmd()
@@ -99,7 +99,7 @@ fn test_clean_nonexistent_variant() {
 }
 
 #[test]
-fn test_clean_without_manifest_fails() {
+fn clean_without_manifest_fails() {
     let tmp = TempDir::new().unwrap();
 
     kargo_cmd()

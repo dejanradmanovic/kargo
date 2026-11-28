@@ -21,7 +21,7 @@ kotlin = "2.3.0"
 }
 
 #[test]
-fn test_workspace_single_member_same_root_not_virtual() {
+fn workspace_single_member_same_root_not_virtual() {
     let root = PathBuf::from("/project");
     let ws = Workspace {
         root_dir: root.clone(),
@@ -31,7 +31,7 @@ fn test_workspace_single_member_same_root_not_virtual() {
 }
 
 #[test]
-fn test_workspace_single_member_different_root_is_virtual() {
+fn workspace_single_member_different_root_is_virtual() {
     let ws = Workspace {
         root_dir: PathBuf::from("/workspace"),
         members: vec![dummy_package(PathBuf::from("/workspace/app"))],
@@ -40,7 +40,7 @@ fn test_workspace_single_member_different_root_is_virtual() {
 }
 
 #[test]
-fn test_workspace_multiple_members_is_virtual() {
+fn workspace_multiple_members_is_virtual() {
     let root = PathBuf::from("/workspace");
     let ws = Workspace {
         root_dir: root.clone(),
@@ -53,7 +53,7 @@ fn test_workspace_multiple_members_is_virtual() {
 }
 
 #[test]
-fn test_workspace_no_members_is_virtual() {
+fn workspace_no_members_is_virtual() {
     let ws = Workspace {
         root_dir: PathBuf::from("/project"),
         members: vec![],

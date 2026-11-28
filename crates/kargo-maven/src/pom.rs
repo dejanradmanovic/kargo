@@ -451,7 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn test_scope_parsing() {
+    fn scope_parsing() {
         let pom = parse_pom(SIMPLE_POM).unwrap();
         assert_eq!(pom.dependencies[0].scope, None);
         assert_eq!(pom.dependencies[1].scope.as_deref(), Some("test"));

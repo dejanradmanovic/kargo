@@ -44,11 +44,11 @@ reach almost everything. That means the split is about keeping source files
 readable and tests honest about the surface they exercise, not about encapsulation
 the compiler is enforcing for you.
 
-Do not convert existing tests as a drive-by, for placement or for naming. A PR
-that moves tests and changes behavior is one nobody can review — move them in a
-PR that does nothing else. The tree is not fully converted on either axis yet:
-roughly 75 inline tests still belong in `tests/`, and 99 still carry a `test_`
-prefix. Both migrations are tracked as their own issues.
+Do not convert existing tests as a drive-by. A PR that moves tests and changes
+behavior is one nobody can review — move them in a PR that does nothing else.
+Naming is fully converted: nothing in the tree carries a `test_` prefix. Placement
+is not, and roughly 75 inline tests still belong in `tests/`; that migration is
+tracked as its own issue.
 
 ## Fixtures
 

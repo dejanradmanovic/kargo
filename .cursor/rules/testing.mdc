@@ -34,7 +34,7 @@ Notes:
 - No `test_` prefix, in either location. The `#[test]` attribute already marks the function,
   and inside `#[cfg(test)] mod tests` the prefix stutters. Keeping one rule for both locations
   means a test that moves between them is never also renamed.
-- 99 tests still carry the prefix; the rename is tracked separately, not a drive-by.
+- The tree matches this now: no test carries the prefix.
 
 ## Assertions
 - Use `assert_eq!(actual, expected, "descriptive message")` for equality

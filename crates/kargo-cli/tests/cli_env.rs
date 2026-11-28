@@ -9,7 +9,7 @@ fn kargo_cmd() -> Command {
 }
 
 #[test]
-fn test_env_without_manifest_fails() {
+fn env_without_manifest_fails() {
     let tmp = TempDir::new().unwrap();
 
     kargo_cmd()
@@ -21,7 +21,7 @@ fn test_env_without_manifest_fails() {
 }
 
 #[test]
-fn test_env_empty_project_shows_no_entries() {
+fn env_empty_project_shows_no_entries() {
     let tmp = TempDir::new().unwrap();
     let project_name = "env-test";
 
@@ -42,7 +42,7 @@ fn test_env_empty_project_shows_no_entries() {
 }
 
 #[test]
-fn test_env_shows_entries_masked() {
+fn env_shows_entries_masked() {
     let tmp = TempDir::new().unwrap();
     let project_name = "env-masked";
 
@@ -72,7 +72,7 @@ fn test_env_shows_entries_masked() {
 }
 
 #[test]
-fn test_env_reveal_shows_values() {
+fn env_reveal_shows_values() {
     let tmp = TempDir::new().unwrap();
     let project_name = "env-reveal";
 

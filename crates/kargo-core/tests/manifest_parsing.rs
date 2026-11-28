@@ -11,7 +11,7 @@ fn fixtures_dir() -> PathBuf {
 }
 
 #[test]
-fn test_parse_simple_jvm_fixture() {
+fn parse_simple_jvm_fixture() {
     let path = fixtures_dir().join("simple-jvm.toml");
     let manifest = Manifest::from_path(&path).unwrap();
     assert_eq!(manifest.package.name, "my-jvm-app");
@@ -31,7 +31,7 @@ fn test_parse_simple_jvm_fixture() {
 }
 
 #[test]
-fn test_parse_kmp_compose_fixture() {
+fn parse_kmp_compose_fixture() {
     let path = fixtures_dir().join("kmp-compose.toml");
     let manifest = Manifest::from_path(&path).unwrap();
     assert_eq!(manifest.package.name, "my-kmp-compose");
@@ -52,7 +52,7 @@ fn test_parse_kmp_compose_fixture() {
 }
 
 #[test]
-fn test_parse_with_flavors_fixture() {
+fn parse_with_flavors_fixture() {
     let path = fixtures_dir().join("with-flavors.toml");
     let manifest = Manifest::from_path(&path).unwrap();
     assert_eq!(manifest.package.name, "flavored-app");
@@ -65,7 +65,7 @@ fn test_parse_with_flavors_fixture() {
 }
 
 #[test]
-fn test_parse_with_catalog_fixture() {
+fn parse_with_catalog_fixture() {
     let path = fixtures_dir().join("with-catalog.toml");
     let manifest = Manifest::from_path(&path).unwrap();
     assert_eq!(manifest.package.name, "catalog-project");
@@ -80,7 +80,7 @@ fn test_parse_with_catalog_fixture() {
 }
 
 #[test]
-fn test_parse_invalid_missing_name_fixture() {
+fn parse_invalid_missing_name_fixture() {
     let path = fixtures_dir().join("invalid-missing-name.toml");
     let result = Manifest::from_path(&path);
     assert!(
@@ -90,7 +90,7 @@ fn test_parse_invalid_missing_name_fixture() {
 }
 
 #[test]
-fn test_parse_nonexistent_fixture() {
+fn parse_nonexistent_fixture() {
     let path = fixtures_dir().join("does-not-exist.toml");
     let result = Manifest::from_path(&path);
     assert!(result.is_err());

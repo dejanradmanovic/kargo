@@ -10,7 +10,7 @@ fn kargo_cmd() -> Command {
 }
 
 #[test]
-fn test_new_jvm_project() {
+fn new_jvm_project() {
     let tmp = TempDir::new().unwrap();
     let project_name = "test-jvm-app";
 
@@ -53,7 +53,7 @@ fn test_new_jvm_project() {
 }
 
 #[test]
-fn test_new_kmp_project() {
+fn new_kmp_project() {
     let tmp = TempDir::new().unwrap();
     let project_name = "test-kmp-app";
 
@@ -89,7 +89,7 @@ fn test_new_kmp_project() {
 }
 
 #[test]
-fn test_new_cmp_project() {
+fn new_cmp_project() {
     let tmp = TempDir::new().unwrap();
     let project_name = "test-cmp-app";
 
@@ -120,7 +120,7 @@ fn test_new_cmp_project() {
 }
 
 #[test]
-fn test_new_android_project() {
+fn new_android_project() {
     let tmp = TempDir::new().unwrap();
     let project_name = "test-android-app";
 
@@ -151,7 +151,7 @@ fn test_new_android_project() {
 }
 
 #[test]
-fn test_new_lib_project() {
+fn new_lib_project() {
     let tmp = TempDir::new().unwrap();
     let project_name = "test-lib";
 
@@ -174,7 +174,7 @@ fn test_new_lib_project() {
 }
 
 #[test]
-fn test_new_existing_directory_fails() {
+fn new_existing_directory_fails() {
     let tmp = TempDir::new().unwrap();
     let project_name = "already-exists";
     fs::create_dir(tmp.path().join(project_name)).unwrap();
@@ -187,7 +187,7 @@ fn test_new_existing_directory_fails() {
 }
 
 #[test]
-fn test_new_unknown_template_fails() {
+fn new_unknown_template_fails() {
     let tmp = TempDir::new().unwrap();
 
     kargo_cmd()
@@ -198,7 +198,7 @@ fn test_new_unknown_template_fails() {
 }
 
 #[test]
-fn test_new_gitignore_contains_required_entries() {
+fn new_gitignore_contains_required_entries() {
     let tmp = TempDir::new().unwrap();
     let project_name = "gitignore-test";
 
@@ -215,7 +215,7 @@ fn test_new_gitignore_contains_required_entries() {
 }
 
 #[test]
-fn test_new_manifest_is_parseable() {
+fn new_manifest_is_parseable() {
     let tmp = TempDir::new().unwrap();
     let project_name = "parseable-test";
 
@@ -232,7 +232,7 @@ fn test_new_manifest_is_parseable() {
 }
 
 #[test]
-fn test_init_creates_only_core_files() {
+fn init_creates_only_core_files() {
     let tmp = TempDir::new().unwrap();
     let project_dir = tmp.path().join("existing-project");
     fs::create_dir(&project_dir).unwrap();
@@ -268,7 +268,7 @@ fn test_init_creates_only_core_files() {
 }
 
 #[test]
-fn test_init_does_not_overwrite_existing_files() {
+fn init_does_not_overwrite_existing_files() {
     let tmp = TempDir::new().unwrap();
     let project_dir = tmp.path().join("has-gitignore");
     fs::create_dir(&project_dir).unwrap();
@@ -289,7 +289,7 @@ fn test_init_does_not_overwrite_existing_files() {
 }
 
 #[test]
-fn test_all_templates_produce_parseable_manifests() {
+fn all_templates_produce_parseable_manifests() {
     for template in &["jvm", "kmp", "cmp", "android", "lib"] {
         let tmp = TempDir::new().unwrap();
         let project_name = format!("parse-{}", template);

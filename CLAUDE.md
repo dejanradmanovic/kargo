@@ -131,8 +131,8 @@ drive-by; the migration is tracked separately.
 - Descriptive names with no `test_` prefix: `parse_manifest_with_flavors`,
   `resolve_conflict_nearest_wins`. The `#[test]` attribute above the function
   already says it is a test, and the rule is the same in both locations so that
-  moving a test between them is never also a rename. 99 tests still carry the
-  prefix; the rename is tracked separately, so don't strip it as a drive-by.
+  moving a test between them is never also a rename. The tree matches this now —
+  no test carries the prefix, so don't reintroduce it.
 - `assert_eq!(actual, expected, "descriptive message")` and `assert!(condition, "what went wrong")`.
 - For error cases assert `result.is_err()` and verify the message.
 
