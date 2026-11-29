@@ -27,7 +27,7 @@ fn rewind_mtime(built: &BuiltUnit) {
 fn build_once(built: &BuiltUnit) {
     match check(built) {
         IncrementalDecision::NeedsRebuild(fp) => {
-            incremental::mark_complete(&built.fp_dir, &built.unit.name, &fp, &built.unit)
+            incremental::mark_complete(&built.fp_dir, &built.unit.name, &fp, &built.unit, "2.3.0")
                 .expect("recording a completed build succeeds");
         }
         IncrementalDecision::UpToDate => panic!("expected a rebuild on the first check"),
@@ -174,69 +174,100 @@ fn an_added_source_needs_a_rebuild() {
     );
 }
 
+// Neither Kargo.toml nor the toolchain is covered by `max_mtime`, so a change
+// to either leaves every source mtime where it was. Each setting is checked
+// twice below: once with the mtime fast path intact, which is the case that
+// used to be missed, and once through the content fingerprint.
+
 #[test]
-fn a_changed_compiler_arg_rebuilds_once_the_fingerprint_is_consulted() {
+fn a_changed_compiler_arg_needs_a_rebuild() {
+    let mut built = BuiltUnit::new();
+    build_once(&built);
+
+    built.unit.compiler_args.push("-Werror".into());
+
+    assert!(
+        matches!(check(&built), IncrementalDecision::NeedsRebuild(_)),
+        "editing `[profile.*] compiler-args` changes the output, and it touches \
+         no source file, so only the settings hash can catch it"
+    );
+}
+
+#[test]
+fn a_changed_compiler_arg_needs_a_rebuild_on_the_slow_path_too() {
     let mut built = BuiltUnit::new();
     build_once(&built);
     built.unit.compiler_args.push("-Werror".into());
-    // Force the slow path, which is where `compiler_args` is actually compared.
     rewind_mtime(&built);
 
     assert!(
         matches!(check(&built), IncrementalDecision::NeedsRebuild(_)),
-        "a profile change alters the output, so the fingerprint has to differ"
+        "compiler args are in the fingerprint as well as the settings hash"
     );
 }
 
 #[test]
-fn a_kotlin_upgrade_rebuilds_once_the_fingerprint_is_consulted() {
-    let built = BuiltUnit::new();
-    build_once(&built);
-    rewind_mtime(&built);
-
-    let decision = incremental::check(&built.unit, &built.fp_dir, "2.4.0");
-
-    assert!(
-        matches!(decision, IncrementalDecision::NeedsRebuild(_)),
-        "a different compiler produces different bytecode"
-    );
-}
-
-// The two cases below pin down a gap in the mtime fast path rather than
-// behaviour worth keeping. `compiler_args` and the Kotlin version are both
-// hashed into the fingerprint, but `check` returns `UpToDate` from the mtime
-// comparison before the fingerprint is ever computed — and neither Kargo.toml
-// nor the toolchain is part of `max_mtime`, which only looks at sources. So
-// editing `[profile.*] compiler-args` or bumping `package.kotlin` leaves the
-// build reporting up-to-date over bytecode from the old settings.
-//
-// They are written as the code behaves so the suite stays green and the hole
-// stays visible. Flip the assertion when the fast path learns to notice.
-
-#[test]
-fn a_changed_compiler_arg_is_missed_while_the_mtime_fast_path_holds() {
-    let mut built = BuiltUnit::new();
-    build_once(&built);
-
-    built.unit.compiler_args.push("-Werror".into());
-
-    assert!(
-        matches!(check(&built), IncrementalDecision::UpToDate),
-        "known gap: the fast path short-circuits before compiler_args is compared"
-    );
-}
-
-#[test]
-fn a_kotlin_upgrade_is_missed_while_the_mtime_fast_path_holds() {
+fn a_kotlin_upgrade_needs_a_rebuild() {
     let built = BuiltUnit::new();
     build_once(&built);
 
     assert!(
         matches!(
             incremental::check(&built.unit, &built.fp_dir, "2.4.0"),
-            IncrementalDecision::UpToDate
+            IncrementalDecision::NeedsRebuild(_)
         ),
-        "known gap: the fast path short-circuits before the Kotlin version is compared"
+        "a different compiler produces different bytecode, however old the sources are"
+    );
+}
+
+#[test]
+fn a_kotlin_upgrade_needs_a_rebuild_on_the_slow_path_too() {
+    let built = BuiltUnit::new();
+    build_once(&built);
+    rewind_mtime(&built);
+
+    assert!(
+        matches!(
+            incremental::check(&built.unit, &built.fp_dir, "2.4.0"),
+            IncrementalDecision::NeedsRebuild(_)
+        ),
+        "the Kotlin version is in the fingerprint as well as the settings hash"
+    );
+}
+
+#[test]
+fn a_changed_classpath_needs_a_rebuild() {
+    let mut built = BuiltUnit::new();
+    build_once(&built);
+
+    built
+        .unit
+        .classpath
+        .push(std::path::PathBuf::from("/deps/new-lib.jar"));
+
+    assert!(
+        matches!(check(&built), IncrementalDecision::NeedsRebuild(_)),
+        "a dependency added to the classpath can change what the sources resolve to"
+    );
+}
+
+#[test]
+fn a_unit_built_before_the_settings_marker_existed_is_not_rebuilt_twice() {
+    let built = BuiltUnit::new();
+    build_once(&built);
+    // An older Kargo wrote no settings marker. The first check then has to fall
+    // through to the fingerprint, find the content unchanged, and write the
+    // marker so the next check takes the fast path again.
+    std::fs::remove_file(built.fp_dir.join("main.settings"))
+        .expect("mark_complete wrote the settings marker");
+
+    assert!(
+        matches!(check(&built), IncrementalDecision::UpToDate),
+        "an upgrade must not force a rebuild of an otherwise current project"
+    );
+    assert!(
+        built.fp_dir.join("main.settings").is_file(),
+        "the marker is written on the way through, so the skip is cheap next time"
     );
 }
 
@@ -263,7 +294,7 @@ fn mark_complete_writes_both_markers() {
     let built = BuiltUnit::new();
     let fp = fingerprint::compute(&built.unit, "2.3.0");
 
-    incremental::mark_complete(&built.fp_dir, "main", &fp, &built.unit)
+    incremental::mark_complete(&built.fp_dir, "main", &fp, &built.unit, "2.3.0")
         .expect("recording a build succeeds");
 
     assert_eq!(
@@ -283,7 +314,8 @@ fn mark_complete_keeps_units_independent() {
     test_unit.name = "test".into();
 
     let main_fp = fingerprint::compute(&built.unit, "2.3.0");
-    incremental::mark_complete(&built.fp_dir, "main", &main_fp, &built.unit).expect("writable");
+    incremental::mark_complete(&built.fp_dir, "main", &main_fp, &built.unit, "2.3.0")
+        .expect("writable");
 
     assert!(
         fingerprint::load(&built.fp_dir, "test").is_none(),

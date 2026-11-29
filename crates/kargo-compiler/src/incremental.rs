@@ -36,15 +36,24 @@ pub fn check(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> Inc
         return IncrementalDecision::NeedsRebuild(fp);
     }
 
-    // Fast path: mtime + source count comparison.
+    // Fast path: mtime + source count + settings comparison.
+    //
     // Removing a file doesn't increase max mtime, so we also check that the
-    // number of source files hasn't changed.
+    // number of source files hasn't changed. And `max_mtime` looks only at
+    // sources — not Kargo.toml, not the toolchain — so a change to the
+    // settings (compiler args, Kotlin version) leaves every mtime where it was.
+    // Comparing the settings hash is what stops that being read as up-to-date;
+    // it reads no files, so the fast path stays fast.
     let current_mtime = fingerprint::max_mtime(unit);
     let current_count = unit.sources.len();
+    let current_settings = fingerprint::settings_hash(unit, kotlin_version);
     if let Some((stored_mtime, stored_count)) = fingerprint::load_mtime(fp_dir, &unit.name) {
         let count_matches = stored_count == 0 || current_count == stored_count;
+        let settings_match = fingerprint::load_settings(fp_dir, &unit.name)
+            .is_some_and(|stored| stored == current_settings);
         if current_mtime <= stored_mtime
             && count_matches
+            && settings_match
             && fingerprint::load(fp_dir, &unit.name).is_some()
         {
             return IncrementalDecision::UpToDate;
@@ -56,24 +65,39 @@ pub fn check(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> Inc
 
     match fingerprint::load(fp_dir, &unit.name) {
         Some(stored) if stored == current => {
-            // Content hasn't actually changed (e.g. file was touched but not modified).
+            // Content hasn't actually changed (e.g. file was touched but not
+            // modified), so re-prime both markers and let the next build take
+            // the fast path. A unit built before the settings marker existed
+            // gets one written here.
             let _ = fingerprint::save_mtime(fp_dir, &unit.name, current_mtime, current_count);
+            let _ = fingerprint::save_settings(fp_dir, &unit.name, &current_settings);
             IncrementalDecision::UpToDate
         }
         _ => IncrementalDecision::NeedsRebuild(current),
     }
 }
 
-/// Save the fingerprint and mtime marker after a successful compilation.
+/// Save the fingerprint, mtime, and settings markers after a successful
+/// compilation.
+///
+/// Takes `kotlin_version` for the same reason [`check`] does: it is an input to
+/// the build that lives outside the unit, and the settings marker the fast path
+/// reads has to record it.
 pub fn mark_complete(
     fp_dir: &Path,
     unit_name: &str,
     fp: &Fingerprint,
     unit: &CompilationUnit,
+    kotlin_version: &str,
 ) -> miette::Result<()> {
     fingerprint::save(fp_dir, unit_name, fp)?;
     let mtime = fingerprint::max_mtime(unit);
     fingerprint::save_mtime(fp_dir, unit_name, mtime, unit.sources.len())?;
+    fingerprint::save_settings(
+        fp_dir,
+        unit_name,
+        &fingerprint::settings_hash(unit, kotlin_version),
+    )?;
     Ok(())
 }
 
