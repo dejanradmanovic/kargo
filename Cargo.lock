@@ -1385,6 +1385,7 @@ dependencies = [
  "tokio",
  "toml",
  "tracing",
+ "wiremock",
  "zip",
 ]
 
