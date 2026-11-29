@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::fs;
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -238,7 +239,7 @@ pub async fn prompt_and_install_jdk(java_target: &str) -> miette::Result<JdkInfo
         "Azul Zulu".to_string(),
     ];
 
-    let selection = if atty::is(atty::Stream::Stdin) {
+    let selection = if std::io::stdin().is_terminal() {
         Select::new()
             .with_prompt(format!(
                 "  JDK not found. Which distribution would you like to install? (JDK {java_target})"

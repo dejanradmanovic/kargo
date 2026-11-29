@@ -311,7 +311,11 @@ async fn ensure_ksp2_from_github(
         let mut file = archive.by_index(i).map_err(|e| KargoError::Fs {
             message: format!("Failed to read a KSP zip entry: {e}"),
         })?;
-        let name = file.name().to_string();
+        // The loop matches four exact paths, so an entry whose name will not
+        // decode can never be one of them.
+        let Ok(name) = file.name().map(|n| n.to_string()) else {
+            continue;
+        };
 
         for (idx, expected) in expected_paths.iter().enumerate() {
             if name == *expected {

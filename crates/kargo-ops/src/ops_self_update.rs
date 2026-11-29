@@ -273,7 +273,18 @@ fn extract_binary_from_zip(archive: &Path, dest_dir: &Path) -> miette::Result<Pa
         let mut entry = zip.by_index(i).map_err(|e| KargoError::Toolchain {
             message: format!("Zip entry error: {e}"),
         })?;
-        let out_path = dest_dir.join(entry.mangled_name());
+        // See the note in `kargo_toolchain::install::extract_zip`: reject
+        // escaping paths rather than rewriting them.
+        let Some(rel_path) = entry.enclosed_name() else {
+            return Err(KargoError::Toolchain {
+                message: format!(
+                    "{} contains an entry whose path escapes the archive root",
+                    archive.display()
+                ),
+            }
+            .into());
+        };
+        let out_path = dest_dir.join(rel_path);
         if entry.is_dir() {
             fs::create_dir_all(&out_path).map_err(KargoError::Io)?;
         } else {

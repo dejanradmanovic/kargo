@@ -1,6 +1,7 @@
 //! Android SDK discovery, installation, and component management.
 
 use std::fs;
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -163,7 +164,7 @@ pub async fn prompt_and_install_android_sdk(compile_sdk: u32) -> miette::Result<
         "Show me what to do manually",
     ];
 
-    let selection = if atty::is(atty::Stream::Stdin) {
+    let selection = if std::io::stdin().is_terminal() {
         Select::new()
             .with_prompt("  Android SDK not found. What would you like to do?")
             .items(&labels)
