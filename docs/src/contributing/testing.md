@@ -47,8 +47,7 @@ the compiler is enforcing for you.
 Do not convert existing tests as a drive-by. A PR that moves tests and changes
 behavior is one nobody can review — move them in a PR that does nothing else.
 Both conventions are fully converted: nothing in the tree carries a `test_` prefix,
-and the only inline test mods left are the four that reach a private helper
-(`build_cache.rs`, `checksum.rs`, `ops_update.rs`, `resolver.rs`).
+and every inline test mod left in the tree is one that reaches a private helper.
 
 ## Fixtures
 

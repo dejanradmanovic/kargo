@@ -347,6 +347,11 @@ kargo self clean
 `info` prints versions, config paths, and cache sizes. `clean` removes unused
 toolchains and stale cache entries.
 
+`update` replaces the running binary with the newest release, after checking the
+download against the release's published checksums. If it cannot verify the
+download it installs nothing and leaves the current binary in place.
+`--check` only reports whether a newer version exists.
+
 ## kargo lint
 
 > ⚪ Planned.
