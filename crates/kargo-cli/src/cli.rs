@@ -486,3 +486,568 @@ pub enum CacheAction {
 pub fn parse() -> Cli {
     Cli::parse()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Parse an argument list as `kargo` would, program name included.
+    fn parse_args(args: &[&str]) -> Cli {
+        let mut argv = vec!["kargo"];
+        argv.extend_from_slice(args);
+        Cli::try_parse_from(argv).unwrap_or_else(|e| panic!("`kargo {args:?}` should parse: {e}"))
+    }
+
+    /// The error from an argument list that must not parse.
+    fn reject(args: &[&str]) -> clap::Error {
+        let mut argv = vec!["kargo"];
+        argv.extend_from_slice(args);
+        Cli::try_parse_from(argv)
+            .err()
+            .unwrap_or_else(|| panic!("`kargo {args:?}` should not parse"))
+    }
+
+    // -- the command surface is complete ----------------------------------
+
+    #[test]
+    fn every_documented_command_parses() {
+        // One invocation per subcommand, with its required arguments. A command
+        // that stops parsing is one a user cannot reach at all, so this is the
+        // broadest guard in the file.
+        let invocations: &[&[&str]] = &[
+            &["new", "demo"],
+            &["init"],
+            &["build"],
+            &["run"],
+            &["test"],
+            &["check"],
+            &["clean"],
+            &["add", "com.example:lib:1.0"],
+            &["remove", "lib"],
+            &["update"],
+            &["fetch"],
+            &["lock"],
+            &["tree"],
+            &["outdated"],
+            &["audit"],
+            &["lint"],
+            &["fmt"],
+            &["fix"],
+            &["doc"],
+            &["bench"],
+            &["watch"],
+            &["publish"],
+            &["package"],
+            &["repl"],
+            &["script", "build.kts"],
+            &["metadata"],
+            &["completions", "bash"],
+            &["plugin", "list"],
+            &["target", "list"],
+            &["variant", "list"],
+            &["flavor", "add", "tier", "paid"],
+            &["toolchain", "list"],
+            &["self", "info"],
+            &["cache", "stats"],
+            &["env"],
+            &["doctor"],
+            &["migrate"],
+            &["lsp"],
+        ];
+
+        for args in invocations {
+            parse_args(args);
+        }
+    }
+
+    #[test]
+    fn an_unknown_command_is_rejected() {
+        assert_eq!(
+            reject(&["frobnicate"]).kind(),
+            clap::error::ErrorKind::InvalidSubcommand
+        );
+    }
+
+    #[test]
+    fn no_command_at_all_is_rejected() {
+        // The subcommand is not optional, so bare `kargo` has to print help
+        // rather than do something arbitrary.
+        assert!(Cli::try_parse_from(["kargo"]).is_err());
+    }
+
+    // -- global flags ------------------------------------------------------
+
+    #[test]
+    fn verbosity_follows_the_quiet_and_verbose_flags() {
+        assert_eq!(parse_args(&["build"]).verbosity(), Verbosity::Normal);
+        assert_eq!(
+            parse_args(&["build", "--verbose"]).verbosity(),
+            Verbosity::Verbose
+        );
+        assert_eq!(
+            parse_args(&["build", "--quiet"]).verbosity(),
+            Verbosity::Quiet
+        );
+    }
+
+    #[test]
+    fn the_short_output_flags_mean_the_same() {
+        assert_eq!(parse_args(&["build", "-v"]).verbosity(), Verbosity::Verbose);
+        assert_eq!(parse_args(&["build", "-q"]).verbosity(), Verbosity::Quiet);
+    }
+
+    #[test]
+    fn quiet_and_verbose_together_are_rejected() {
+        // Declared as `conflicts_with`, so the contradiction is caught at parse
+        // time rather than resolved silently by `verbosity()`.
+        assert_eq!(
+            reject(&["build", "-q", "-v"]).kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+    }
+
+    #[test]
+    fn the_output_flags_are_global() {
+        // Declared `global = true`, so they are accepted after the subcommand
+        // as well as before it.
+        assert_eq!(parse_args(&["-v", "build"]).verbosity(), Verbosity::Verbose);
+        assert_eq!(parse_args(&["build", "-v"]).verbosity(), Verbosity::Verbose);
+    }
+
+    #[test]
+    fn color_defaults_to_auto_and_accepts_each_value() {
+        assert_eq!(parse_args(&["build"]).color, ColorArg::Auto);
+        assert_eq!(
+            parse_args(&["build", "--color", "auto"]).color,
+            ColorArg::Auto
+        );
+        assert_eq!(
+            parse_args(&["build", "--color", "always"]).color,
+            ColorArg::Always
+        );
+        assert_eq!(
+            parse_args(&["build", "--color", "never"]).color,
+            ColorArg::Never
+        );
+    }
+
+    #[test]
+    fn an_unknown_color_value_is_rejected() {
+        assert_eq!(
+            reject(&["build", "--color", "sometimes"]).kind(),
+            clap::error::ErrorKind::InvalidValue
+        );
+    }
+
+    #[test]
+    fn each_color_arg_maps_to_its_util_counterpart() {
+        // `kargo-util` must not depend on clap, so the two enums are separate
+        // and this conversion is the only thing keeping them in step.
+        assert!(matches!(
+            ColorChoice::from(ColorArg::Auto),
+            ColorChoice::Auto
+        ));
+        assert!(matches!(
+            ColorChoice::from(ColorArg::Always),
+            ColorChoice::Always
+        ));
+        assert!(matches!(
+            ColorChoice::from(ColorArg::Never),
+            ColorChoice::Never
+        ));
+    }
+
+    #[test]
+    fn the_default_color_arg_is_auto() {
+        assert_eq!(ColorArg::default(), ColorArg::Auto);
+    }
+
+    // -- new / init --------------------------------------------------------
+
+    #[test]
+    fn new_defaults_to_the_jvm_template() {
+        match parse_args(&["new", "demo"]).command {
+            Command::New { name, template } => {
+                assert_eq!(name, "demo");
+                assert_eq!(template, "jvm", "the default has to stay documented");
+            }
+            other => panic!("expected New, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn new_takes_a_template_either_way() {
+        for args in [
+            ["new", "demo", "--template", "lib"],
+            ["new", "demo", "-t", "lib"],
+        ] {
+            match parse_args(&args).command {
+                Command::New { template, .. } => assert_eq!(template, "lib"),
+                other => panic!("expected New, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn new_without_a_name_is_rejected() {
+        assert_eq!(
+            reject(&["new"]).kind(),
+            clap::error::ErrorKind::MissingRequiredArgument
+        );
+    }
+
+    #[test]
+    fn init_defaults_to_the_jvm_template_too() {
+        match parse_args(&["init"]).command {
+            Command::Init { template } => assert_eq!(template, "jvm"),
+            other => panic!("expected Init, got {other:?}"),
+        }
+    }
+
+    // -- build -------------------------------------------------------------
+
+    #[test]
+    fn build_defaults_to_nothing_selected() {
+        match parse_args(&["build"]).command {
+            Command::Build {
+                target,
+                profile,
+                release,
+                flavor,
+                variant,
+                all_variants,
+                offline,
+                timings,
+            } => {
+                assert_eq!((target, profile, flavor, variant), (None, None, None, None));
+                assert!(!release && !all_variants && !offline && !timings);
+            }
+            other => panic!("expected Build, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn build_accepts_every_flag_it_documents() {
+        match parse_args(&[
+            "build",
+            "--target",
+            "jvm",
+            "--profile",
+            "dev",
+            "--release",
+            "--flavor",
+            "paid",
+            "--variant",
+            "paidDebug",
+            "--all-variants",
+            "--offline",
+            "--timings",
+        ])
+        .command
+        {
+            Command::Build {
+                target,
+                profile,
+                release,
+                flavor,
+                variant,
+                all_variants,
+                offline,
+                timings,
+            } => {
+                assert_eq!(target.as_deref(), Some("jvm"));
+                assert_eq!(profile.as_deref(), Some("dev"));
+                assert_eq!(flavor.as_deref(), Some("paid"));
+                assert_eq!(variant.as_deref(), Some("paidDebug"));
+                assert!(release && all_variants && offline && timings);
+            }
+            other => panic!("expected Build, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn build_takes_the_short_target_and_profile_flags() {
+        match parse_args(&["build", "-t", "js", "-p", "release"]).command {
+            Command::Build {
+                target, profile, ..
+            } => {
+                assert_eq!(target.as_deref(), Some("js"));
+                assert_eq!(profile.as_deref(), Some("release"));
+            }
+            other => panic!("expected Build, got {other:?}"),
+        }
+    }
+
+    // -- run ---------------------------------------------------------------
+
+    #[test]
+    fn run_passes_trailing_arguments_to_the_program() {
+        // `args` is `last = true`, so everything after `--` belongs to the
+        // program and must not be read as kargo's own flags.
+        match parse_args(&["run", "--", "--verbose", "positional"]).command {
+            Command::Run { args, .. } => assert_eq!(
+                args,
+                vec!["--verbose".to_string(), "positional".to_string()],
+                "a flag after `--` is the program's, not kargo's"
+            ),
+            other => panic!("expected Run, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn run_without_trailing_arguments_has_none() {
+        match parse_args(&["run", "-t", "jvm"]).command {
+            Command::Run { target, args, .. } => {
+                assert_eq!(target.as_deref(), Some("jvm"));
+                assert!(args.is_empty());
+            }
+            other => panic!("expected Run, got {other:?}"),
+        }
+    }
+
+    // -- add / remove ------------------------------------------------------
+
+    #[test]
+    fn add_takes_a_coordinate_and_its_section_flags() {
+        match parse_args(&[
+            "add",
+            "com.example:lib:1.0",
+            "--dev",
+            "--target",
+            "jvm",
+            "--flavor",
+            "paid",
+        ])
+        .command
+        {
+            Command::Add {
+                dep,
+                dev,
+                target,
+                flavor,
+            } => {
+                assert_eq!(dep, "com.example:lib:1.0");
+                assert!(dev);
+                assert_eq!(target.as_deref(), Some("jvm"));
+                assert_eq!(flavor.as_deref(), Some("paid"));
+            }
+            other => panic!("expected Add, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn remove_is_reachable_as_rm() {
+        // The alias is documented, so dropping it would break muscle memory.
+        match parse_args(&["rm", "lib"]).command {
+            Command::Remove { dep, .. } => assert_eq!(dep, "lib"),
+            other => panic!("expected Remove, got {other:?}"),
+        }
+    }
+
+    // -- tree --------------------------------------------------------------
+
+    #[test]
+    fn tree_parses_its_report_selectors() {
+        match parse_args(&[
+            "tree",
+            "--depth",
+            "2",
+            "--duplicates",
+            "--inverted",
+            "--why",
+            "com.example:lib",
+            "--conflicts",
+            "--licenses",
+        ])
+        .command
+        {
+            Command::Tree {
+                depth,
+                duplicates,
+                inverted,
+                why,
+                conflicts,
+                licenses,
+            } => {
+                assert_eq!(depth, Some(2));
+                assert_eq!(why.as_deref(), Some("com.example:lib"));
+                assert!(duplicates && inverted && conflicts && licenses);
+            }
+            other => panic!("expected Tree, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_non_numeric_tree_depth_is_rejected() {
+        assert_eq!(
+            reject(&["tree", "--depth", "deep"]).kind(),
+            clap::error::ErrorKind::ValueValidation
+        );
+    }
+
+    // -- toolchain ---------------------------------------------------------
+
+    #[test]
+    fn toolchain_install_takes_a_bare_version() {
+        match parse_args(&["toolchain", "install", "2.3.0"]).command {
+            Command::Toolchain {
+                action:
+                    ToolchainAction::Install {
+                        version,
+                        jdk,
+                        android,
+                    },
+            } => {
+                assert_eq!(version.as_deref(), Some("2.3.0"));
+                assert_eq!((jdk, android), (None, None));
+            }
+            other => panic!("expected toolchain install, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_sdk_flags_have_a_default_when_given_no_value() {
+        // Declared `num_args = 0..=1` with a `default_missing_value`, so
+        // `--jdk` on its own is 21 and `--android` on its own is 35. Those
+        // defaults are the documented behaviour of the bare flags.
+        match parse_args(&["toolchain", "install", "--jdk", "--android"]).command {
+            Command::Toolchain {
+                action: ToolchainAction::Install { jdk, android, .. },
+            } => {
+                assert_eq!(jdk.as_deref(), Some("21"));
+                assert_eq!(android.as_deref(), Some("35"));
+            }
+            other => panic!("expected toolchain install, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_sdk_flags_take_an_explicit_value() {
+        match parse_args(&["toolchain", "install", "--jdk", "17", "--android", "34"]).command {
+            Command::Toolchain {
+                action: ToolchainAction::Install { jdk, android, .. },
+            } => {
+                assert_eq!(jdk.as_deref(), Some("17"));
+                assert_eq!(android.as_deref(), Some("34"));
+            }
+            other => panic!("expected toolchain install, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn toolchain_remove_separates_a_version_from_the_sdk_flags() {
+        match parse_args(&["toolchain", "remove", "--jdk", "21", "--android"]).command {
+            Command::Toolchain {
+                action:
+                    ToolchainAction::Remove {
+                        version,
+                        jdk,
+                        android,
+                    },
+            } => {
+                assert_eq!(version, None);
+                assert_eq!(jdk.as_deref(), Some("21"));
+                assert!(android, "`--android` is a bare flag here, not a level");
+            }
+            other => panic!("expected toolchain remove, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn toolchain_use_requires_a_version() {
+        assert_eq!(
+            reject(&["toolchain", "use"]).kind(),
+            clap::error::ErrorKind::MissingRequiredArgument
+        );
+        assert!(matches!(
+            parse_args(&["toolchain", "use", "2.3.0"]).command,
+            Command::Toolchain {
+                action: ToolchainAction::Use { .. }
+            }
+        ));
+    }
+
+    // -- nested subcommands ------------------------------------------------
+
+    #[test]
+    fn the_self_command_is_spelled_self_not_self_cmd() {
+        // The variant is `SelfCmd` because `self` is a keyword; the rename is
+        // what makes the documented spelling work.
+        assert!(matches!(
+            parse_args(&["self", "update", "--check"]).command,
+            Command::SelfCmd {
+                action: SelfAction::Update { check: true }
+            }
+        ));
+    }
+
+    #[test]
+    fn the_cache_actions_each_parse() {
+        /// The action behind `kargo cache <...>`, for a one-line comparison.
+        fn action(args: &[&str]) -> String {
+            match parse_args(args).command {
+                Command::Cache { action } => format!("{action:?}"),
+                other => panic!("expected Cache, got {other:?}"),
+            }
+        }
+
+        assert_eq!(action(&["cache", "stats"]), "Stats");
+        assert_eq!(action(&["cache", "clean"]), "Clean");
+        assert_eq!(action(&["cache", "push"]), "Push");
+        assert_eq!(
+            action(&["cache", "stop-daemon"]),
+            "StopDaemon",
+            "a multi-word variant is reachable in kebab-case"
+        );
+    }
+
+    #[test]
+    fn a_nested_action_that_does_not_exist_is_rejected() {
+        assert!(Cli::try_parse_from(["kargo", "cache", "obliterate"]).is_err());
+        assert!(Cli::try_parse_from(["kargo", "toolchain", "frobnicate"]).is_err());
+    }
+
+    #[test]
+    fn the_plugin_target_and_flavor_actions_carry_their_names() {
+        assert!(matches!(
+            parse_args(&["plugin", "install", "ktlint"]).command,
+            Command::Plugin {
+                action: PluginAction::Install { .. }
+            }
+        ));
+        assert!(matches!(
+            parse_args(&["target", "add", "js"]).command,
+            Command::Target {
+                action: TargetAction::Add { .. }
+            }
+        ));
+        assert!(matches!(
+            parse_args(&["flavor", "remove", "tier", "paid"]).command,
+            Command::Flavor {
+                action: FlavorAction::Remove { .. }
+            }
+        ));
+        assert!(matches!(
+            parse_args(&["variant", "info", "paidDebug"]).command,
+            Command::Variant {
+                action: VariantAction::Info { .. }
+            }
+        ));
+    }
+
+    // -- help and version --------------------------------------------------
+
+    #[test]
+    fn help_and_version_are_reported_as_their_own_outcomes() {
+        // clap returns these as errors so the caller exits 0 rather than
+        // treating the printed help as a failure.
+        assert_eq!(
+            reject(&["--help"]).kind(),
+            clap::error::ErrorKind::DisplayHelp
+        );
+        assert_eq!(
+            reject(&["--version"]).kind(),
+            clap::error::ErrorKind::DisplayVersion
+        );
+    }
+}
