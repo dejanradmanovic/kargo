@@ -20,3 +20,8 @@ kotlin-metadata-jvm = "org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.0"
 
 [dev-dependencies]
 kotlin-test = "org.jetbrains.kotlin:kotlin-test:2.3.0"
+
+# Proves the section reaches the processor: Dagger rejects the build if the
+# value is not one it knows.
+[kapt-options]
+"dagger.fastInit" = "enabled"

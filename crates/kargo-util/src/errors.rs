@@ -184,6 +184,17 @@ pub enum KargoError {
     )]
     Compilation { message: String },
 
+    /// An annotation processor reported an error, or crashed.
+    ///
+    /// Separate from [`Compilation`](KargoError::Compilation) so the failure
+    /// can name the processor rather than read as an opaque javac error.
+    #[error("{processor} failed during annotation processing: {message}")]
+    #[diagnostic(
+        code(kargo::annotation_processing),
+        help("Fix the processor diagnostics printed above. {processor} is declared in Kargo.toml; `kargo tree` shows what it pulls in")
+    )]
+    AnnotationProcessing { processor: String, message: String },
+
     /// Tests ran and did not pass.
     #[error("{message}")]
     #[diagnostic(
@@ -263,7 +274,9 @@ impl KargoError {
                 EXIT_TOOLCHAIN
             }
 
-            Self::Compilation { .. } | Self::TestFailure { .. } => EXIT_BUILD,
+            Self::Compilation { .. }
+            | Self::AnnotationProcessing { .. }
+            | Self::TestFailure { .. } => EXIT_BUILD,
 
             // The program's own status, so `kargo run` is transparent to a
             // caller that checks `$?`. Zero would read as success, so a child

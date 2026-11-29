@@ -52,7 +52,7 @@ Last reviewed against the source tree at version **0.2.0**.
 | [Remote build cache](guide/build-cache.md#remote-cache) | ⚪ | `[cache]` keys parse; no transport yet. |
 | [Build profiles](guide/profiles.md) | 🟢 | `dev` and `release`, plus custom profiles. |
 | [KSP annotation processing](guide/manifest.md#annotation-processing) | 🟢 | Processor toolchain is fetched and run before the main compile; generated sources are fed back in. |
-| [KAPT annotation processing](guide/manifest.md#annotation-processing) | 🟡 | Stub generation and processor invocation exist; less exercised than KSP. |
+| [KAPT annotation processing](guide/manifest.md#annotation-processing) | 🟢 | Stubs, `[kapt-options]`, and processor-named errors all work, and KAPT runs alongside KSP in one build. Every pass is a full pass — no incremental processing — and javac options have no manifest key. |
 | [`--timings`](reference/commands.md#kargo-build) | 🟢 | Text output. The HTML timeline is planned. |
 | [JVM target](reference/targets.md#jvm) | 🟢 | |
 | [Android JVM target](reference/targets.md#android) | 🟡 | Compiles as a JVM target; no resource or manifest merging. |

@@ -52,6 +52,6 @@ impl TargetCompiler for JsCompiler {
     }
 
     fn compiler_binary(&self, toolchain: &ToolchainPaths) -> PathBuf {
-        toolchain.home.join("bin").join("kotlinc-js")
+        kargo_toolchain::discovery::launcher(&toolchain.home, "kotlinc-js")
     }
 }

@@ -213,7 +213,7 @@ pub async fn test(
 
     // 5. Run tests using java
     status("Running", &format!("{} test(s)", test_unit.sources.len()));
-    let java_bin = preflight.jdk.home.join("bin").join("java");
+    let java_bin = kargo_toolchain::sdk::jdk_tool(&preflight.jdk.home, "java");
 
     let mut run_cp = vec![
         test_classes_dir.to_string_lossy().to_string(),

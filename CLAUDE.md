@@ -140,7 +140,10 @@ unless it genuinely needs private access.
   scenario, named descriptively (`simple-jvm.toml`, `with-flavors.toml`,
   `invalid-missing-name.toml`). A data directory, not a test target.
 - Sample projects for end-to-end runs: `tests/projects/` (`jvm-sample`, `ksp-sample`,
-  `kapt-sample`). No runner is wired up to these yet.
+  `kapt-sample`, `mixed-ap-sample`), driven by
+  `crates/kargo-cli/tests/e2e_annotation_processing.rs`. That target is the one place allowed
+  to touch the network, and it is opt-in: `KARGO_E2E=1 cargo test -p kargo-cli --test
+  e2e_annotation_processing`. `cargo test` skips it with a note.
 
 **What to cover**
 

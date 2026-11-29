@@ -53,9 +53,8 @@ impl TargetCompiler for NativeCompiler {
     }
 
     fn compiler_binary(&self, toolchain: &ToolchainPaths) -> PathBuf {
-        toolchain
-            .kotlin_native
-            .clone()
-            .unwrap_or_else(|| toolchain.home.join("bin").join("kotlinc-native"))
+        toolchain.kotlin_native.clone().unwrap_or_else(|| {
+            kargo_toolchain::discovery::launcher(&toolchain.home, "kotlinc-native")
+        })
     }
 }

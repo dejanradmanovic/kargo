@@ -1,0 +1,34 @@
+[package]
+name = "mixed-ap-sample"
+group = "com.example"
+version = "0.1.0"
+kotlin = "2.3.0"
+ksp-version = "2.3.6"
+description = "A JVM sample running KAPT and KSP in the same build: Dagger 2 through KAPT, Koin Annotations through KSP"
+main-class = "com.example.MainKt"
+
+[targets.jvm]
+java-target = "21"
+
+[dependencies]
+dagger = "com.google.dagger:dagger:2.59.2"
+javax-inject = "javax.inject:javax.inject:1"
+koin-core = "io.insert-koin:koin-core-jvm:4.0.2"
+koin-annotations = "io.insert-koin:koin-annotations-jvm:2.0.0"
+
+[ksp]
+koin-ksp-compiler = "io.insert-koin:koin-ksp-compiler-jvm:2.0.0"
+
+[ksp-options]
+KOIN_DEFAULT_MODULE = "false"
+
+[kapt]
+dagger-compiler = "com.google.dagger:dagger-compiler:2.59.2"
+# Required for Kotlin 2.3.0 compatibility (Dagger 2.57+ unshaded kotlinx-metadata)
+kotlin-metadata-jvm = "org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.0"
+
+[kapt-options]
+"dagger.fastInit" = "enabled"
+
+[dev-dependencies]
+kotlin-test = "org.jetbrains.kotlin:kotlin-test:2.3.0"

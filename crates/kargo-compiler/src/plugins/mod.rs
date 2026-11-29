@@ -33,7 +33,12 @@ pub struct ApContext<'a> {
     pub cache: &'a LocalCache,
     pub sources: &'a [PathBuf],
     pub library_jars: &'a [PathBuf],
+    /// JARs from this pass's own scope, `[ksp]` or `[kapt]`. Decides which
+    /// processors the pass runs.
     pub processor_scope_jars: &'a [PathBuf],
+    /// JARs from every processor scope. Classes load from all of them, because
+    /// a coordinate carries only one scope in the lockfile.
+    pub all_processor_jars: &'a [PathBuf],
     pub kotlin_home: &'a Path,
     pub jdk_home: &'a Path,
     pub project_dir: &'a Path,

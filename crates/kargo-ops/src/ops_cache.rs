@@ -109,7 +109,7 @@ pub async fn stop_daemon() -> miette::Result<()> {
             let mut found = None;
             if let Ok(entries) = std::fs::read_dir(&toolchains_dir) {
                 for entry in entries.flatten() {
-                    let bin = entry.path().join("bin").join("kotlinc");
+                    let bin = kargo_toolchain::discovery::launcher(&entry.path(), "kotlinc");
                     if bin.is_file() {
                         found = Some(bin);
                         break;
@@ -122,7 +122,13 @@ pub async fn stop_daemon() -> miette::Result<()> {
         }
     };
 
-    let daemon_client = kotlinc.with_file_name("kotlin-daemon-client");
+    // The daemon client sits next to kotlinc and follows the same launcher
+    // convention, so it needs the same `.bat` on Windows.
+    let daemon_client = kotlinc.with_file_name(if cfg!(windows) {
+        "kotlin-daemon-client.bat"
+    } else {
+        "kotlin-daemon-client"
+    });
     if daemon_client.is_file() {
         let cmd =
             kargo_util::process::CommandBuilder::new(daemon_client.to_string_lossy().to_string())
