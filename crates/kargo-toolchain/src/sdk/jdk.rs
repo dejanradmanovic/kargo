@@ -575,4 +575,171 @@ mod tests {
         );
         assert!(dest.join("lib").join("modules").is_file());
     }
+
+    #[test]
+    fn flatten_leaves_a_directory_with_several_children_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path().join("temurin-25");
+        fake_jdk(&dest.join("first"));
+        fake_jdk(&dest.join("second"));
+
+        flatten_jdk_dir(&dest).unwrap();
+
+        assert!(
+            dest.join("first").is_dir() && dest.join("second").is_dir(),
+            "two candidates is not a wrapper directory, so guessing would be wrong"
+        );
+    }
+
+    // -- parse_java_version ------------------------------------------------
+
+    #[test]
+    fn the_major_version_is_read_from_the_quoted_version_string() {
+        let output = concat!(
+            "openjdk version \"21.0.2\" 2024-01-16\n",
+            "OpenJDK Runtime Environment Temurin-21.0.2+13 (build 21.0.2+13-LTS)\n",
+        );
+
+        assert_eq!(parse_java_version(output).as_deref(), Some("21"));
+    }
+
+    #[test]
+    fn a_legacy_one_dot_x_version_reports_the_second_segment() {
+        // Java 8 and earlier report `1.8.0_392`, where the major is the `8`.
+        let output = "java version \"1.8.0_392\"\n";
+
+        assert_eq!(
+            parse_java_version(output).as_deref(),
+            Some("8"),
+            "reporting `1` would make every Java 8 look older than Java 9"
+        );
+    }
+
+    #[test]
+    fn a_version_with_no_dot_is_taken_whole() {
+        assert_eq!(
+            parse_java_version("openjdk version \"24\"\n").as_deref(),
+            Some("24")
+        );
+    }
+
+    #[test]
+    fn the_first_quoted_line_wins() {
+        let output = concat!(
+            "openjdk version \"17.0.9\" 2023-10-17\n",
+            "OpenJDK 64-Bit Server VM (build \"something else\")\n",
+        );
+
+        assert_eq!(
+            parse_java_version(output).as_deref(),
+            Some("17"),
+            "the version line comes first, and later quotes are not versions"
+        );
+    }
+
+    #[test]
+    fn output_with_no_quoted_version_parses_to_nothing() {
+        for output in [
+            "",
+            "java: command not found\n",
+            "openjdk version 21\n",
+            "a line with one \" quote only\n",
+        ] {
+            assert_eq!(
+                parse_java_version(output),
+                None,
+                "nothing quoted means no version to believe: {output:?}"
+            );
+        }
+    }
+
+    // -- JdkDistribution ---------------------------------------------------
+
+    #[test]
+    fn each_distribution_has_its_own_name() {
+        let names: Vec<String> = [
+            JdkDistribution::Temurin,
+            JdkDistribution::Corretto,
+            JdkDistribution::Zulu,
+        ]
+        .iter()
+        .map(|d| d.to_string())
+        .collect();
+
+        assert_eq!(
+            names,
+            vec!["Eclipse Temurin", "Amazon Corretto", "Azul Zulu"],
+            "the vendor name is what the install prompt offers, so it is the \
+             full one a user would recognise"
+        );
+    }
+
+    // -- jdk_download_url --------------------------------------------------
+
+    /// The URL for a distribution, or `None` on a platform with no build.
+    fn url_for(dist: JdkDistribution) -> Option<String> {
+        jdk_download_url("21", dist).ok()
+    }
+
+    #[test]
+    fn every_distribution_builds_a_url_carrying_the_version() {
+        for dist in [
+            JdkDistribution::Temurin,
+            JdkDistribution::Corretto,
+            JdkDistribution::Zulu,
+        ] {
+            let Some(url) = url_for(dist) else {
+                // An unsupported OS or architecture is a legitimate error; there
+                // is no URL to assert about.
+                continue;
+            };
+            assert!(
+                url.starts_with("https://"),
+                "a JDK is downloaded over TLS: {url}"
+            );
+            assert!(
+                url.contains("21"),
+                "the requested version has to appear: {url}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_distribution_points_at_its_own_vendor() {
+        if let Some(url) = url_for(JdkDistribution::Temurin) {
+            assert!(url.contains("adoptium.net"), "got: {url}");
+        }
+        if let Some(url) = url_for(JdkDistribution::Corretto) {
+            assert!(url.contains("corretto.aws"), "got: {url}");
+        }
+        if let Some(url) = url_for(JdkDistribution::Zulu) {
+            assert!(url.contains("azul.com"), "got: {url}");
+        }
+    }
+
+    #[test]
+    fn the_archive_extension_matches_the_platform() {
+        // Temurin's URL is extensionless — the API picks the format — so the two
+        // that name a file are what this checks.
+        for dist in [JdkDistribution::Corretto, JdkDistribution::Zulu] {
+            let Some(url) = url_for(dist) else { continue };
+            assert_eq!(
+                url.ends_with(".zip"),
+                cfg!(target_os = "windows"),
+                "only Windows takes a zip: {url}"
+            );
+        }
+    }
+
+    #[test]
+    fn two_versions_produce_two_urls() {
+        let (Ok(a), Ok(b)) = (
+            jdk_download_url("17", JdkDistribution::Temurin),
+            jdk_download_url("21", JdkDistribution::Temurin),
+        ) else {
+            return;
+        };
+
+        assert_ne!(a, b, "the version has to reach the URL");
+    }
 }
