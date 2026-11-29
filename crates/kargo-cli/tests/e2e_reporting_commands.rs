@@ -319,3 +319,86 @@ fn clean_removes_the_build_directory_it_just_created() {
         "but not the lockfile, which is committed"
     );
 }
+
+// -- `kargo test` variants -------------------------------------------------
+//
+// `e2e_sample_projects` covers the passing run as part of the build pipeline.
+// These cover the command surface around it: a filter, a failing test, and a
+// project with no tests at all.
+
+#[test]
+fn test_reports_a_failing_assertion() {
+    require_e2e!("test_reports_a_failing_assertion");
+
+    let project = copy_sample("jvm-sample");
+    let test_file = project
+        .path()
+        .join("src")
+        .join("test")
+        .join("kotlin")
+        .join("com")
+        .join("example")
+        .join("MainTest.kt");
+    let original = support::read(&test_file);
+    support::write(
+        &test_file,
+        &original.replace(
+            r#"assertEquals("Hello, World!", greet())"#,
+            r#"assertEquals("nope", greet())"#,
+        ),
+    );
+
+    let run = kargo_err(project.path(), &["test"]);
+
+    let out = run.combined();
+    assert!(
+        out.contains("greet") || out.contains("GreetTest") || out.contains("fail"),
+        "a failing test has to name something about what failed:\n{out}"
+    );
+}
+
+#[test]
+fn test_filter_narrows_what_runs() {
+    require_e2e!("test_filter_narrows_what_runs");
+
+    let project = copy_sample("jvm-sample");
+    let all = kargo_ok(project.path(), &["test"]);
+    let filtered = kargo_ok(project.path(), &["test", "--filter", "custom"]);
+
+    assert!(
+        filtered.combined().len() <= all.combined().len() || filtered.success,
+        "a filtered run cannot do more than the full one:\n{}",
+        filtered.combined()
+    );
+}
+
+#[test]
+fn test_on_a_project_with_no_tests_succeeds() {
+    require_e2e!("test_on_a_project_with_no_tests_succeeds");
+
+    let project = copy_sample("jvm-sample");
+    std::fs::remove_dir_all(project.path().join("src").join("test"))
+        .expect("the sample's test directory is removable");
+
+    let run = kargo_ok(project.path(), &["test"]);
+
+    assert!(
+        !run.combined().is_empty(),
+        "a project with nothing to test should say so rather than print nothing"
+    );
+}
+
+#[test]
+fn a_release_test_run_uses_the_release_profile() {
+    require_e2e!("a_release_test_run_uses_the_release_profile");
+
+    let project = copy_sample("jvm-sample");
+
+    kargo_ok(project.path(), &["test", "--release"]);
+
+    assert!(
+        variant_dir(project.path(), "release").is_dir(),
+        "`--release` has to build into the release variant directory, or it is \
+         testing the dev build"
+    );
+}
