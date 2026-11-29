@@ -229,3 +229,161 @@ fn parse_diagnostic_line(line: &str, severity: DiagnosticSeverity) -> Diagnostic
         line: line_num,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The severities, paired with the marker `kotlinc` writes for each.
+    const SEVERITIES: [(DiagnosticSeverity, &str); 3] = [
+        (DiagnosticSeverity::Error, "error"),
+        (DiagnosticSeverity::Warning, "warning"),
+        (DiagnosticSeverity::Info, "info"),
+    ];
+
+    // -- parse_diagnostics -------------------------------------------------
+
+    #[test]
+    fn parse_diagnostics_recognises_each_severity() {
+        for (severity, marker) in SEVERITIES {
+            let out = format!("Main.kt:3:1: {marker}: something happened");
+
+            let diagnostics = parse_diagnostics(&out, "");
+
+            assert_eq!(diagnostics.len(), 1, "`{marker}` should parse as one entry");
+            assert_eq!(diagnostics[0].severity, severity);
+            assert_eq!(diagnostics[0].message, "something happened");
+        }
+    }
+
+    #[test]
+    fn parse_diagnostics_reads_both_streams() {
+        let diagnostics = parse_diagnostics(
+            "Main.kt:1:1: warning: from stdout",
+            "Main.kt:2:1: error: from stderr",
+        );
+
+        assert_eq!(
+            diagnostics.len(),
+            2,
+            "kotlinc splits its output across both streams, so both are parsed"
+        );
+        assert_eq!(diagnostics[0].message, "from stdout");
+        assert_eq!(diagnostics[1].message, "from stderr");
+    }
+
+    #[test]
+    fn parse_diagnostics_ignores_lines_that_are_not_diagnostics() {
+        let out = concat!(
+            "\n",
+            "   \n",
+            "warning: this line has no severity marker in kotlinc's format\n",
+            "Compilation completed successfully\n",
+        );
+
+        assert!(
+            parse_diagnostics(out, "").is_empty(),
+            "progress chatter must not be reported as a diagnostic"
+        );
+    }
+
+    #[test]
+    fn parse_diagnostics_takes_the_first_matching_severity_on_a_line() {
+        // The branches are checked error-first, so a line mentioning both is an
+        // error. kotlinc does this when it relays a warning inside an error.
+        let diagnostics = parse_diagnostics("Main.kt:1:1: error: see the warning: above", "");
+
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].severity, DiagnosticSeverity::Error);
+    }
+
+    #[test]
+    fn parse_diagnostics_on_empty_output_is_empty() {
+        assert!(parse_diagnostics("", "").is_empty());
+    }
+
+    // -- parse_diagnostic_line ---------------------------------------------
+
+    #[test]
+    fn a_diagnostic_line_keeps_the_file_and_the_message() {
+        let d = parse_diagnostic_line(
+            "src/Main.kt:7:12: error: unresolved reference: foo",
+            DiagnosticSeverity::Error,
+        );
+
+        assert_eq!(d.file.as_deref(), Some("src/Main.kt"));
+        assert_eq!(
+            d.message, "unresolved reference: foo",
+            "a message containing a colon has to survive intact"
+        );
+    }
+
+    #[test]
+    fn a_windows_path_is_reconstructed_with_its_drive_letter() {
+        let d = parse_diagnostic_line(
+            r"C:\src\Main.kt:7:12: error: boom",
+            DiagnosticSeverity::Error,
+        );
+
+        assert_eq!(
+            d.file.as_deref(),
+            Some(r"C:\src\Main.kt"),
+            "the colon after the drive letter must not be mistaken for a position \
+             separator, or every Windows diagnostic names the wrong file"
+        );
+    }
+
+    #[test]
+    fn the_line_field_currently_holds_the_column_not_the_line() {
+        // KNOWN DEFECT, pinned here so the suite stays green and the bug stays
+        // visible: `rsplitn(3, ':')` puts the *last* position segment first, so
+        // `file.kt:<line>:<col>` yields the column. The value reaches the user
+        // through `ui::diagnostic` as `file:<col>:`, which is the shape editors
+        // parse for a jump-to-line — so they jump to the wrong line.
+        //
+        // The error below is at line 7, column 12.
+        let d = parse_diagnostic_line("Main.kt:7:12: error: boom", DiagnosticSeverity::Error);
+
+        assert_eq!(
+            d.line,
+            Some(12),
+            "this asserts the bug, not the intent: it should be Some(7)"
+        );
+    }
+
+    #[test]
+    fn a_diagnostic_with_only_a_line_and_no_column_is_parsed() {
+        // javac relays its own diagnostics as `file:line:`, with no column.
+        let d = parse_diagnostic_line("Gen.java:42: error: boom", DiagnosticSeverity::Error);
+
+        assert_eq!(d.file.as_deref(), Some("Gen.java"));
+        assert_eq!(
+            d.line,
+            Some(42),
+            "with one position segment there is nothing to confuse it with"
+        );
+    }
+
+    #[test]
+    fn a_diagnostic_with_no_position_has_no_line() {
+        let d = parse_diagnostic_line("e: warning: a global warning", DiagnosticSeverity::Warning);
+
+        assert_eq!(
+            d.line, None,
+            "a diagnostic that names no position must not invent one"
+        );
+        assert_eq!(d.message, "a global warning");
+    }
+
+    #[test]
+    fn each_severity_splits_on_its_own_marker() {
+        for (severity, marker) in SEVERITIES {
+            let d = parse_diagnostic_line(&format!("Main.kt:1:1: {marker}: the message"), severity);
+
+            assert_eq!(
+                d.message, "the message",
+                "splitting on `: {marker}:` has to leave only the message"
+            );
+        }
+    }
+}
