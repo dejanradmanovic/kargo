@@ -8,6 +8,7 @@ use dialoguer::Select;
 use kargo_util::errors::KargoError;
 
 use crate::download;
+use kargo_util::ui;
 
 /// Android build-tools revision installed alongside the compile-sdk platform.
 ///
@@ -126,9 +127,9 @@ pub fn ensure_android_components(info: &AndroidSdkInfo, compile_sdk: u32) -> mie
         .into());
     }
 
-    println!(
-        "  Installing missing Android SDK components: {}",
-        missing.join(", ")
+    ui::status(
+        "Installing",
+        &format!("Android SDK components: {}", missing.join(", ")),
     );
 
     accept_licenses(&sdkmanager, &info.home);
@@ -151,7 +152,7 @@ pub fn ensure_android_components(info: &AndroidSdkInfo, compile_sdk: u32) -> mie
         .into());
     }
 
-    println!("  Android SDK components installed.");
+    ui::note("Android SDK components installed");
     Ok(())
 }
 
@@ -172,7 +173,7 @@ pub async fn prompt_and_install_android_sdk(compile_sdk: u32) -> miette::Result<
                 message: format!("Prompt error: {e}"),
             })?
     } else {
-        println!("  Android SDK not found (non-interactive, skipping).");
+        ui::note("Android SDK not found (non-interactive, skipping)");
         return Err(KargoError::Toolchain {
             message: "Android SDK not found and running non-interactively".to_string(),
         }
@@ -195,7 +196,7 @@ pub async fn install_android_sdk(compile_sdk: u32) -> miette::Result<AndroidSdkI
     let sdk_home = managed_android_sdk_dir();
     kargo_util::fs::ensure_dir(&sdk_home).map_err(KargoError::Io)?;
 
-    println!("  Installing Android SDK...");
+    ui::status("Installing", "Android SDK");
 
     let cmdline_url = android_cmdline_tools_url()?;
     let tmp_dir = tempfile::tempdir().map_err(KargoError::Io)?;
@@ -226,10 +227,13 @@ pub async fn install_android_sdk(compile_sdk: u32) -> miette::Result<AndroidSdkI
 
     let sdkmanager = sdkmanager_path(&sdk_home);
     if sdkmanager.exists() {
-        println!("  Accepting Android SDK licenses...");
+        ui::note("accepting Android SDK licenses");
         accept_licenses(&sdkmanager, &sdk_home);
 
-        println!("  Installing platform android-{compile_sdk}, build-tools, platform-tools...");
+        ui::status(
+            "Installing",
+            &format!("platform android-{compile_sdk}, build-tools, platform-tools"),
+        );
         let status = Command::new(&sdkmanager)
             .args([
                 &format!("platforms;android-{compile_sdk}"),
@@ -245,16 +249,22 @@ pub async fn install_android_sdk(compile_sdk: u32) -> miette::Result<AndroidSdkI
             })?;
 
         if !status.success() {
-            println!("  Warning: sdkmanager exited with non-zero status");
+            ui::status_warn("Warning", "sdkmanager exited with a non-zero status");
         }
     } else {
-        println!(
-            "  Warning: sdkmanager not found at {}. Manual setup may be required.",
-            sdkmanager.display()
+        ui::status_warn(
+            "Warning",
+            &format!(
+                "sdkmanager not found at {}; manual setup may be required",
+                sdkmanager.display()
+            ),
         );
     }
 
-    println!("  Android SDK installed at {}", sdk_home.display());
+    ui::status(
+        "Installed",
+        &format!("Android SDK at {}", sdk_home.display()),
+    );
     Ok(inventory_android_sdk(&sdk_home))
 }
 
@@ -313,19 +323,18 @@ fn android_cmdline_tools_url() -> miette::Result<String> {
 }
 
 fn print_android_sdk_instructions(compile_sdk: u32) {
-    println!();
-    println!("  To install the Android SDK manually:");
-    println!();
-    println!(
-        "  1. Download command-line tools from https://developer.android.com/studio#command-tools"
+    ui::blank();
+    ui::note("To install the Android SDK manually:");
+    ui::note(
+        "  1. Download command-line tools from https://developer.android.com/studio#command-tools",
     );
-    println!("  2. Extract to a directory (e.g., ~/Android/Sdk/)");
-    println!("  3. Set ANDROID_HOME to that directory");
-    println!("  4. Run:");
-    println!(
+    ui::note("  2. Extract to a directory (e.g. ~/Android/Sdk/)");
+    ui::note("  3. Set ANDROID_HOME to that directory");
+    ui::note("  4. Run:");
+    ui::note(&format!(
         "       sdkmanager \"platforms;android-{compile_sdk}\" \"build-tools;{DEFAULT_BUILD_TOOLS_VERSION}\" \"platform-tools\""
-    );
-    println!();
+    ));
+    ui::blank();
 }
 
 fn dirs_home() -> Option<PathBuf> {

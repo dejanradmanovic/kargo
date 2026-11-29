@@ -25,7 +25,7 @@ pub async fn exec(action: ToolchainAction) -> Result<()> {
         ToolchainAction::Use { version } => kargo_ops::ops_toolchain::cmd_use(&version).await,
         ToolchainAction::Path => {
             let home = kargo_ops::ops_toolchain::cmd_path().await?;
-            println!("{}", home.display());
+            kargo_util::ui::data(&home.display().to_string());
             Ok(())
         }
     }

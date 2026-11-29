@@ -22,7 +22,9 @@ globs: ["**/*.rs"]
   for terminal states, `ui::note`/`detail` for continuation lines, `ui::data` for pipeable output
 - `ui::data` is the only function that writes to stdout; everything else goes to stderr
 - A glyph marks a command's last line, not every line
-- Existing `println!` call sites are being migrated onto `ui`; new code should not add more
+- No raw `println!` remains in `crates/*/src`; a new one is a regression. The exceptions live
+  behind `ui`: `ui::diagnostic` (compiler diagnostics in the shape editors parse) and
+  `ui::relay_stdout`/`relay_stderr` (a child process's own output, passed through untouched)
 
 ## API Design
 - Prefer `&str` over `String` in function parameters when ownership is not needed

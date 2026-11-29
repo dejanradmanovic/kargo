@@ -11,7 +11,7 @@ These work on every command.
 | Flag | Status | Effect |
 |---|---|---|
 | `-v, --verbose` | 🟢 | Full compiler command lines and resolution detail. |
-| `-q, --quiet` | 🟡 | Print only warnings and errors. Cannot be combined with `-v`. |
+| `-q, --quiet` | 🟢 | Print only warnings and errors. Cannot be combined with `-v`. |
 | `--color <when>` | 🟢 | `auto` (default), `always`, or `never`. |
 
 | Command | Status | Purpose |

@@ -14,10 +14,6 @@ pub mod hash;
 pub mod process;
 pub mod ui;
 
-/// Former name of [`ui`]. Kept until the remaining call sites move over in the
-/// output sweep, so that rename and behaviour changes land in separate commits.
-pub use crate::ui as progress;
-
 use std::path::{Path, PathBuf};
 
 /// Returns the path to the Kargo data directory (`~/.kargo/`).

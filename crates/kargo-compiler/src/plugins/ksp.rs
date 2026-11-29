@@ -8,6 +8,7 @@ use kargo_util::errors::KargoError;
 
 use super::{ensure_maven_jar, ProcessorInfo, ProcessorKind};
 use crate::classpath::to_classpath_string;
+use kargo_util::ui;
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -193,9 +194,12 @@ async fn ensure_ksp2_toolchain(
             coroutines_jar: cj,
         })),
         None => {
-            eprintln!(
-                "  Warning: IntelliJ coroutines {coroutines_version} not found. \
-                 KSP2 may not work correctly."
+            ui::status_warn(
+                "Warning",
+                &format!(
+                    "IntelliJ coroutines {coroutines_version} not found; \
+                     KSP2 may not work correctly"
+                ),
             );
             Ok(None)
         }
@@ -253,7 +257,7 @@ async fn ensure_ksp2_from_github(
         return Ok(Some((aa, api, deps)));
     }
 
-    eprintln!("  Downloading KSP {ksp_version} from GitHub...");
+    ui::status("Downloading", &format!("KSP {ksp_version} from GitHub"));
 
     let url =
         format!("https://github.com/google/ksp/releases/download/{ksp_version}/artifacts.zip");
@@ -268,9 +272,12 @@ async fn ensure_ksp2_from_github(
         })?;
 
     if !resp.status().is_success() {
-        eprintln!(
-            "  Warning: KSP {ksp_version} not found on GitHub (HTTP {})",
-            resp.status()
+        ui::status_warn(
+            "Warning",
+            &format!(
+                "KSP {ksp_version} not found on GitHub (HTTP {})",
+                resp.status()
+            ),
         );
         return Ok(None);
     }
@@ -362,11 +369,14 @@ async fn ensure_ksp2_from_github(
                 }
             }
 
-            eprintln!("  KSP {ksp_version} installed");
+            ui::status("Installed", &format!("KSP {ksp_version}"));
             Ok(Some((aa_path, api_path, deps_path)))
         }
         _ => {
-            eprintln!("  Warning: Required KSP JARs not found in release archive");
+            ui::status_warn(
+                "Warning",
+                "required KSP JARs not found in the release archive",
+            );
             Ok(None)
         }
     }
@@ -562,7 +572,7 @@ pub fn run_ksp2_standalone(
             continue;
         }
         if trimmed.starts_with("w:") || trimmed.starts_with("e:") {
-            eprintln!("  {trimmed}");
+            ui::diagnostic(trimmed);
         }
     }
 

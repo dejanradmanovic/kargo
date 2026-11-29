@@ -91,7 +91,10 @@ Hard constraints:
 - Stream split: `ui::data` is the only one that writes to stdout, which is reserved for
   pipeable output. Everything else goes to stderr.
 - A glyph marks a command's last line, not every line. On every line it stops meaning anything.
-- Existing `println!` call sites are being migrated onto `ui`; new code should not add more.
+- There are no raw `println!` call sites left in `crates/*/src`. A new one is a regression, not a
+  style choice. The two exceptions both live behind `ui`: `ui::diagnostic` keeps a compiler
+  diagnostic in the shape editors parse, and `ui::relay_stdout`/`relay_stderr` pass a child
+  process's own output through untouched.
 
 **API design**
 

@@ -246,7 +246,7 @@ fn init_creates_only_core_files() {
         .args(["init", "--template", "kmp"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Initialized Kargo project"));
+        .stderr(predicate::str::contains("Initialized project in"));
 
     assert!(project_dir.join("Kargo.toml").is_file());
     assert!(project_dir.join("Kargo.lock").is_file());

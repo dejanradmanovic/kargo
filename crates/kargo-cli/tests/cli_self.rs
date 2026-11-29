@@ -21,8 +21,9 @@ fn self_update_check_prints_current_version() {
 
     // May succeed ("up to date") or fail ("no releases") depending on
     // whether the GitHub repo has published releases.  Either way it
-    // should print the current version.
-    assert.stdout(predicate::str::contains("Kargo"));
+    // should report the current version, which is status output, not the
+    // pipeable report that `self info` produces.
+    assert.stderr(predicate::str::contains("Kargo"));
 }
 
 #[test]

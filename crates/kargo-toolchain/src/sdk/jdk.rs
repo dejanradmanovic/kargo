@@ -9,6 +9,7 @@ use dialoguer::Select;
 use kargo_util::errors::KargoError;
 
 use crate::download;
+use kargo_util::ui;
 
 /// Information about a discovered JDK.
 #[derive(Debug, Clone)]
@@ -249,7 +250,7 @@ pub async fn prompt_and_install_jdk(java_target: &str) -> miette::Result<JdkInfo
                 message: format!("Prompt error: {e}"),
             })?
     } else {
-        println!("  JDK not found (non-interactive, using Temurin).");
+        ui::note("JDK not found (non-interactive, using Temurin)");
         0
     };
 
@@ -275,13 +276,15 @@ pub async fn install_jdk(
 
     if dest.is_dir() {
         if let Some(info) = validate_jdk(&dest) {
-            println!("  JDK {} ({distribution}) already installed.", java_version);
+            ui::note(&format!(
+                "JDK {java_version} ({distribution}) already installed"
+            ));
             return Ok(info);
         }
     }
 
     let url = jdk_download_url(java_version, distribution)?;
-    println!("  Installing {distribution} JDK {java_version}...");
+    ui::status("Installing", &format!("{distribution} JDK {java_version}"));
 
     let tmp_dir = tempfile::tempdir().map_err(KargoError::Io)?;
     let archive_name = if cfg!(windows) {
@@ -305,10 +308,9 @@ pub async fn install_jdk(
 
     match validate_jdk(&dest) {
         Some(info) => {
-            println!(
-                "  JDK {} installed at {}",
-                info.version,
-                info.home.display()
+            ui::status(
+                "Installed",
+                &format!("JDK {} at {}", info.version, info.home.display()),
             );
             Ok(info)
         }
@@ -413,7 +415,10 @@ pub fn remove_jdk(major_version: &str) -> miette::Result<u32> {
         if let Some(info) = validate_jdk(&path) {
             if info.version == major_version {
                 fs::remove_dir_all(&path).map_err(KargoError::Io)?;
-                println!("  Removed JDK {} at {}", info.version, path.display());
+                ui::status(
+                    "Removed",
+                    &format!("JDK {} at {}", info.version, path.display()),
+                );
                 removed += 1;
             }
         }

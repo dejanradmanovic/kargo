@@ -10,6 +10,7 @@ use semver::Version;
 use serde::Deserialize;
 
 use kargo_util::errors::KargoError;
+use kargo_util::ui;
 
 const GITHUB_REPO: &str = "dejanradmanovic/kargo";
 const GITHUB_API_BASE: &str = "https://api.github.com";
@@ -115,7 +116,7 @@ pub async fn apply_update(info: &UpdateInfo) -> miette::Result<()> {
     let tmp_dir = tempfile::tempdir().map_err(KargoError::Io)?;
     let archive_path = tmp_dir.path().join(&info.asset_name);
 
-    println!("  Downloading Kargo {}...", info.latest);
+    ui::status("Downloading", &format!("Kargo {}", info.latest));
     kargo_toolchain::download::download_file(&info.asset_url, &archive_path).await?;
 
     let checksum_url = format!("{}.sha256", info.asset_url);
@@ -145,7 +146,7 @@ pub async fn apply_update(info: &UpdateInfo) -> miette::Result<()> {
 
     replace_binary(&new_binary, &current_exe)?;
 
-    println!("  Updated: {} -> {}", info.current, info.latest);
+    // The caller reports the new version; saying it twice reads like two updates.
     Ok(())
 }
 

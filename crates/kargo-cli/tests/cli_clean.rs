@@ -29,7 +29,7 @@ fn clean_removes_build_directory() {
         .args(["clean"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Cleaned build directory"));
+        .stderr(predicate::str::contains("Cleaned build directory"));
 
     assert!(!build_dir.exists());
 }
@@ -51,7 +51,7 @@ fn clean_no_build_dir_prints_nothing_to_clean() {
         .args(["clean"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Nothing to clean"));
+        .stderr(predicate::str::contains("nothing to clean"));
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn clean_specific_variant() {
         .args(["clean", "--variant", "freeStagingDev"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Cleaned variant"));
+        .stderr(predicate::str::contains("Cleaned variant"));
 
     assert!(!variant_dir.exists());
     assert!(project_dir.join("build").exists());
@@ -95,7 +95,7 @@ fn clean_nonexistent_variant() {
         .args(["clean", "--variant", "noSuchVariant"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("does not exist"));
+        .stderr(predicate::str::contains("does not exist"));
 }
 
 #[test]

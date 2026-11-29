@@ -3,6 +3,7 @@ use miette::Result;
 use kargo_core::properties::load_env_file;
 use kargo_util::errors::KargoError;
 use kargo_util::fs::find_ancestor_with;
+use kargo_util::ui;
 
 pub fn exec(reveal: bool) -> Result<()> {
     let cwd = std::env::current_dir().map_err(KargoError::Io)?;
@@ -14,18 +15,18 @@ pub fn exec(reveal: bool) -> Result<()> {
     let env_vars = load_env_file(&project_root.join(".kargo.env"))?;
 
     if env_vars.is_empty() {
-        println!("No environment variables configured.");
-        println!(
-            "  .kargo.env: {}",
+        ui::status_info("Env", "no environment variables configured");
+        ui::note(&format!(
+            ".kargo.env: {}",
             project_root.join(".kargo.env").display()
-        );
+        ));
         return Ok(());
     }
 
-    println!(".kargo.env ({} entries):", env_vars.len());
+    ui::data(&format!(".kargo.env ({} entries):", env_vars.len()));
     for (key, value) in &env_vars {
         let display_value = if reveal { value.as_str() } else { "********" };
-        println!("  {} = {}", key, display_value);
+        ui::data(&format!("  {key} = {display_value}"));
     }
 
     Ok(())

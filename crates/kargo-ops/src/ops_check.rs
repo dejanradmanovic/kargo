@@ -9,6 +9,7 @@ use kargo_compiler::dispatch::CompilerDispatch;
 use kargo_compiler::source_set_discovery::collect_kotlin_files;
 use kargo_compiler::unit::CompilationUnit;
 use kargo_util::errors::KargoError;
+use kargo_util::ui;
 
 use crate::ops_setup;
 
@@ -18,10 +19,10 @@ pub async fn check(project_dir: &Path, verbose: bool) -> miette::Result<()> {
 
     if verbose {
         ops_setup::print_preflight_summary(&ctx.preflight);
-        println!();
+        ui::blank();
     }
 
-    kargo_util::progress::status(
+    ui::status(
         "Checking",
         &format!(
             "{} v{}",
@@ -36,7 +37,7 @@ pub async fn check(project_dir: &Path, verbose: bool) -> miette::Result<()> {
     let main_sources = collect_kotlin_files(&all_kotlin_dirs);
 
     if main_sources.is_empty() {
-        println!("No Kotlin source files found to check.");
+        ui::status_warn("Warning", "no Kotlin source files to check");
         return Ok(());
     }
 
@@ -73,11 +74,11 @@ pub async fn check(project_dir: &Path, verbose: bool) -> miette::Result<()> {
             (Some(f), None) => format!("{f}: "),
             _ => String::new(),
         };
-        eprintln!("{location}{prefix}: {}", d.message);
+        ui::diagnostic(&format!("{location}{prefix}: {}", d.message));
     }
 
     if output.success {
-        kargo_util::progress::status("Finished", "check passed");
+        ui::status("Finished", "check passed");
         Ok(())
     } else {
         Err(KargoError::Generic {

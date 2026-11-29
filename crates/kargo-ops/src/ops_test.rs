@@ -16,6 +16,7 @@ use kargo_compiler::source_set_discovery::collect_kotlin_files;
 use kargo_compiler::unit::CompilationUnit;
 use kargo_maven::cache::LocalCache;
 use kargo_util::errors::KargoError;
+use kargo_util::ui;
 
 use crate::ops_build::{self, BuildOptions};
 
@@ -30,7 +31,7 @@ pub async fn test(
     filter: Option<&str>,
     verbose: bool,
 ) -> miette::Result<()> {
-    use kargo_util::progress::status;
+    use kargo_util::ui::status;
 
     let build_result = ops_build::build(
         project_dir,
@@ -170,16 +171,12 @@ pub async fn test(
 
     match decision {
         IncrementalDecision::UpToDate => {
-            if verbose {
-                println!("  test: up-to-date (skipped)");
-            }
+            ui::detail("test: up-to-date (skipped)");
         }
         IncrementalDecision::NeedsRebuild(fp) => {
             let build_cache = BuildCache::new(BuildCache::default_path(), None);
             if build_cache.restore(&fp, &test_classes_dir)? {
-                if verbose {
-                    println!("  test: restored from cache");
-                }
+                ui::detail("test: restored from cache");
                 incremental::mark_complete(&fp_dir, "test", &fp, &test_unit)?;
             } else {
                 let compiler = CompilerDispatch::resolve(
@@ -192,7 +189,7 @@ pub async fn test(
                 let compile_output = compiler.compile(&test_unit, &env)?;
                 if !compile_output.success {
                     for d in &compile_output.diagnostics {
-                        eprintln!(
+                        ui::diagnostic(&format!(
                             "{}: {}",
                             match d.severity {
                                 kargo_compiler::unit::DiagnosticSeverity::Error => "error",
@@ -200,7 +197,7 @@ pub async fn test(
                                 kargo_compiler::unit::DiagnosticSeverity::Info => "info",
                             },
                             d.message
-                        );
+                        ));
                     }
                     return Err(KargoError::Generic {
                         message: "Test compilation failed.".into(),
@@ -326,12 +323,8 @@ pub async fn test(
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
 
-    if !stdout.is_empty() {
-        print!("{stdout}");
-    }
-    if !stderr.is_empty() {
-        eprint!("{stderr}");
-    }
+    ui::relay_stdout(&stdout);
+    ui::relay_stderr(&stderr);
 
     if output.status.success() {
         status("Finished", "test result: ok");

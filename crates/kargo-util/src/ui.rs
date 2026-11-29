@@ -220,6 +220,14 @@ pub fn note(message: &str) {
     continuation(Level::Normal, message);
 }
 
+/// Print a blank separator line, to group a command's phases.
+pub fn blank() {
+    if !visible(Level::Normal, verbosity()) {
+        return;
+    }
+    let _ = writeln!(std::io::stderr());
+}
+
 /// Like [`note`], but shown only under `-v`.
 pub fn detail(message: &str) {
     continuation(Level::Detail, message);
@@ -231,6 +239,29 @@ pub fn detail(message: &str) {
 /// running the command is itself the request for this output.
 pub fn data(line: &str) {
     let _ = writeln!(std::io::stdout(), "{line}");
+}
+
+/// Print a compiler diagnostic verbatim.
+///
+/// Kept in the compiler's own `file:line:col: severity: message` shape, which
+/// editors and CI annotators parse and the label column would break. Shown
+/// even when quiet: a diagnostic is the reason the command was run.
+pub fn diagnostic(line: &str) {
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
+
+/// Relay a child process's captured stdout verbatim, without a trailing
+/// newline of our own.
+///
+/// Neither formatted nor gated on verbosity: this is the program's own output,
+/// and `kargo run` exists to show it.
+pub fn relay_stdout(text: &str) {
+    let _ = write!(std::io::stdout(), "{text}");
+}
+
+/// Relay a child process's captured stderr verbatim. See [`relay_stdout`].
+pub fn relay_stderr(text: &str) {
+    let _ = write!(std::io::stderr(), "{text}");
 }
 
 /// Create an animated spinner for indeterminate progress.

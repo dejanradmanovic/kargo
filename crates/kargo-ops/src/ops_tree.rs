@@ -7,6 +7,7 @@ use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
 use kargo_maven::download;
 use kargo_resolver::resolver;
+use kargo_util::ui;
 
 /// Options for `kargo tree`.
 #[derive(Default)]
@@ -39,7 +40,7 @@ pub async fn tree(project_root: &Path, opts: &TreeOptions) -> miette::Result<()>
         None
     };
 
-    let sp = kargo_util::progress::spinner("Resolving dependencies...");
+    let sp = ui::spinner("Resolving dependencies...");
     let client = download::build_client()?;
     let result =
         resolver::resolve(&manifest, &repos, &cache, existing_lock.as_ref(), &client).await?;
@@ -48,13 +49,13 @@ pub async fn tree(project_root: &Path, opts: &TreeOptions) -> miette::Result<()>
     // Handle --why
     if let Some(ref target) = opts.why {
         if let Some(path) = result.graph.find_path(target) {
-            println!("Path to {target}:");
+            ui::data(&format!("Path to {target}:"));
             for (i, node) in path.iter().enumerate() {
                 let indent = "  ".repeat(i);
-                println!("{indent}{node}");
+                ui::data(&format!("{indent}{node}"));
             }
         } else {
-            println!("Dependency '{target}' not found in the graph.");
+            ui::status_warn("Not found", &format!("`{target}` is not in the graph"));
         }
         return Ok(());
     }
@@ -62,9 +63,11 @@ pub async fn tree(project_root: &Path, opts: &TreeOptions) -> miette::Result<()>
     // Handle --conflicts
     if opts.conflicts {
         if result.conflicts.is_empty() {
-            println!("No version conflicts.");
+            ui::status_info("Conflicts", "none");
         } else {
-            print!("{}", result.conflicts);
+            // Pre-rendered multi-line block: trimmed so `data` supplies the
+            // single trailing newline rather than doubling it.
+            ui::data(result.conflicts.to_string().trim_end());
         }
         return Ok(());
     }
@@ -76,10 +79,10 @@ pub async fn tree(project_root: &Path, opts: &TreeOptions) -> miette::Result<()>
             let license = pom
                 .and_then(|p| p.licenses.first().and_then(|l| l.name.clone()))
                 .unwrap_or_else(|| "Unknown".to_string());
-            println!(
+            ui::data(&format!(
                 "{}:{}:{} — {}",
                 artifact.group, artifact.artifact, artifact.version, license
-            );
+            ));
         }
         return Ok(());
     }
@@ -96,15 +99,15 @@ pub async fn tree(project_root: &Path, opts: &TreeOptions) -> miette::Result<()>
                     .unwrap_or("?");
                 let mut vers: Vec<&str> = versions.iter().map(|s| s.as_str()).collect();
                 vers.sort();
-                println!(
+                ui::data(&format!(
                     "{key} (resolved {resolved_ver}) — requested: {}",
                     vers.join(", ")
-                );
+                ));
                 found = true;
             }
         }
         if !found {
-            println!("No duplicate version requests.");
+            ui::status_info("Duplicates", "none");
         }
         return Ok(());
     }
@@ -113,16 +116,16 @@ pub async fn tree(project_root: &Path, opts: &TreeOptions) -> miette::Result<()>
     if opts.inverted {
         let inverted_output = result.graph.print_full_inverted_tree();
         if inverted_output.is_empty() {
-            println!("No dependencies.");
+            ui::status_info("Dependencies", "none");
         } else {
-            print!("{inverted_output}");
+            ui::data(inverted_output.trim_end());
         }
         return Ok(());
     }
 
     // Default: print tree
     let tree_output = result.graph.print_tree(opts.depth);
-    print!("{tree_output}");
+    ui::data(tree_output.trim_end());
 
     Ok(())
 }

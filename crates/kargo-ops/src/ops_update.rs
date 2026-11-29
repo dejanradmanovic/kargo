@@ -11,6 +11,7 @@ use kargo_maven::download;
 use kargo_maven::metadata;
 use kargo_resolver::resolver;
 use kargo_resolver::version::MavenVersion;
+use kargo_util::ui;
 use toml_edit::{DocumentMut, Item, Value};
 
 /// Options for `kargo update`.
@@ -38,7 +39,7 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
     let manifest_path = project_root.join("Kargo.toml");
     let manifest = Manifest::from_path(&manifest_path)?;
     let repos = resolver::build_repos(&manifest);
-    let sp = kargo_util::progress::spinner("Checking for updates...");
+    let sp = ui::spinner("Checking for updates...");
     let client = download::build_client()?;
 
     let mut declared = collect_updatable_deps(&manifest);
@@ -118,7 +119,7 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
     sp.finish_and_clear();
 
     if updates.is_empty() {
-        kargo_util::progress::status("Updated", "all dependencies at latest compatible version");
+        ui::status("Updated", "all dependencies at latest compatible version");
         return Ok(());
     }
 
@@ -133,10 +134,10 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
         } else {
             format!("{}:{}", u.group, u.artifact)
         };
-        eprintln!(
-            "  {} {} {} -> {} [{}]",
+        ui::note(&format!(
+            "{} {} {} -> {} [{}]",
             arrow, label, u.old_version, u.new_version, u.section
-        );
+        ));
     }
 
     if opts.dry_run {
@@ -180,10 +181,10 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
 
     std::fs::write(&manifest_path, doc.to_string()).map_err(kargo_util::errors::KargoError::Io)?;
 
-    eprintln!("Re-resolving dependencies...");
+    ui::status("Resolving", "dependencies");
     crate::ops_fetch::fetch(project_root, false).await?;
 
-    eprintln!("Updated {} dependencies.", updates.len());
+    ui::status_success("Updated", &format!("{} dependencies", updates.len()));
     Ok(())
 }
 

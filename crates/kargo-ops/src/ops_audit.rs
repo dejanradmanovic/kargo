@@ -7,6 +7,7 @@ use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
 use kargo_maven::download;
 use kargo_resolver::resolver;
+use kargo_util::ui;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
@@ -123,14 +124,14 @@ pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<(
         None
     };
 
-    let sp = kargo_util::progress::spinner("Resolving dependencies...");
+    let sp = ui::spinner("Resolving dependencies...");
     let client = download::build_client()?;
     let result =
         resolver::resolve(&manifest, &repos, &cache, existing_lock.as_ref(), &client).await?;
     sp.finish_and_clear();
 
     let dep_count = result.artifacts.len();
-    let sp = kargo_util::progress::spinner(&format!(
+    let sp = ui::spinner(&format!(
         "Scanning {dep_count} dependencies for vulnerabilities..."
     ));
 
@@ -160,7 +161,7 @@ pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<(
     sp.finish_and_clear();
 
     if all_findings.is_empty() {
-        kargo_util::progress::status(
+        ui::status(
             "Audit",
             &format!("{dep_count} dependencies — no vulnerabilities found"),
         );
@@ -171,12 +172,12 @@ pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<(
     all_findings.sort_by_key(|a| std::cmp::Reverse(severity_rank(&a.severity)));
 
     // Print report
-    println!();
-    println!(
+    ui::data("");
+    ui::data(&format!(
         "Found {} vulnerabilities in {dep_count} dependencies:",
         all_findings.len()
-    );
-    println!();
+    ));
+    ui::data("");
 
     for f in &all_findings {
         let sev_display = if f.severity.is_empty() {
@@ -190,15 +191,18 @@ pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<(
             .map(|v| format!(" (fix: >= {v})"))
             .unwrap_or_default();
 
-        println!("  [{sev_display}] {}", f.id);
-        println!("    {}:{}:{}{fix}", f.group, f.artifact, f.version);
+        ui::data(&format!("  [{sev_display}] {}", f.id));
+        ui::data(&format!(
+            "    {}:{}:{}{fix}",
+            f.group, f.artifact, f.version
+        ));
         if !f.summary.is_empty() {
-            println!("    {}", f.summary);
+            ui::data(&format!("    {}", f.summary));
         }
         if !f.url.is_empty() {
-            println!("    {}", f.url);
+            ui::data(&format!("    {}", f.url));
         }
-        println!();
+        ui::data("");
     }
 
     // Fail based on severity threshold
