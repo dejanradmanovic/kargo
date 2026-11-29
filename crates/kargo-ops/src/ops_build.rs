@@ -415,7 +415,7 @@ fn run_main_compilation(
             let build_cache = BuildCache::new(BuildCache::default_path(), None);
             if build_cache.restore(&fp, &ctx.classes_dir)? {
                 ui::detail("main: restored from cache");
-                incremental::mark_complete(&fp_dir, "main", &fp, &main_unit)?;
+                incremental::mark_complete(&fp_dir, "main", &fp, &main_unit, &kotlin_ver)?;
                 compiled = true;
             } else {
                 let compiler = CompilerDispatch::resolve(
@@ -451,7 +451,7 @@ fn run_main_compilation(
                     )?;
                 }
 
-                incremental::mark_complete(&fp_dir, "main", &fp, &main_unit)?;
+                incremental::mark_complete(&fp_dir, "main", &fp, &main_unit, &kotlin_ver)?;
                 let _ = build_cache.put(&fp, &ctx.classes_dir);
                 compiled = true;
             }
