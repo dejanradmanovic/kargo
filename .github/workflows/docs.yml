@@ -30,7 +30,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # A prebuilt binary, so no Rust toolchain and no `cargo install` from
       # source. The cache this replaces was keyed on MDBOOK_VERSION, which made
