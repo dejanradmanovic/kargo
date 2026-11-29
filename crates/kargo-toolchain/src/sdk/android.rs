@@ -194,15 +194,27 @@ pub async fn prompt_and_install_android_sdk(compile_sdk: u32) -> miette::Result<
 
 /// Download command-line tools and use sdkmanager to install required components.
 pub async fn install_android_sdk(compile_sdk: u32) -> miette::Result<AndroidSdkInfo> {
+    let url = android_cmdline_tools_url()?;
+    install_android_sdk_from(&url, compile_sdk).await
+}
+
+/// [`install_android_sdk`] from a given command-line tools URL.
+///
+/// The URL is a parameter rather than being derived inside, so the download,
+/// the extraction and the wrapper-directory flattening can be driven against a
+/// local server.
+pub async fn install_android_sdk_from(
+    cmdline_url: &str,
+    compile_sdk: u32,
+) -> miette::Result<AndroidSdkInfo> {
     let sdk_home = managed_android_sdk_dir();
     kargo_util::fs::ensure_dir(&sdk_home).map_err(KargoError::Io)?;
 
     ui::status("Installing", "Android SDK");
 
-    let cmdline_url = android_cmdline_tools_url()?;
     let tmp_dir = tempfile::tempdir().map_err(KargoError::Io)?;
     let zip_path = tmp_dir.path().join("cmdline-tools.zip");
-    download::download_file(&cmdline_url, &zip_path).await?;
+    download::download_file(cmdline_url, &zip_path).await?;
 
     let cmdline_dest = sdk_home.join("cmdline-tools").join("latest");
     kargo_util::fs::ensure_dir(&cmdline_dest).map_err(KargoError::Io)?;

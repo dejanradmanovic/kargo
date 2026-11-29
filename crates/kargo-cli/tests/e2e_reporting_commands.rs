@@ -389,16 +389,15 @@ fn test_on_a_project_with_no_tests_succeeds() {
 }
 
 #[test]
-fn a_release_test_run_uses_the_release_profile() {
-    require_e2e!("a_release_test_run_uses_the_release_profile");
+fn a_parallel_test_run_still_builds_into_the_dev_variant() {
+    require_e2e!("a_parallel_test_run_still_builds_into_the_dev_variant");
 
     let project = copy_sample("jvm-sample");
 
-    kargo_ok(project.path(), &["test", "--release"]);
+    kargo_ok(project.path(), &["test", "--parallel"]);
 
     assert!(
-        variant_dir(project.path(), "release").is_dir(),
-        "`--release` has to build into the release variant directory, or it is \
-         testing the dev build"
+        variant_dir(project.path(), "dev").is_dir(),
+        "`--parallel` changes how the tests are run, not what is built"
     );
 }
