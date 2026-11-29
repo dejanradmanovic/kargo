@@ -577,6 +577,39 @@ fn load_settings_treats_an_empty_marker_as_absent() {
 }
 
 #[test]
+fn save_settings_reports_a_directory_it_cannot_create() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    // A file where the fingerprint directory's parent has to go, so creating it
+    // cannot succeed.
+    let blocker = tmp.path().join("blocker");
+    write(&blocker, "not a directory");
+
+    let err = fingerprint::save_settings(&blocker.join("fingerprints"), "main", "abc")
+        .expect_err("the marker directory cannot be created under a file");
+
+    assert!(
+        !err.to_string().is_empty(),
+        "a marker that cannot be written has to surface as an error, not a silent \
+         skip that makes the next build trust a stale marker"
+    );
+}
+
+#[test]
+fn save_settings_reports_a_marker_it_cannot_write() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    // A directory occupying the marker's own path.
+    std::fs::create_dir_all(tmp.path().join("main.settings")).expect("the temp dir is writable");
+
+    let err = fingerprint::save_settings(tmp.path(), "main", "abc")
+        .expect_err("a directory cannot be overwritten with a file");
+
+    assert!(
+        err.to_string().contains("settings marker"),
+        "the message names what failed to write: {err}"
+    );
+}
+
+#[test]
 fn settings_markers_are_kept_per_unit() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
 
