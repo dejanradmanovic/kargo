@@ -172,14 +172,21 @@ room-compiler = "androidx.room:room-compiler:2.6.1"
 "room.schemaLocation" = "build/schemas"
 
 [kapt]
-dagger-compiler = "com.google.dagger:dagger-compiler:2.50"
+dagger-compiler = "com.google.dagger:dagger-compiler:2.59.2"
 
 [kapt-options]
-dagger.fastInit = "enabled"
+"dagger.fastInit" = "enabled"
 ```
 
 Processors run before the main compile, and generated sources are fed back into
-it. Prefer KSP: it is faster and does not need a Java stub-generation pass.
+it. Both tools can run in the same build; each runs only the processors its own
+section declares.
+
+Prefer KSP. It is faster, it processes only what changed, and it does not need
+the Java stub-generation pass that KAPT runs over every source in the target.
+KAPT is here for processors that have not migrated — see
+[`[kapt]`](../reference/manifest.md#kapt) for what that pass does and what it
+does not do.
 
 ## `[build-config]`
 

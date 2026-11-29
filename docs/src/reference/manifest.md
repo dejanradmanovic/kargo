@@ -18,7 +18,7 @@ output is byte-stable.
 | [`[flavor.<name>.dependencies]`](#flavornamedependencies) | 🟡 Parsed, not applied |
 | [`[plugins]`](#plugins) | 🟢 Active |
 | [`[ksp]`](#ksp) / [`[ksp-options]`](#ksp-options) | 🟢 Active |
-| [`[kapt]`](#kapt) / [`[kapt-options]`](#kapt-options) | 🟡 Active, less exercised |
+| [`[kapt]`](#kapt) / [`[kapt-options]`](#kapt-options) | 🟢 Active |
 | [`[build-config]`](#build-config) | 🟢 Active |
 | [`[compose]`](#compose) | ⚪ Parsed |
 | [`[flavors]`](#flavors) | 🟡 Parsed, not applied |
@@ -196,14 +196,46 @@ KAPT annotation processors, for libraries that have not moved to KSP.
 
 ```toml
 [kapt]
-dagger-compiler = "com.google.dagger:dagger-compiler:2.50"
+dagger-compiler = "com.google.dagger:dagger-compiler:2.59.2"
 ```
+
+Each entry runs as a javax annotation processor in one `kotlinc` pass before the
+main compile. That pass generates a Java stub for every Kotlin source in the
+target — not only the annotated ones — runs the processors over the stubs, and
+writes what they generate to `build/<target>/<profile>/generated/kapt/sources`,
+which the main compilation then compiles alongside your own code. The stubs stay
+in `generated/kapt/stubs`: they are what a processor actually sees, so they are
+the first place to look when one misreads a declaration.
+
+Only what this section declares runs. A processor that some dependency happens
+to register on the compile classpath does not, which is the opposite of Gradle's
+pre-4.6 behaviour and matches `kapt { includeCompileClasspath = false }`.
+
+Two settings are fixed on, because KAPT is close to unusable without them:
+`correctErrorTypes`, so code that references a generated type resolves, and
+`mapDiagnosticLocations`, so a processor's diagnostics point at the Kotlin source
+you wrote rather than at a stub you have never seen. A processor that fails is
+reported with its own name and diagnostic, exiting
+[101](commands.md#exit-codes).
+
+Known limitations, all of them KAPT-only:
+
+- **No incremental processing.** Every build that changes a source runs the full
+  pass over the whole target. KSP processes only what changed.
+- **No `javac` options.** There is no manifest key for the `javacOption` KAPT
+  accepts; `[kapt-options]` reaches the processors, not javac.
+- **Deprecated upstream.** KAPT is in maintenance mode in favour of KSP, and
+  does not see new Kotlin language features. Prefer [`[ksp]`](#ksp) whenever a
+  processor offers both.
 
 ## `[kapt-options]`
 
+Options for the KAPT processors, passed as `-A<key>=<value>` the same way a
+`javac` invocation would pass them.
+
 ```toml
 [kapt-options]
-dagger.fastInit = "enabled"
+"dagger.fastInit" = "enabled"
 ```
 
 ## `[build-config]`

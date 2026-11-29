@@ -25,7 +25,7 @@ These work on every command.
 | 4 | Dependency resolution failed |
 | 5 | Network or repository failure |
 | 6 | Missing or unusable toolchain |
-| 101 | Compilation or test failure |
+| 101 | Compilation, annotation processing, or test failure |
 
 `kargo run` exits with the status of the program it ran.
 
