@@ -108,29 +108,18 @@ pub async fn stop_daemon() -> miette::Result<()> {
     let cwd = std::env::current_dir().map_err(KargoError::Io)?;
     let preflight = crate::ops_setup::preflight(&cwd).await;
 
-    let kotlinc = match preflight {
-        Ok(ref pf) => pf.toolchain.kotlinc.clone(),
-        Err(_) => {
-            let toolchains_dir = kargo_util::dirs_path().join("toolchains");
-            let mut found = None;
-            if let Ok(entries) = std::fs::read_dir(&toolchains_dir) {
-                for entry in entries.flatten() {
-                    let bin = kargo_toolchain::discovery::launcher(&entry.path(), "kotlinc");
-                    if bin.is_file() {
-                        found = Some(bin);
-                        break;
-                    }
-                }
-            }
-            found.ok_or_else(|| KargoError::Toolchain {
-                message: "no Kotlin toolchain found, so no daemon could be running".into(),
-            })?
-        }
-    };
+    let kotlinc =
+        match preflight {
+            Ok(ref pf) => pf.toolchain.kotlinc.clone(),
+            // Outside a project, or with a project whose toolchain will not
+            // resolve, any installed toolchain will do: the daemon is global.
+            Err(_) => any_installed_kotlinc(&kargo_util::dirs_path().join("toolchains"))
+                .ok_or_else(|| KargoError::Toolchain {
+                    message: "no Kotlin toolchain found, so no daemon could be running".into(),
+                })?,
+        };
 
-    // The daemon client sits next to kotlinc and follows the same launcher
-    // convention, so it needs the same `.bat` on Windows.
-    let daemon_client = kotlinc.with_file_name(daemon_client_name());
+    let daemon_client = daemon_client_beside(&kotlinc);
     if daemon_client.is_file() {
         let cmd =
             kargo_util::process::CommandBuilder::new(daemon_client.to_string_lossy().to_string())
@@ -146,6 +135,25 @@ pub async fn stop_daemon() -> miette::Result<()> {
 
     ui::status_info("Daemon", "not running (or already stopped)");
     Ok(())
+}
+
+/// The first `kotlinc` launcher under a toolchains directory, if any.
+fn any_installed_kotlinc(toolchains_dir: &Path) -> Option<std::path::PathBuf> {
+    std::fs::read_dir(toolchains_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| kargo_toolchain::discovery::launcher(&entry.path(), "kotlinc"))
+        .find(|bin| bin.is_file())
+}
+
+/// The daemon client beside a `kotlinc`.
+///
+/// It follows the same launcher convention, so it needs the same `.bat` on
+/// Windows -- spawning works without the suffix there, but the `is_file()`
+/// guard on the bare name does not.
+fn daemon_client_beside(kotlinc: &Path) -> std::path::PathBuf {
+    kotlinc.with_file_name(daemon_client_name())
 }
 
 fn daemon_client_name() -> &'static str {
@@ -335,6 +343,89 @@ mod tests {
             name.ends_with(".bat"),
             cfg!(windows),
             "the Kotlin distribution ships `.bat` launchers on Windows only, got `{name}`"
+        );
+    }
+
+    // -- any_installed_kotlinc / daemon_client_beside ----------------------
+
+    /// A toolchain directory holding a `kotlinc` launcher under both names, so
+    /// the fixture works on either platform.
+    fn fake_toolchain(root: &Path, name: &str) -> PathBuf {
+        let bin = root.join(name).join("bin");
+        std::fs::create_dir_all(&bin).expect("the temp dir is writable");
+        for launcher in ["kotlinc", "kotlinc.bat"] {
+            write(&bin.join(launcher), b"#!/bin/sh\n");
+        }
+        bin
+    }
+
+    #[test]
+    fn no_toolchains_directory_yields_no_kotlinc() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        assert_eq!(
+            any_installed_kotlinc(&tmp.path().join("absent")),
+            None,
+            "a machine that has never installed a toolchain cannot be running a daemon"
+        );
+    }
+
+    #[test]
+    fn an_empty_toolchains_directory_yields_no_kotlinc() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let toolchains = tmp.path().join("toolchains");
+        std::fs::create_dir_all(&toolchains).expect("the temp dir is writable");
+
+        assert_eq!(any_installed_kotlinc(&toolchains), None);
+    }
+
+    #[test]
+    fn an_installed_toolchain_yields_its_kotlinc() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let toolchains = tmp.path().join("toolchains");
+        let bin = fake_toolchain(&toolchains, "kotlin-2.3.0");
+
+        let found = any_installed_kotlinc(&toolchains).expect("the launcher is there");
+
+        assert!(
+            found.starts_with(&bin),
+            "the launcher should come from the installed toolchain's bin: {}",
+            found.display()
+        );
+    }
+
+    #[test]
+    fn a_toolchain_directory_with_no_launcher_is_skipped() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let toolchains = tmp.path().join("toolchains");
+        // A half-extracted or hand-deleted toolchain, which is a real state to
+        // find on disk after an interrupted install.
+        std::fs::create_dir_all(toolchains.join("kotlin-broken").join("bin"))
+            .expect("the temp dir is writable");
+        fake_toolchain(&toolchains, "kotlin-working");
+
+        let found = any_installed_kotlinc(&toolchains).expect("one of them works");
+
+        assert!(
+            found.to_string_lossy().contains("kotlin-working"),
+            "the broken directory must not be returned: {}",
+            found.display()
+        );
+    }
+
+    #[test]
+    fn the_daemon_client_sits_beside_kotlinc() {
+        let client = daemon_client_beside(Path::new("/toolchains/kotlin-2.3.0/bin/kotlinc"));
+
+        assert_eq!(
+            client.parent(),
+            Some(Path::new("/toolchains/kotlin-2.3.0/bin")),
+            "it ships in the same bin directory"
+        );
+        assert_eq!(
+            client.file_name().map(|n| n.to_string_lossy().to_string()),
+            Some(daemon_client_name().to_string()),
+            "and carries the platform's launcher suffix"
         );
     }
 }
