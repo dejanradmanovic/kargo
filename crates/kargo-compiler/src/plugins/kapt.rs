@@ -663,4 +663,320 @@ mod tests {
         );
         assert!(truncated.ends_with('…'));
     }
+
+    #[test]
+    fn a_short_summary_is_left_alone() {
+        assert_eq!(truncate("already short"), "already short");
+    }
+
+    // -- processor_error_summary ------------------------------------------
+
+    #[test]
+    fn the_summary_prefers_a_tag_over_an_exception() {
+        let output = concat!(
+            "e: An exception occurred while processing\n",
+            "error: [Room/MissingType] Cannot find type\n",
+        );
+
+        assert_eq!(
+            processor_error_summary(output).unwrap(),
+            "[Room/MissingType] Cannot find type",
+            "a tagged diagnostic says what went wrong; the exception only says one did"
+        );
+    }
+
+    #[test]
+    fn the_summary_uses_an_exception_when_nothing_is_tagged() {
+        let output = "e: An exception occurred while processing com.example.Thing\n";
+
+        assert_eq!(
+            processor_error_summary(output).unwrap(),
+            "An exception occurred while processing com.example.Thing",
+            "the `e: ` prefix is kotlinc's, not part of what the processor said"
+        );
+    }
+
+    #[test]
+    fn the_summary_recognises_the_other_exception_wording() {
+        let output = "warning: error while processing com.example.Thing\n";
+
+        assert!(
+            processor_error_summary(output).is_some_and(|s| s.contains("error while processing")),
+            "kapt reports a thrown processor both ways"
+        );
+    }
+
+    #[test]
+    fn the_summary_takes_what_follows_the_last_error_prefix() {
+        // javac relays a processor diagnostic behind its own prefix, so the
+        // processor's text is what follows the final `error: `.
+        let output = "error: /src/A.java:3: error: the processor's own words\n";
+
+        assert_eq!(
+            processor_error_summary(output).unwrap(),
+            "the processor's own words"
+        );
+    }
+
+    #[test]
+    fn an_error_prefix_with_nothing_after_it_is_not_a_summary() {
+        assert!(
+            processor_error_summary("error: \n").is_none(),
+            "an empty message describes nothing"
+        );
+    }
+
+    #[test]
+    fn the_summary_ignores_blank_lines() {
+        let output = "\n   \n\nerror: the real one\n\n";
+
+        assert_eq!(processor_error_summary(output).unwrap(), "the real one");
+    }
+
+    // -- matches_token ----------------------------------------------------
+
+    #[test]
+    fn a_token_matches_a_processors_name_artifact_or_group() {
+        let dagger = dagger();
+
+        assert!(matches_token(&dagger, "dagger"), "the artifact contains it");
+        assert!(matches_token(&dagger, "DAGGER"), "the match is case-folded");
+        assert!(
+            matches_token(&dagger, "google"),
+            "the group contains it, which is how `-Agoogle.*` is attributed"
+        );
+        assert!(
+            matches_token(&dagger, "  dagger  "),
+            "a tag lifted out of output carries whitespace"
+        );
+    }
+
+    #[test]
+    fn a_token_that_names_nothing_does_not_match() {
+        let dagger = dagger();
+
+        assert!(!matches_token(&dagger, "room"));
+        assert!(
+            !matches_token(&dagger, ""),
+            "an empty token would otherwise match every processor"
+        );
+        assert!(!matches_token(&dagger, "   "));
+    }
+
+    // -- owner_of_class ---------------------------------------------------
+
+    #[test]
+    fn a_processor_class_is_traced_back_through_its_jar() {
+        let dagger = dagger();
+        let classes = vec![(
+            "dagger.internal.codegen.ComponentProcessor".to_string(),
+            PathBuf::from("/deps/dagger-compiler-2.51.jar"),
+        )];
+
+        assert_eq!(
+            owner_of_class(
+                "dagger.internal.codegen.ComponentProcessor",
+                &[&dagger],
+                &classes
+            ),
+            Some("dagger-compiler (com.google.dagger:dagger-compiler:1.0.0)".to_string())
+        );
+    }
+
+    #[test]
+    fn a_class_nothing_registered_has_no_owner() {
+        let dagger = dagger();
+
+        assert_eq!(
+            owner_of_class("com.unknown.Processor", &[&dagger], &[]),
+            None,
+            "attributing a class no declared JAR registered would be a guess"
+        );
+    }
+
+    #[test]
+    fn a_class_in_an_undeclared_jar_has_no_owner() {
+        let dagger = dagger();
+        let classes = vec![(
+            "other.Processor".to_string(),
+            PathBuf::from("/deps/some-transitive-dep-1.0.jar"),
+        )];
+
+        assert_eq!(
+            owner_of_class("other.Processor", &[&dagger], &classes),
+            None,
+            "a processor pulled in transitively is not one the user declared"
+        );
+    }
+
+    // -- discover_processor_classes ---------------------------------------
+
+    /// Write a JAR declaring `classes` through the service-loader file kapt reads.
+    fn jar_declaring(path: &std::path::Path, services: Option<&str>) {
+        use std::io::Write;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("the temp dir is writable");
+        }
+        let file = std::fs::File::create(path).expect("the temp file is writable");
+        let mut zip = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("META-INF/MANIFEST.MF", options)
+            .expect("a zip entry can be started");
+        zip.write_all(b"Manifest-Version: 1.0\n").expect("writable");
+        if let Some(services) = services {
+            zip.start_file(
+                "META-INF/services/javax.annotation.processing.Processor",
+                options,
+            )
+            .expect("a zip entry can be started");
+            zip.write_all(services.as_bytes()).expect("writable");
+        }
+        zip.finish().expect("the zip can be finalised");
+    }
+
+    #[test]
+    fn processor_classes_are_read_from_the_service_loader_file() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let jar = tmp.path().join("dagger-compiler-2.51.jar");
+        jar_declaring(
+            &jar,
+            Some(
+                "# the processors this jar registers\n\
+                 dagger.internal.codegen.ComponentProcessor\n\
+                 \n\
+                 dagger.internal.codegen.ModuleProcessor\n",
+            ),
+        );
+
+        let classes = discover_processor_classes(std::slice::from_ref(&jar));
+
+        assert_eq!(
+            classes,
+            vec![
+                (
+                    "dagger.internal.codegen.ComponentProcessor".to_string(),
+                    jar.clone()
+                ),
+                ("dagger.internal.codegen.ModuleProcessor".to_string(), jar),
+            ],
+            "comments and blank lines are not class names"
+        );
+    }
+
+    #[test]
+    fn a_jar_registering_no_processor_contributes_nothing() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let jar = tmp.path().join("plain-lib-1.0.jar");
+        jar_declaring(&jar, None);
+
+        assert!(
+            discover_processor_classes(&[jar]).is_empty(),
+            "an ordinary dependency on the processor path registers nothing"
+        );
+    }
+
+    #[test]
+    fn an_unreadable_or_corrupt_jar_is_skipped() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let corrupt = tmp.path().join("corrupt.jar");
+        std::fs::write(&corrupt, b"not a zip").expect("the temp file is writable");
+
+        let classes = discover_processor_classes(&[corrupt, tmp.path().join("absent.jar")]);
+
+        assert!(
+            classes.is_empty(),
+            "attribution is best-effort, so a bad JAR must not fail the build"
+        );
+    }
+
+    #[test]
+    fn classes_from_several_jars_keep_their_own_jar() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let first = tmp.path().join("dagger-compiler-2.51.jar");
+        let second = tmp.path().join("auto-value-1.10.jar");
+        jar_declaring(&first, Some("dagger.internal.codegen.ComponentProcessor\n"));
+        jar_declaring(
+            &second,
+            Some("com.google.auto.value.processor.AutoValueProcessor\n"),
+        );
+
+        let classes = discover_processor_classes(&[first.clone(), second.clone()]);
+
+        assert_eq!(classes.len(), 2);
+        assert_eq!(classes[0].1, first);
+        assert_eq!(
+            classes[1].1, second,
+            "each class has to carry the JAR it came from, or attribution picks \
+             the wrong processor"
+        );
+    }
+
+    // -- attribute, through classify_failure -------------------------------
+
+    #[test]
+    fn a_stack_trace_attributes_the_failure_to_the_processor_that_threw() {
+        let dagger = dagger();
+        let metadata = metadata();
+        let classes = vec![(
+            "dagger.internal.codegen.ComponentProcessor".to_string(),
+            PathBuf::from("/deps/dagger-compiler-2.51.jar"),
+        )];
+        let output = concat!(
+            "e: An exception occurred while processing\n",
+            "  at dagger.internal.codegen.ComponentProcessor.process(ComponentProcessor.java:1)\n",
+        );
+
+        match classify_failure(output, &[&dagger, &metadata], &classes) {
+            KargoError::AnnotationProcessing { processor, .. } => assert_eq!(
+                processor, "dagger-compiler (com.google.dagger:dagger-compiler:1.0.0)",
+                "the trace names Dagger's own class, so it is not a guess"
+            ),
+            other => panic!("expected an annotation processing failure, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_single_declared_processor_takes_the_blame_by_elimination() {
+        let dagger = dagger();
+        let output = "error: error: something unattributable happened\n";
+
+        match classify_failure(output, &[&dagger], &[]) {
+            KargoError::AnnotationProcessing { processor, .. } => assert_eq!(
+                processor, "dagger-compiler (com.google.dagger:dagger-compiler:1.0.0)",
+                "with one processor declared there is nothing else it could be"
+            ),
+            other => panic!("expected an annotation processing failure, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_tag_naming_no_declared_processor_falls_through_to_the_other_rules() {
+        let dagger = dagger();
+        let output = "error: [Room/MissingType] dagger-compiler also appears here\n";
+
+        match classify_failure(output, &[&dagger], &[]) {
+            KargoError::AnnotationProcessing { processor, .. } => assert_eq!(
+                processor, "dagger-compiler (com.google.dagger:dagger-compiler:1.0.0)",
+                "an unknown tag is not a dead end; the artifact name still matches"
+            ),
+            other => panic!("expected an annotation processing failure, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_short_token_does_not_attribute_a_failure() {
+        // Tokens under four characters match too much to be evidence.
+        let short = processor("ksp", "com.x", "ksp");
+        let other = metadata();
+        let output = "error: error: a ksp mention that proves nothing\n";
+
+        match classify_failure(output, &[&short, &other], &[]) {
+            KargoError::AnnotationProcessing { processor, .. } => assert!(
+                processor.contains("ksp") && processor.contains("kotlin-metadata-jvm"),
+                "both candidates are named rather than trusting a 3-character match: \
+                 {processor}"
+            ),
+            other => panic!("expected an annotation processing failure, got {other:?}"),
+        }
+    }
 }
