@@ -280,4 +280,93 @@ mod tests {
             "nothing should be written beside the destination directory"
         );
     }
+
+    #[test]
+    fn extract_zip_on_something_that_is_not_a_zip_fails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = tmp.path().join("truncated.zip");
+        fs::write(&archive, b"not a zip").unwrap();
+
+        let err = extract_zip(&archive, &tmp.path().join("out"))
+            .expect_err("a truncated download is not installable");
+
+        assert!(err.to_string().contains("zip"), "got: {err}");
+    }
+
+    // -- flatten_single_child ----------------------------------------------
+
+    #[test]
+    fn flatten_promotes_the_wrapper_directory_an_archive_unpacked_into() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path().join("kotlin-2.3.0");
+        let wrapper = dest.join("kotlinc");
+        fs::create_dir_all(wrapper.join("bin")).unwrap();
+        fs::write(wrapper.join("bin").join("kotlinc"), b"#!/bin/sh\n").unwrap();
+        fs::create_dir_all(wrapper.join("lib")).unwrap();
+
+        flatten_single_child(&dest).unwrap();
+
+        assert!(
+            dest.join("bin").join("kotlinc").is_file(),
+            "the launcher has to end up at <toolchain>/bin/kotlinc, which is \
+             where discovery looks for it"
+        );
+        assert!(dest.join("lib").is_dir());
+        assert!(
+            !dest.join("kotlinc").exists(),
+            "the wrapper directory is gone, not duplicated"
+        );
+    }
+
+    #[test]
+    fn flatten_leaves_an_already_flat_archive_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path().join("kotlin-2.3.0");
+        fs::create_dir_all(dest.join("bin")).unwrap();
+        fs::write(dest.join("bin").join("kotlinc"), b"#!/bin/sh\n").unwrap();
+        fs::create_dir_all(dest.join("lib")).unwrap();
+
+        flatten_single_child(&dest).unwrap();
+
+        assert!(
+            dest.join("bin").join("kotlinc").is_file(),
+            "two children is not a wrapper, so nothing moves"
+        );
+    }
+
+    #[test]
+    fn flatten_leaves_a_single_file_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path().join("kotlin-2.3.0");
+        fs::create_dir_all(&dest).unwrap();
+        fs::write(dest.join("README.md"), b"docs").unwrap();
+
+        flatten_single_child(&dest).unwrap();
+
+        assert!(
+            dest.join("README.md").is_file(),
+            "a lone file is not a wrapper directory"
+        );
+    }
+
+    #[test]
+    fn flatten_on_an_empty_directory_is_a_no_op() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path().join("kotlin-2.3.0");
+        fs::create_dir_all(&dest).unwrap();
+
+        flatten_single_child(&dest).unwrap();
+
+        assert!(dest.is_dir(), "an empty archive leaves an empty directory");
+    }
+
+    #[test]
+    fn flatten_on_a_missing_directory_is_an_error() {
+        let tmp = tempfile::tempdir().unwrap();
+
+        assert!(
+            flatten_single_child(&tmp.path().join("never-extracted")).is_err(),
+            "there is nothing to read, which means the extraction before it failed"
+        );
+    }
 }

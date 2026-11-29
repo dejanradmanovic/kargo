@@ -156,3 +156,140 @@ fn derive_main_class(
 
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    /// The default JVM main source root, assembled with the platform separator
+    /// so the separator-sensitive fallback in `derive_main_class` is exercised
+    /// the way it is at run time.
+    fn main_kotlin(project: &Path) -> PathBuf {
+        project.join("src").join("main").join("kotlin")
+    }
+
+    fn write(path: &Path, content: &str) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("the temp parent directory is writable");
+        }
+        std::fs::write(path, content).expect("the temp file is writable");
+    }
+
+    #[test]
+    fn derive_main_class_prefers_the_declared_package() {
+        let project = Path::new("/project");
+        let file = main_kotlin(project).join("App.kt");
+
+        let class = derive_main_class(&file, "package com.example.app\n\nfun main() {}\n", project);
+
+        assert_eq!(
+            class,
+            Some("com.example.app.AppKt".to_string()),
+            "the JVM class name is the package plus the file stem plus `Kt`"
+        );
+    }
+
+    #[test]
+    fn derive_main_class_tolerates_a_trailing_semicolon() {
+        let project = Path::new("/project");
+        let file = main_kotlin(project).join("App.kt");
+
+        let class = derive_main_class(&file, "  package com.example;  \nfun main() {}", project);
+
+        assert_eq!(
+            class,
+            Some("com.example.AppKt".to_string()),
+            "a semicolon-terminated package declaration is still valid Kotlin"
+        );
+    }
+
+    #[test]
+    fn derive_main_class_falls_back_to_the_path_under_a_source_root() {
+        let project = Path::new("/project");
+        let file = main_kotlin(project)
+            .join("com")
+            .join("example")
+            .join("App.kt");
+
+        let class = derive_main_class(&file, "fun main() {}", project);
+
+        assert_eq!(
+            class,
+            Some("com.example.AppKt".to_string()),
+            "with no package declaration the directories under the source root name the class"
+        );
+    }
+
+    #[test]
+    fn derive_main_class_handles_each_source_root_layout() {
+        let project = Path::new("/project");
+        for root in ["commonMain", "jvmMain"] {
+            let file = project
+                .join("src")
+                .join(root)
+                .join("kotlin")
+                .join("Main.kt");
+            assert_eq!(
+                derive_main_class(&file, "fun main() {}", project),
+                Some("MainKt".to_string()),
+                "src/{root}/kotlin is a recognised source root"
+            );
+        }
+    }
+
+    #[test]
+    fn derive_main_class_gives_up_outside_every_source_root() {
+        let project = Path::new("/project");
+        let file = project.join("scripts").join("Tool.kt");
+
+        assert!(
+            derive_main_class(&file, "fun main() {}", project).is_none(),
+            "a file outside the known roots has no derivable class name"
+        );
+    }
+
+    #[test]
+    fn detect_main_class_finds_the_entry_point_on_disk() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let project = tmp.path();
+        write(
+            &main_kotlin(project)
+                .join("com")
+                .join("example")
+                .join("App.kt"),
+            "package com.example\n\nfun main() {\n    println(\"hi\")\n}\n",
+        );
+
+        assert_eq!(
+            detect_main_class(project),
+            Some("com.example.AppKt".to_string()),
+            "a `fun main(` in a main source set is the project's entry point"
+        );
+    }
+
+    #[test]
+    fn detect_main_class_ignores_sources_without_a_main_function() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let project = tmp.path();
+        write(
+            &main_kotlin(project).join("Util.kt"),
+            "package com.example\n\nfun helper() {}\n",
+        );
+
+        assert!(
+            detect_main_class(project).is_none(),
+            "a library with no entry point reports none rather than guessing"
+        );
+    }
+
+    #[test]
+    fn detect_main_class_on_a_project_with_no_sources_is_none() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        assert!(
+            detect_main_class(tmp.path()).is_none(),
+            "there is nothing to scan, which is not an error"
+        );
+    }
+}

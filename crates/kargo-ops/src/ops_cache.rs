@@ -1,5 +1,7 @@
 //! Operation: manage the build cache, compiler metadata, and Kotlin daemon.
 
+use std::path::Path;
+
 use kargo_compiler::build_cache::BuildCache;
 use kargo_util::errors::KargoError;
 use kargo_util::fs::dir_size;
@@ -7,94 +9,98 @@ use kargo_util::ui;
 
 /// Print cache statistics.
 pub fn stats() -> miette::Result<()> {
-    let cache = BuildCache::new(BuildCache::default_path(), None);
-    let size = cache.size();
-    let entries = cache.entry_count();
-
-    ui::data(&format!(
-        "Build cache: {}",
-        BuildCache::default_path().display()
-    ));
-    ui::data(&format!("  Entries: {entries}"));
-    ui::data(&format!("  Size:    {}", format_size(size)));
-
-    // Project-level metadata
-    if let Ok(cwd) = std::env::current_dir() {
-        let kargo_dir = cwd.join(".kargo");
-        let fp_dir = kargo_dir.join("fingerprints");
-        let deps_dir = kargo_dir.join("dependencies");
-
-        if fp_dir.is_dir() || deps_dir.is_dir() {
-            ui::data("");
-            ui::data("Project metadata (.kargo/):");
-        }
-        if deps_dir.is_dir() {
-            ui::data(&format!(
-                "  Dependencies: {}",
-                format_size(dir_size(&deps_dir))
-            ));
-        }
-        if fp_dir.is_dir() {
-            ui::data(&format!(
-                "  Fingerprints: {}",
-                format_size(dir_size(&fp_dir))
-            ));
-        }
+    let cwd = std::env::current_dir().ok();
+    for line in stats_lines(&BuildCache::default_path(), cwd.as_deref()) {
+        ui::data(&line);
     }
-
     Ok(())
 }
 
 /// Clear the global build cache, cached dependencies, and project-level metadata.
 pub fn clean() -> miette::Result<()> {
-    let cache = BuildCache::new(BuildCache::default_path(), None);
+    let cwd = std::env::current_dir().ok();
+    for removed in clean_at(&BuildCache::default_path(), cwd.as_deref())? {
+        ui::status("Removed", &removed);
+    }
+    Ok(())
+}
+
+/// The lines `kargo cache stats` prints, for a given cache root and project.
+///
+/// `project_dir` is optional because the command is legal outside a project,
+/// where there is no `.kargo/` to report on.
+fn stats_lines(cache_root: &Path, project_dir: Option<&Path>) -> Vec<String> {
+    let cache = BuildCache::new(cache_root.to_path_buf(), None);
+
+    let mut lines = vec![
+        format!("Build cache: {}", cache_root.display()),
+        format!("  Entries: {}", cache.entry_count()),
+        format!("  Size:    {}", format_size(cache.size())),
+    ];
+
+    let Some(project_dir) = project_dir else {
+        return lines;
+    };
+
+    let kargo_dir = project_dir.join(".kargo");
+    let fp_dir = kargo_dir.join("fingerprints");
+    let deps_dir = kargo_dir.join("dependencies");
+
+    if fp_dir.is_dir() || deps_dir.is_dir() {
+        lines.push(String::new());
+        lines.push("Project metadata (.kargo/):".to_string());
+    }
+    if deps_dir.is_dir() {
+        lines.push(format!(
+            "  Dependencies: {}",
+            format_size(dir_size(&deps_dir))
+        ));
+    }
+    if fp_dir.is_dir() {
+        lines.push(format!(
+            "  Fingerprints: {}",
+            format_size(dir_size(&fp_dir))
+        ));
+    }
+
+    lines
+}
+
+/// Remove the build cache at `cache_root` plus, if there is a project, its
+/// cached dependencies and fingerprints. Returns one description per removal,
+/// in the order they happened.
+fn clean_at(cache_root: &Path, project_dir: Option<&Path>) -> miette::Result<Vec<String>> {
+    let cache = BuildCache::new(cache_root.to_path_buf(), None);
     let freed = cache.clean()?;
-    ui::status(
-        "Removed",
-        &format!("build cache ({} freed)", format_size(freed)),
-    );
+    let mut removed = vec![format!("build cache ({} freed)", format_size(freed))];
 
-    if let Ok(cwd) = std::env::current_dir() {
-        let kargo_dir = cwd.join(".kargo");
+    let Some(project_dir) = project_dir else {
+        return Ok(removed);
+    };
+    let kargo_dir = project_dir.join(".kargo");
 
-        // Cached Maven dependencies (.kargo/dependencies/)
-        let deps_path = kargo_dir.join("dependencies");
-        if deps_path.is_dir() {
-            let freed = dir_size(&deps_path);
-            if let Err(e) = std::fs::remove_dir_all(&deps_path) {
-                tracing::warn!(
-                    "Failed to remove dependencies cache {}: {e}",
-                    deps_path.display()
-                );
-            }
-            if freed > 0 {
-                ui::status(
-                    "Removed",
-                    &format!("cached dependencies ({} freed)", format_size(freed)),
-                );
-            }
+    for (subdir, label) in [
+        ("dependencies", "cached dependencies"),
+        ("fingerprints", "compiler metadata"),
+    ] {
+        let path = kargo_dir.join(subdir);
+        if !path.is_dir() {
+            continue;
         }
-
-        // Build fingerprints (.kargo/fingerprints/)
-        let fp_path = kargo_dir.join("fingerprints");
-        if fp_path.is_dir() {
-            let freed = dir_size(&fp_path);
-            if let Err(e) = std::fs::remove_dir_all(&fp_path) {
-                tracing::warn!(
-                    "Failed to remove fingerprints directory {}: {e}",
-                    fp_path.display()
-                );
-            }
-            if freed > 0 {
-                ui::status(
-                    "Removed",
-                    &format!("compiler metadata ({} freed)", format_size(freed)),
-                );
-            }
+        let freed = dir_size(&path);
+        if let Err(e) = std::fs::remove_dir_all(&path) {
+            tracing::warn!(
+                "Failed to remove {} directory {}: {e}",
+                label,
+                path.display()
+            );
+        }
+        if freed > 0 {
+            removed.push(format!("{label} ({} freed)", format_size(freed)));
         }
     }
 
-    Ok(())
+    Ok(removed)
 }
 
 /// Stop the Kotlin compiler daemon (if any).
@@ -124,11 +130,7 @@ pub async fn stop_daemon() -> miette::Result<()> {
 
     // The daemon client sits next to kotlinc and follows the same launcher
     // convention, so it needs the same `.bat` on Windows.
-    let daemon_client = kotlinc.with_file_name(if cfg!(windows) {
-        "kotlin-daemon-client.bat"
-    } else {
-        "kotlin-daemon-client"
-    });
+    let daemon_client = kotlinc.with_file_name(daemon_client_name());
     if daemon_client.is_file() {
         let cmd =
             kargo_util::process::CommandBuilder::new(daemon_client.to_string_lossy().to_string())
@@ -146,6 +148,14 @@ pub async fn stop_daemon() -> miette::Result<()> {
     Ok(())
 }
 
+fn daemon_client_name() -> &'static str {
+    if cfg!(windows) {
+        "kotlin-daemon-client.bat"
+    } else {
+        "kotlin-daemon-client"
+    }
+}
+
 fn format_size(bytes: u64) -> String {
     if bytes >= 1024 * 1024 * 1024 {
         format!("{:.1} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
@@ -155,5 +165,176 @@ fn format_size(bytes: u64) -> String {
         format!("{:.1} KB", bytes as f64 / 1024.0)
     } else {
         format!("{bytes} B")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn write(path: &Path, bytes: &[u8]) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("the temp parent directory is writable");
+        }
+        std::fs::write(path, bytes).expect("the temp file is writable");
+    }
+
+    /// A project with `.kargo/dependencies` and `.kargo/fingerprints` populated.
+    fn project_with_metadata(root: &Path) -> PathBuf {
+        let kargo_dir = root.join(".kargo");
+        write(
+            &kargo_dir.join("dependencies").join("lib.jar"),
+            &[7u8; 2048],
+        );
+        write(&kargo_dir.join("fingerprints").join("ap.mtime"), b"1");
+        root.to_path_buf()
+    }
+
+    // -- format_size -------------------------------------------------------
+
+    #[test]
+    fn format_size_switches_unit_at_each_threshold() {
+        assert_eq!(format_size(0), "0 B");
+        assert_eq!(format_size(1023), "1023 B");
+        assert_eq!(format_size(1024), "1.0 KB");
+        assert_eq!(format_size(1024 * 1024), "1.0 MB");
+        assert_eq!(format_size(1024 * 1024 * 1024), "1.0 GB");
+        assert_eq!(
+            format_size(1024 * 1024 * 1024 * 3 / 2),
+            "1.5 GB",
+            "sizes are reported to one decimal so a 1.5 GB cache does not read as 1 GB"
+        );
+    }
+
+    // -- stats_lines -------------------------------------------------------
+
+    #[test]
+    fn stats_lines_reports_an_empty_cache_without_a_project_section() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        let lines = stats_lines(&tmp.path().join("build-cache"), None);
+
+        assert_eq!(
+            lines.len(),
+            3,
+            "the cache path, its entry count, and its size: {lines:?}"
+        );
+        assert!(lines[1].contains("Entries: 0"), "got: {lines:?}");
+        assert!(lines[2].contains("0 B"), "got: {lines:?}");
+    }
+
+    #[test]
+    fn stats_lines_adds_a_project_section_for_cached_metadata() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let project = project_with_metadata(tmp.path());
+
+        let report = stats_lines(&tmp.path().join("build-cache"), Some(&project)).join("\n");
+
+        assert!(
+            report.contains("Project metadata (.kargo/):"),
+            "got: {report}"
+        );
+        assert!(
+            report.contains("Dependencies: 2.0 KB"),
+            "the dependency cache size has to be reported: {report}"
+        );
+        assert!(report.contains("Fingerprints: "), "got: {report}");
+    }
+
+    #[test]
+    fn stats_lines_omits_the_project_section_when_nothing_is_cached() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        let lines = stats_lines(&tmp.path().join("build-cache"), Some(tmp.path()));
+
+        assert_eq!(
+            lines.len(),
+            3,
+            "a project that has never been built has no metadata to report: {lines:?}"
+        );
+    }
+
+    // -- clean_at ----------------------------------------------------------
+
+    #[test]
+    fn clean_at_removes_the_project_metadata_and_says_what_it_freed() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let project = project_with_metadata(tmp.path());
+
+        let removed = clean_at(&tmp.path().join("build-cache"), Some(&project))
+            .expect("cleaning a temp cache succeeds");
+
+        assert!(
+            !project.join(".kargo").join("dependencies").exists(),
+            "the cached dependencies were not removed"
+        );
+        assert!(
+            !project.join(".kargo").join("fingerprints").exists(),
+            "the fingerprints were not removed"
+        );
+        let report = removed.join("\n");
+        assert!(report.contains("build cache"), "got: {report}");
+        assert!(
+            report.contains("cached dependencies (2.0 KB freed)"),
+            "the freed amount is what makes the line worth printing: {report}"
+        );
+        assert!(report.contains("compiler metadata"), "got: {report}");
+    }
+
+    #[test]
+    fn clean_at_outside_a_project_touches_only_the_build_cache() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        let removed = clean_at(&tmp.path().join("build-cache"), None).expect("cleaning succeeds");
+
+        assert_eq!(
+            removed.len(),
+            1,
+            "with no project there is only the global cache to report: {removed:?}"
+        );
+    }
+
+    #[test]
+    fn clean_at_reports_nothing_extra_for_an_unbuilt_project() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        let removed =
+            clean_at(&tmp.path().join("build-cache"), Some(tmp.path())).expect("cleaning succeeds");
+
+        assert_eq!(
+            removed.len(),
+            1,
+            "absent directories are not reported as removed: {removed:?}"
+        );
+    }
+
+    #[test]
+    fn clean_at_is_idempotent() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let cache_root = tmp.path().join("build-cache");
+        let project = project_with_metadata(tmp.path());
+
+        clean_at(&cache_root, Some(&project)).expect("the first clean succeeds");
+        let second = clean_at(&cache_root, Some(&project))
+            .expect("cleaning an already-clean cache is not an error");
+
+        assert_eq!(
+            second.len(),
+            1,
+            "a second clean finds only the build cache to report: {second:?}"
+        );
+    }
+
+    // -- daemon_client_name ------------------------------------------------
+
+    #[test]
+    fn the_daemon_client_follows_the_platform_launcher_convention() {
+        let name = daemon_client_name();
+        assert_eq!(
+            name.ends_with(".bat"),
+            cfg!(windows),
+            "the Kotlin distribution ships `.bat` launchers on Windows only, got `{name}`"
+        );
     }
 }
