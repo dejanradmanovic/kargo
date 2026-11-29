@@ -422,8 +422,8 @@ fn run_main_compilation(
 
                 if !output.success {
                     print_diagnostics(&output.diagnostics);
-                    return Err(KargoError::Generic {
-                        message: "Compilation failed.".into(),
+                    return Err(KargoError::Compilation {
+                        message: "see the diagnostics above".into(),
                     }
                     .into());
                 }
@@ -621,8 +621,9 @@ fn package_jar(
         .args(args)
         .env("JAVA_HOME", jdk_home.to_string_lossy().to_string());
 
-    let output = cmd.exec().map_err(|e| KargoError::Generic {
-        message: format!("Failed to package JAR: {e}"),
+    let output = cmd.exec().map_err(|e| KargoError::ProcessSpawn {
+        program: "jar".to_string(),
+        message: e.to_string(),
     })?;
 
     if output.status.success() {
@@ -714,14 +715,15 @@ fn run_ksp1_pass(
         }
     }
 
-    let output = cmd.exec().map_err(|e| KargoError::Generic {
-        message: format!("Failed to run KSP1 pass: {e}"),
+    let output = cmd.exec().map_err(|e| KargoError::ProcessSpawn {
+        program: "KSP1".to_string(),
+        message: e.to_string(),
     })?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         if stderr.contains("e: ") && !stderr.contains("unresolved reference") {
-            return Err(KargoError::Generic {
+            return Err(KargoError::Compilation {
                 message: format!("KSP1 annotation processing failed:\n{stderr}"),
             }
             .into());
@@ -748,8 +750,9 @@ fn compile_kapt_java(
 ) -> miette::Result<()> {
     let javac = jdk_home.join("bin").join("javac");
     if !javac.is_file() {
-        return Err(KargoError::Generic {
-            message: format!("javac not found at {}", javac.display()),
+        return Err(KargoError::MissingTool {
+            tool: "javac".to_string(),
+            path: javac.display().to_string(),
         }
         .into());
     }
@@ -781,14 +784,15 @@ fn compile_kapt_java(
         cmd = cmd.arg(f.to_string_lossy().to_string());
     }
 
-    let output = cmd.exec().map_err(|e| KargoError::Generic {
-        message: format!("Failed to run javac for KAPT sources: {e}"),
+    let output = cmd.exec().map_err(|e| KargoError::ProcessSpawn {
+        program: "javac".to_string(),
+        message: e.to_string(),
     })?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(KargoError::Generic {
-            message: format!("javac compilation of KAPT-generated sources failed:\n{stderr}"),
+        return Err(KargoError::Compilation {
+            message: format!("javac failed on the KAPT-generated sources:\n{stderr}"),
         }
         .into());
     }

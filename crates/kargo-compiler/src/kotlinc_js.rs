@@ -28,12 +28,9 @@ impl TargetCompiler for JsCompiler {
         _unit: &CompilationUnit,
         _env: &BuildEnv,
     ) -> miette::Result<CompilationOutput> {
-        Err(kargo_util::errors::KargoError::Generic {
-            message: format!(
-                "Compilation for target {} is not yet supported. JVM builds are available.\n  \
-                 JS target support is planned for Phase 5 (KMP).",
-                self.target
-            ),
+        Err(kargo_util::errors::KargoError::NotImplemented {
+            what: format!("Compilation for target {}", self.target),
+            help: "JVM targets build today; JS support is planned for Phase 5 (KMP)".to_string(),
         }
         .into())
     }
@@ -43,11 +40,9 @@ impl TargetCompiler for JsCompiler {
         _unit: &CompilationUnit,
         _env: &BuildEnv,
     ) -> miette::Result<CompilationOutput> {
-        Err(kargo_util::errors::KargoError::Generic {
-            message: format!(
-                "Type-checking for target {} is not yet supported. JVM builds are available.",
-                self.target
-            ),
+        Err(kargo_util::errors::KargoError::NotImplemented {
+            what: format!("Type-checking for target {}", self.target),
+            help: "JVM targets type-check today; see https://dejanradmanovic.github.io/kargo/status.html".to_string(),
         }
         .into())
     }

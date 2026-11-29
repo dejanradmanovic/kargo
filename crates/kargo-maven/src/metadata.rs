@@ -75,8 +75,8 @@ pub fn parse_metadata(xml: &str) -> miette::Result<MavenMetadata> {
             }
             Ok(Event::Eof) => break,
             Err(e) => {
-                return Err(kargo_util::errors::KargoError::Generic {
-                    message: format!("Failed to parse maven-metadata.xml: {e}"),
+                return Err(kargo_util::errors::KargoError::MavenMetadata {
+                    message: format!("failed to parse maven-metadata.xml: {e}"),
                 }
                 .into());
             }
@@ -129,8 +129,8 @@ pub fn parse_snapshot_metadata(xml: &str) -> miette::Result<SnapshotMetadata> {
             }
             Ok(Event::Eof) => break,
             Err(e) => {
-                return Err(kargo_util::errors::KargoError::Generic {
-                    message: format!("Failed to parse snapshot metadata: {e}"),
+                return Err(kargo_util::errors::KargoError::MavenMetadata {
+                    message: format!("failed to parse snapshot metadata: {e}"),
                 }
                 .into());
             }

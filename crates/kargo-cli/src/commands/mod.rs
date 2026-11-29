@@ -89,8 +89,11 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         } => update::exec(major, dep, dry_run).await,
         Command::Audit { fail_on } => audit::exec(fail_on).await,
         Command::Watch { build_only } => watch::exec(build_only, cli.verbose).await,
-        _ => Err(kargo_util::errors::KargoError::Generic {
-            message: "This command is not yet implemented".to_string(),
+        _ => Err(kargo_util::errors::KargoError::NotImplemented {
+            what: "This command".to_string(),
+            help: "See what works today: \
+                   https://dejanradmanovic.github.io/kargo/status.html"
+                .to_string(),
         }
         .into()),
     }

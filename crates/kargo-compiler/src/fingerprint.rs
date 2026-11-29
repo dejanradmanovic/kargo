@@ -192,7 +192,7 @@ pub fn save_mtime(
         std::fs::create_dir_all(parent).map_err(kargo_util::errors::KargoError::Io)?;
     }
     std::fs::write(&path, format!("{mtime} {source_count}")).map_err(|e| {
-        kargo_util::errors::KargoError::Generic {
+        kargo_util::errors::KargoError::Fs {
             message: format!("Failed to write mtime marker: {e}"),
         }
         .into()
@@ -223,7 +223,7 @@ pub fn save(fp_dir: &Path, unit_name: &str, fp: &Fingerprint) -> miette::Result<
         std::fs::create_dir_all(parent).map_err(kargo_util::errors::KargoError::Io)?;
     }
     std::fs::write(&path, &fp.hash).map_err(|e| {
-        kargo_util::errors::KargoError::Generic {
+        kargo_util::errors::KargoError::Fs {
             message: format!("Failed to write fingerprint: {e}"),
         }
         .into()

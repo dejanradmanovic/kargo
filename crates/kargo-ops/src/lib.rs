@@ -71,9 +71,9 @@ impl BuildContext {
             .unwrap_or("jvm");
 
         let kotlin_target =
-            KotlinTarget::parse(target_name).ok_or_else(|| KargoError::Generic {
+            KotlinTarget::parse(target_name).ok_or_else(|| KargoError::Manifest {
                 message: format!(
-                    "Unknown target '{}'. Available: {}",
+                    "unknown target `{}`; this project declares: {}",
                     target_name,
                     manifest
                         .targets

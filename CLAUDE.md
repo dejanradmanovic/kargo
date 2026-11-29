@@ -75,6 +75,12 @@ Hard constraints:
 
 - `thiserror` for error type definitions in library crates; `miette` for user-facing reporting
   with context and help text.
+- Every `KargoError` variant carries a `code(...)` and, where there is a next step, a `help(...)`
+  that names it: the file to open, the command to run, the tool that is missing. Add a variant
+  when it can say something the message cannot; `Generic` is the last resort and there are no
+  uses of it left in `crates/*/src`.
+- `KargoError::exit_code` maps a failure onto the process exit status, and those codes are a
+  documented interface (see the command reference). A new variant must be classified there.
 - Never `.unwrap()` or `.expect()` in library code (anything other than `kargo-cli`) — use `?`
   or return `Result`. In `kargo-cli`, `.expect()` is acceptable only in `main()` setup.
 - Propagate with `?`; add context via `.map_err()` or miette's `.wrap_err()`.

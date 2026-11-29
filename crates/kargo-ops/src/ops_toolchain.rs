@@ -32,16 +32,13 @@ pub async fn cmd_install(
     };
 
     if kotlin_version.is_none() && !wants_jdk && !wants_android {
-        return Err(kargo_util::errors::KargoError::Generic {
-            message: "Provide a Kotlin version to install, or use flags for SDKs.\n  \
-                      Examples:\n    \
-                        kargo toolchain install 2.3.0\n    \
-                        kargo toolchain install --jdk\n    \
-                        kargo toolchain install --jdk 17\n    \
-                        kargo toolchain install --android\n    \
-                        kargo toolchain install --android 34\n    \
-                        kargo toolchain install 2.3.0 --jdk --android\n\n  \
-                      Or run inside a project directory to use versions from Kargo.toml."
+        return Err(kargo_util::errors::KargoError::Usage {
+            message: "Nothing to install: name a Kotlin version, or pass an SDK flag".to_string(),
+            help: "kargo toolchain install 2.3.0\n\
+                   kargo toolchain install --jdk 17\n\
+                   kargo toolchain install --android 34\n\
+                   kargo toolchain install 2.3.0 --jdk --android\n\
+                   Run inside a project to take the versions from Kargo.toml instead."
                 .to_string(),
         }
         .into());
@@ -212,12 +209,11 @@ pub fn cmd_remove(
     android: bool,
 ) -> Result<()> {
     if version_str.is_none() && jdk_version.is_none() && !android {
-        return Err(kargo_util::errors::KargoError::Generic {
-            message: "Specify what to remove.\n  \
-                      Examples:\n    \
-                        kargo toolchain remove 2.3.0        (remove Kotlin)\n    \
-                        kargo toolchain remove --jdk 21     (remove managed JDK)\n    \
-                        kargo toolchain remove --android    (remove managed Android SDK)"
+        return Err(kargo_util::errors::KargoError::Usage {
+            message: "Nothing to remove: name a Kotlin version, or pass an SDK flag".to_string(),
+            help: "kargo toolchain remove 2.3.0     removes that Kotlin toolchain\n\
+                   kargo toolchain remove --jdk 21  removes that managed JDK\n\
+                   kargo toolchain remove --android removes the managed Android SDK"
                 .to_string(),
         }
         .into());

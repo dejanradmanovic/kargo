@@ -30,8 +30,8 @@ pub async fn run(
     .await?;
 
     if !build_result.success {
-        return Err(KargoError::Generic {
-            message: "Build failed, cannot run.".into(),
+        return Err(KargoError::Compilation {
+            message: "the build failed, so there is nothing to run".into(),
         }
         .into());
     }
@@ -44,11 +44,7 @@ pub async fn run(
         .main_class
         .clone()
         .or_else(|| detect_main_class(project_dir))
-        .ok_or_else(|| KargoError::Generic {
-            message: "Could not detect main class. Set [package] main-class in Kargo.toml \
-                      or add a file containing `fun main()`."
-                .into(),
-        })?;
+        .ok_or(KargoError::MainClassNotFound)?;
 
     let cp = &build_result.classpath;
     let mut cp_parts = vec![build_result.classes_dir.to_string_lossy().to_string()];
@@ -87,8 +83,9 @@ pub async fn run(
         preflight.jdk.home.to_string_lossy().to_string(),
     );
 
-    let output = cmd.exec().map_err(|e| KargoError::Generic {
-        message: format!("Failed to execute java: {e}"),
+    let output = cmd.exec().map_err(|e| KargoError::ProcessSpawn {
+        program: "java".to_string(),
+        message: e.to_string(),
     })?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -98,10 +95,7 @@ pub async fn run(
 
     if !output.status.success() {
         let code = output.status.code().unwrap_or(1);
-        return Err(KargoError::Generic {
-            message: format!("Process exited with code {code}"),
-        }
-        .into());
+        return Err(KargoError::ProgramFailed { code }.into());
     }
 
     Ok(())

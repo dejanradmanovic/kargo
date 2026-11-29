@@ -246,8 +246,8 @@ pub async fn prompt_and_install_jdk(java_target: &str) -> miette::Result<JdkInfo
             .items(&labels)
             .default(0)
             .interact()
-            .map_err(|e| KargoError::Generic {
-                message: format!("Prompt error: {e}"),
+            .map_err(|e| KargoError::Toolchain {
+                message: format!("could not read the JDK install prompt: {e}"),
             })?
     } else {
         ui::note("JDK not found (non-interactive, using Temurin)");

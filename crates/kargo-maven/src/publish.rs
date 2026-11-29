@@ -15,8 +15,12 @@ pub async fn publish_artifact(
     _artifact: &str,
     _version: &str,
 ) -> miette::Result<()> {
-    Err(kargo_util::errors::KargoError::Generic {
-        message: "Publishing is not yet implemented (planned for Phase 8)".to_string(),
+    Err(kargo_util::errors::KargoError::NotImplemented {
+        what: "`kargo publish`".to_string(),
+        help: format!(
+            "Publishing is planned; see {}",
+            "https://dejanradmanovic.github.io/kargo/status.html"
+        ),
     }
     .into())
 }

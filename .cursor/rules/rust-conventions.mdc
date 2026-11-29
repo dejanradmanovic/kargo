@@ -11,6 +11,12 @@ globs: ["**/*.rs"]
 - Never use `.unwrap()` or `.expect()` in library code (crates other than kargo-cli); use `?` or return `Result`
 - In kargo-cli (binary), `.expect()` is acceptable only in `main()` setup code
 - Propagate errors with `?`; add context via `.map_err()` or miette's `.wrap_err()`
+- Every `KargoError` variant carries a `code(...)` and, where there is a next step, a `help(...)`
+  naming it: the file to open, the command to run, the tool that is missing
+- Add a variant when it can say something a generic message cannot; `Generic` is the last resort
+  and no uses of it remain in `crates/*/src`
+- `KargoError::exit_code` maps a failure onto the process exit status, and those codes are a
+  documented interface (see the command reference); classify any new variant there
 
 ## Logging and output
 - Use `tracing` macros (`tracing::info!`, `tracing::debug!`, `tracing::warn!`, `tracing::error!`)

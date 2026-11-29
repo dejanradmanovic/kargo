@@ -81,8 +81,8 @@ pub async fn check(project_dir: &Path, verbose: bool) -> miette::Result<()> {
         ui::status("Finished", "check passed");
         Ok(())
     } else {
-        Err(KargoError::Generic {
-            message: "Type-check failed.".into(),
+        Err(KargoError::Compilation {
+            message: "type-check failed".into(),
         }
         .into())
     }

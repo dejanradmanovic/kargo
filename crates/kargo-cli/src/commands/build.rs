@@ -28,7 +28,7 @@ pub async fn exec(
     let result = ops_build::build(&cwd, &opts).await?;
 
     if !result.success {
-        std::process::exit(1);
+        std::process::exit(kargo_util::errors::EXIT_BUILD);
     }
 
     Ok(())

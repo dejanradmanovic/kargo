@@ -42,8 +42,8 @@ pub fn remove_dependency(manifest_path: &Path, opts: &RemoveOptions) -> miette::
     };
 
     if !removed {
-        return Err(kargo_util::errors::KargoError::Generic {
-            message: format!("Dependency '{}' not found in Kargo.toml", opts.name),
+        return Err(kargo_util::errors::KargoError::DependencyNotFound {
+            name: opts.name.clone(),
         }
         .into());
     }
