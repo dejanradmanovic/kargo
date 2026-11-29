@@ -312,3 +312,66 @@ pub async fn cmd_path() -> Result<PathBuf> {
 
     Ok(paths.home)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every test here is read-only: nothing is installed or removed, so they
+    /// run against whatever the machine happens to have.
+    #[test]
+    fn cmd_list_reports_whatever_is_installed() {
+        cmd_list().expect("listing toolchains is a report and cannot fail");
+    }
+
+    #[tokio::test]
+    async fn cmd_install_with_no_version_and_no_sdk_flag_is_a_usage_error() {
+        if try_load_project_manifest().is_some() {
+            // A Kargo.toml above the crate would supply the version, which is
+            // the other half of this branch and not what is under test here.
+            return;
+        }
+
+        let err = cmd_install(None, None, None)
+            .await
+            .expect_err("there is nothing to install and nowhere to infer it from");
+        let msg = format!("{err:?}");
+
+        assert!(
+            msg.contains("kargo toolchain install"),
+            "the help has to show the forms that do work: {msg}"
+        );
+    }
+
+    #[tokio::test]
+    async fn cmd_install_rejects_an_unparseable_version_before_downloading() {
+        let err = cmd_install(Some("not-a-version"), None, None)
+            .await
+            .expect_err("a version that cannot be parsed cannot be fetched");
+
+        assert!(
+            err.to_string().contains("not-a-version"),
+            "the message quotes what was passed: {err}"
+        );
+    }
+
+    #[test]
+    fn cmd_remove_with_no_arguments_is_a_usage_error() {
+        let err = cmd_remove(None, None, false)
+            .expect_err("`kargo toolchain remove` on its own cannot guess a target");
+        let msg = format!("{err:?}");
+
+        assert!(
+            msg.contains("kargo toolchain remove"),
+            "the help has to show the forms that do work: {msg}"
+        );
+    }
+
+    #[test]
+    fn cmd_remove_rejects_an_unparseable_version_before_deleting_anything() {
+        let err = cmd_remove(Some("2.x"), None, false)
+            .expect_err("a version that cannot be parsed names no installed toolchain");
+
+        assert!(err.to_string().contains("2.x"), "got: {err}");
+    }
+}

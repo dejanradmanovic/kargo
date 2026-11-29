@@ -171,15 +171,34 @@ pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<(
     // Sort by severity (critical > high > moderate > low)
     all_findings.sort_by_key(|a| std::cmp::Reverse(severity_rank(&a.severity)));
 
-    // Print report
-    ui::data("");
-    ui::data(&format!(
-        "Found {} vulnerabilities in {dep_count} dependencies:",
-        all_findings.len()
-    ));
-    ui::data("");
+    for line in render_report(&all_findings, dep_count) {
+        ui::data(&line);
+    }
 
-    for f in &all_findings {
+    if let Some(ref threshold) = opts.fail_on {
+        if exceeds_threshold(&all_findings, threshold) {
+            return Err(kargo_util::errors::KargoError::Resolution {
+                message: format!("audit found vulnerabilities at or above `{threshold}` severity"),
+            }
+            .into());
+        }
+    }
+
+    Ok(())
+}
+
+/// Render the findings report, one entry per vulnerability.
+fn render_report(findings: &[Finding], dep_count: usize) -> Vec<String> {
+    let mut lines = vec![
+        String::new(),
+        format!(
+            "Found {} vulnerabilities in {dep_count} dependencies:",
+            findings.len()
+        ),
+        String::new(),
+    ];
+
+    for f in findings {
         let sev_display = if f.severity.is_empty() {
             "UNKNOWN".to_string()
         } else {
@@ -191,35 +210,27 @@ pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<(
             .map(|v| format!(" (fix: >= {v})"))
             .unwrap_or_default();
 
-        ui::data(&format!("  [{sev_display}] {}", f.id));
-        ui::data(&format!(
-            "    {}:{}:{}{fix}",
-            f.group, f.artifact, f.version
-        ));
+        lines.push(format!("  [{sev_display}] {}", f.id));
+        lines.push(format!("    {}:{}:{}{fix}", f.group, f.artifact, f.version));
         if !f.summary.is_empty() {
-            ui::data(&format!("    {}", f.summary));
+            lines.push(format!("    {}", f.summary));
         }
         if !f.url.is_empty() {
-            ui::data(&format!("    {}", f.url));
+            lines.push(format!("    {}", f.url));
         }
-        ui::data("");
+        lines.push(String::new());
     }
 
-    // Fail based on severity threshold
-    if let Some(ref threshold) = opts.fail_on {
-        let threshold_rank = severity_rank(threshold);
-        let has_severe = all_findings
-            .iter()
-            .any(|f| severity_rank(&f.severity) >= threshold_rank);
-        if has_severe {
-            return Err(kargo_util::errors::KargoError::Resolution {
-                message: format!("audit found vulnerabilities at or above `{threshold}` severity"),
-            }
-            .into());
-        }
-    }
+    lines
+}
 
-    Ok(())
+/// Whether any finding is at or above `threshold`, which is what `--fail-on`
+/// turns into a non-zero exit status.
+fn exceeds_threshold(findings: &[Finding], threshold: &str) -> bool {
+    let threshold_rank = severity_rank(threshold);
+    findings
+        .iter()
+        .any(|f| severity_rank(&f.severity) >= threshold_rank)
 }
 
 async fn query_osv_batch(
@@ -250,6 +261,19 @@ async fn query_osv_batch(
                 message: format!("Failed to parse OSV response: {e}"),
             })?;
 
+    Ok(findings_from_response(&body, artifacts))
+}
+
+/// Pair each OSV result with the artifact it was queried for.
+///
+/// The API answers positionally, so `results[i]` belongs to `artifacts[i]`;
+/// a shorter `artifacts` slice than `results` would mean reporting a
+/// vulnerability against the wrong dependency, so the extra results are
+/// dropped instead.
+fn findings_from_response(
+    body: &OsvBatchResponse,
+    artifacts: &[resolver::ResolvedArtifact],
+) -> Vec<Finding> {
     let mut findings = Vec::new();
 
     for (i, query_result) in body.results.iter().enumerate() {
@@ -281,7 +305,7 @@ async fn query_osv_batch(
         }
     }
 
-    Ok(findings)
+    findings
 }
 
 fn extract_severity(vuln: &OsvVuln) -> String {
@@ -350,5 +374,332 @@ fn severity_rank(severity: &str) -> u8 {
         "moderate" | "medium" => 2,
         "low" => 1,
         _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(json: &str) -> OsvBatchResponse {
+        serde_json::from_str(json).expect("the fixture is a valid OSV batch response")
+    }
+
+    fn artifact(group: &str, name: &str, version: &str) -> resolver::ResolvedArtifact {
+        resolver::ResolvedArtifact {
+            group: group.into(),
+            artifact: name.into(),
+            version: version.into(),
+            scope: "compile".into(),
+            source: "central".into(),
+            checksum: None,
+            dependencies: vec![],
+        }
+    }
+
+    fn finding(id: &str, severity: &str) -> Finding {
+        Finding {
+            id: id.into(),
+            summary: "a summary".into(),
+            severity: severity.into(),
+            group: "com.example".into(),
+            artifact: "lib".into(),
+            version: "1.0.0".into(),
+            fixed: None,
+            url: String::new(),
+        }
+    }
+
+    // -- severity_rank -----------------------------------------------------
+
+    #[test]
+    fn severity_rank_orders_the_levels_and_accepts_both_spellings_of_moderate() {
+        assert!(severity_rank("critical") > severity_rank("high"));
+        assert!(severity_rank("high") > severity_rank("moderate"));
+        assert!(severity_rank("moderate") > severity_rank("low"));
+        assert!(severity_rank("low") > severity_rank("unknown"));
+        assert_eq!(
+            severity_rank("medium"),
+            severity_rank("moderate"),
+            "OSV uses both words for the same level"
+        );
+        assert_eq!(
+            severity_rank("CRITICAL"),
+            severity_rank("critical"),
+            "the comparison is case-insensitive, so `--fail-on HIGH` works"
+        );
+    }
+
+    // -- cvss_to_severity --------------------------------------------------
+
+    #[test]
+    fn cvss_to_severity_reads_the_vector_when_there_is_no_numeric_score() {
+        assert_eq!(
+            cvss_to_severity("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"),
+            "high",
+            "remotely reachable with no privileges is the worst of the three buckets"
+        );
+        assert_eq!(
+            cvss_to_severity("CVSS:3.1/AV:N/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N"),
+            "moderate",
+            "network reachable but hard to exploit sits in the middle"
+        );
+        assert_eq!(
+            cvss_to_severity("CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"),
+            "low",
+            "local-only access is the least urgent bucket"
+        );
+    }
+
+    // -- extract_severity --------------------------------------------------
+
+    #[test]
+    fn extract_severity_buckets_a_numeric_cvss_score() {
+        for (score, expected) in [
+            ("9.8", "critical"),
+            ("7.5", "high"),
+            ("5.3", "moderate"),
+            ("2.1", "low"),
+        ] {
+            let body = parse(&format!(
+                r#"{{"results":[{{"vulns":[{{"id":"GHSA-x","severity":[
+                   {{"type":"CVSS_V3","score":"{score}"}}]}}]}}]}}"#
+            ));
+            let findings = findings_from_response(&body, &[artifact("g", "a", "1")]);
+            assert_eq!(
+                findings.first().map(|f| f.severity.as_str()),
+                Some(expected),
+                "CVSS {score} is `{expected}`"
+            );
+        }
+    }
+
+    #[test]
+    fn extract_severity_is_unknown_without_a_cvss_v3_entry() {
+        let body = parse(
+            r#"{"results":[{"vulns":[{"id":"GHSA-x","severity":[
+               {"type":"CVSS_V2","score":"7.5"}]}]}]}"#,
+        );
+
+        let findings = findings_from_response(&body, &[artifact("g", "a", "1")]);
+
+        assert_eq!(
+            findings.first().map(|f| f.severity.as_str()),
+            Some("unknown"),
+            "only CVSS v3 is scored, and guessing from v2 would misreport it"
+        );
+    }
+
+    #[test]
+    fn extract_severity_falls_back_to_the_vector_when_the_score_is_a_vector() {
+        let body = parse(
+            r#"{"results":[{"vulns":[{"id":"GHSA-x","severity":[{"type":"CVSS_V3",
+               "score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}]}]}]}"#,
+        );
+
+        let findings = findings_from_response(&body, &[artifact("g", "a", "1")]);
+
+        assert_eq!(
+            findings.first().map(|f| f.severity.as_str()),
+            Some("high"),
+            "OSV often puts the whole vector in `score`, which is not a number"
+        );
+    }
+
+    // -- findings_from_response -------------------------------------------
+
+    #[test]
+    fn findings_from_response_carries_the_artifact_the_query_was_for() {
+        let body = parse(
+            r#"{"results":[
+                 {"vulns":[]},
+                 {"vulns":[{"id":"GHSA-two","summary":"second dep is affected",
+                            "severity":[{"type":"CVSS_V3","score":"8.1"}],
+                            "affected":[{"ranges":[{"events":[{"introduced":"0"},
+                                                              {"fixed":"2.5.0"}]}]}],
+                            "references":[{"type":"ADVISORY",
+                                           "url":"https://example.test/advisory"}]}]}
+               ]}"#,
+        );
+        let artifacts = [
+            artifact("com.example", "clean", "1.0.0"),
+            artifact("com.example", "affected", "2.0.0"),
+        ];
+
+        let findings = findings_from_response(&body, &artifacts);
+
+        assert_eq!(
+            findings.len(),
+            1,
+            "only the second query had a vulnerability"
+        );
+        let f = &findings[0];
+        assert_eq!(f.id, "GHSA-two");
+        assert_eq!(
+            (f.artifact.as_str(), f.version.as_str()),
+            ("affected", "2.0.0"),
+            "the results are positional, so result 1 belongs to artifact 1"
+        );
+        assert_eq!(f.severity, "high");
+        assert_eq!(
+            f.fixed.as_deref(),
+            Some("2.5.0"),
+            "the first `fixed` event names the version to upgrade to"
+        );
+        assert_eq!(f.url, "https://example.test/advisory");
+    }
+
+    #[test]
+    fn findings_from_response_synthesises_an_osv_url_without_a_reference() {
+        let body = parse(r#"{"results":[{"vulns":[{"id":"GHSA-bare"}]}]}"#);
+
+        let findings = findings_from_response(&body, &[artifact("g", "a", "1")]);
+
+        assert_eq!(
+            findings.first().map(|f| f.url.as_str()),
+            Some("https://osv.dev/vulnerability/GHSA-bare"),
+            "a finding always has somewhere to read more, even with no references"
+        );
+    }
+
+    #[test]
+    fn findings_from_response_ignores_a_reference_type_it_cannot_use() {
+        let body = parse(
+            r#"{"results":[{"vulns":[{"id":"GHSA-pkg","references":[
+               {"type":"PACKAGE","url":"https://example.test/package"},
+               {"type":"WEB","url":"https://example.test/write-up"}]}]}]}"#,
+        );
+
+        let findings = findings_from_response(&body, &[artifact("g", "a", "1")]);
+
+        assert_eq!(
+            findings.first().map(|f| f.url.as_str()),
+            Some("https://example.test/write-up"),
+            "a PACKAGE link is the registry page, not a description of the issue"
+        );
+    }
+
+    #[test]
+    fn findings_from_response_drops_results_with_no_matching_artifact() {
+        let body =
+            parse(r#"{"results":[{"vulns":[{"id":"GHSA-x"}]},{"vulns":[{"id":"GHSA-y"}]}]}"#);
+
+        let findings = findings_from_response(&body, &[artifact("g", "a", "1")]);
+
+        assert_eq!(
+            findings.len(),
+            1,
+            "a result with no artifact to attach to must not be reported against another"
+        );
+    }
+
+    #[test]
+    fn findings_from_response_handles_a_response_with_no_results() {
+        let body = parse(r#"{"results":[]}"#);
+
+        assert!(
+            findings_from_response(&body, &[artifact("g", "a", "1")]).is_empty(),
+            "a clean scan produces no findings"
+        );
+    }
+
+    // -- extract_fixed_version --------------------------------------------
+
+    #[test]
+    fn extract_fixed_version_is_none_when_no_event_names_a_fix() {
+        let body = parse(
+            r#"{"results":[{"vulns":[{"id":"GHSA-unfixed","affected":[
+               {"ranges":[{"events":[{"introduced":"0"}]}]}]}]}]}"#,
+        );
+
+        let findings = findings_from_response(&body, &[artifact("g", "a", "1")]);
+
+        assert_eq!(
+            findings.first().and_then(|f| f.fixed.as_deref()),
+            None,
+            "an advisory with no fixed version must not suggest an upgrade"
+        );
+    }
+
+    // -- render_report -----------------------------------------------------
+
+    #[test]
+    fn render_report_includes_the_fix_summary_and_url_when_present() {
+        let findings = vec![Finding {
+            fixed: Some("2.5.0".into()),
+            url: "https://example.test/advisory".into(),
+            ..finding("GHSA-full", "critical")
+        }];
+
+        let report = render_report(&findings, 12).join("\n");
+
+        assert!(
+            report.contains("Found 1 vulnerabilities in 12 dependencies"),
+            "the header counts both findings and scanned dependencies: {report}"
+        );
+        assert!(report.contains("[CRITICAL] GHSA-full"), "got: {report}");
+        assert!(
+            report.contains("com.example:lib:1.0.0 (fix: >= 2.5.0)"),
+            "the row has to name the upgrade target: {report}"
+        );
+        assert!(report.contains("a summary"), "got: {report}");
+        assert!(
+            report.contains("https://example.test/advisory"),
+            "got: {report}"
+        );
+    }
+
+    #[test]
+    fn render_report_labels_an_unscored_finding_as_unknown() {
+        let findings = vec![Finding {
+            summary: String::new(),
+            ..finding("GHSA-unscored", "")
+        }];
+
+        let report = render_report(&findings, 1).join("\n");
+
+        assert!(
+            report.contains("[UNKNOWN] GHSA-unscored"),
+            "an empty severity still has to print a legible bracket: {report}"
+        );
+        assert!(
+            !report.contains("a summary"),
+            "an empty summary is omitted rather than printed blank: {report}"
+        );
+    }
+
+    // -- exceeds_threshold -------------------------------------------------
+
+    #[test]
+    fn exceeds_threshold_fails_at_or_above_the_requested_level() {
+        let findings = vec![finding("GHSA-a", "moderate"), finding("GHSA-b", "high")];
+
+        assert!(
+            exceeds_threshold(&findings, "high"),
+            "a high finding meets a `high` threshold"
+        );
+        assert!(
+            exceeds_threshold(&findings, "moderate"),
+            "a higher finding also clears a lower threshold"
+        );
+        assert!(
+            !exceeds_threshold(&findings, "critical"),
+            "nothing here is critical, so `--fail-on critical` passes"
+        );
+    }
+
+    #[test]
+    fn exceeds_threshold_with_an_unrecognised_level_matches_anything() {
+        // An unknown word ranks 0, which every finding is at or above. Failing
+        // loudly beats silently passing an audit the user asked to gate on.
+        assert!(exceeds_threshold(
+            &[finding("GHSA-a", "low")],
+            "catastrophic"
+        ));
+    }
+
+    #[test]
+    fn exceeds_threshold_with_no_findings_never_fails() {
+        assert!(!exceeds_threshold(&[], "low"));
     }
 }
