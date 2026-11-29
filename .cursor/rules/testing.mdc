@@ -18,10 +18,16 @@ Notes:
   the crate owning the entry point; CLI behavior in `crates/kargo-cli/tests/` via `assert_cmd`.
 - Test fixtures (sample Kargo.toml files, mock Maven repos): `tests/fixtures/` — a data
   directory read by crate tests, not a test target.
-- Sample projects for end-to-end runs: `tests/projects/`, driven by
-  `crates/kargo-cli/tests/e2e_annotation_processing.rs`. That target is the one place allowed
-  to touch the network, and it is opt-in: `KARGO_E2E=1 cargo test -p kargo-cli --test
-  e2e_annotation_processing`.
+- Sample projects for end-to-end runs: `tests/projects/` (`jvm-sample`, `ksp-sample`,
+  `kapt-sample`, `mixed-ap-sample`), driven by two targets that share the harness in
+  `crates/kargo-cli/tests/support/`: `e2e_sample_projects` (artifacts, build cache,
+  `--release`, `clean`, `run`, `test`, lockfile regeneration) and
+  `e2e_annotation_processing` (KSP and KAPT). They are the only tests allowed to touch the
+  network and they are opt-in:
+  `KARGO_E2E=1 cargo test -p kargo-cli --test e2e_sample_projects`. CI runs both in the
+  `End-to-end` job, on one ubuntu leg.
+- A sample project is a test input. Change one and you change what CI asserts, so commit the
+  regenerated `Kargo.lock` alongside it.
 - The tree matches this convention now. Every inline test mod left in the tree is one that
   reaches a private helper.
 

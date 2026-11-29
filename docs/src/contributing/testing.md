@@ -28,7 +28,7 @@ an answer in five seconds.
 | `crates/<crate>/src/**` inline | Tests that touch non-`pub` items |
 | `crates/<crate>/tests/` | Everything else: public API, fixture-driven cases, CLI behavior |
 | `tests/fixtures/` | Sample manifests and mock repository data, shared across crates |
-| `tests/projects/` | Whole sample projects, driven by the [end-to-end suite](#end-to-end-runs) |
+| `tests/projects/` | Whole sample projects, built and run by the [end-to-end tier](#end-to-end-runs) |
 
 Two things worth knowing about that table:
 
@@ -149,25 +149,64 @@ construction and response parsing rather than end-to-end behavior.
 
 ## End-to-end runs
 
-`crates/kargo-cli/tests/e2e_annotation_processing.rs` is the other exception,
-and the only test target that is allowed to be: annotation processing cannot be
-mocked into a meaningful test, because the thing under test is whether a real
-processor's output lands where the compiler can use it. It builds and runs the
-sample projects in `tests/projects/`, so it needs Maven Central, a Kotlin
-toolchain, and a JDK.
+The end-to-end tier is the exception to the network rule, and the only one:
+`kargo build` on a real project is what users actually do, and it cannot be
+mocked into a meaningful test. Whether a processor's output lands where the
+compiler can use it, whether the jar carries an entry point, whether resolution
+reproduces its own lockfile — each of those is a fact about a real toolchain
+running over real sources.
 
-That makes it opt-in, and `cargo test` skips it with a note:
+It lives in `crates/kargo-cli/tests/`, driving the built binary through
+`assert_cmd` like every other CLI test. There is no separate workspace member
+for it and no root-level tier: the root `Cargo.toml` is a virtual workspace, so
+a root `tests/*.rs` compiles into nothing. Two targets share one harness in
+`crates/kargo-cli/tests/support/`:
+
+| Target | Covers | Samples |
+|---|---|---|
+| `e2e_sample_projects` | Artifacts, the build cache, `--release`, `clean`, `run`, `test`, lockfile regeneration | `jvm-sample`, `ksp-sample`, plus every sample's lockfile |
+| `e2e_annotation_processing` | KAPT and KSP: generated sources, stubs, processor options, processor errors, stale output | `kapt-sample`, `mixed-ap-sample` |
+
+Both need Maven Central, a Kotlin toolchain, and a JDK, so both are opt-in and
+`cargo test` skips them with a note:
 
 ```bash
+KARGO_E2E=1 cargo test -p kargo-cli --test e2e_sample_projects
 KARGO_E2E=1 cargo test -p kargo-cli --test e2e_annotation_processing
 ```
 
 Each test copies its sample into a temporary directory — including the sample's
 `.kargo/` dependency cache, so a developer who has run the samples once pays no
-download — and asserts on the generated sources, the stubs, and the program's
-own output. Run it after any change to `crates/kargo-compiler/src/plugins/` or
-to the annotation-processing phase of `kargo-ops`; `cargo test` alone does not
-cover that path.
+download, and the sample itself is never modified. Run the annotation-processing
+target after any change to `crates/kargo-compiler/src/plugins/` or to the
+annotation-processing phase of `kargo-ops`, and the sample-projects target after
+any change to the build pipeline, the build cache, or resolution output.
+
+### In CI
+
+The `End-to-end` job in `.github/workflows/ci.yml` runs both targets on every
+pull request and every push to `main`. It is deliberately **one ubuntu leg**,
+not the three-OS matrix the rest of the suite uses: it downloads a compiler,
+spawns JVMs, and talks to Maven Central, so the matrix would triple the slowest
+and most environment-dependent part of CI for little extra signal.
+
+Three things make that leg predictable, and each is load-bearing:
+
+- `actions/setup-java` pins a JDK 21. The samples declare `java-target = "21"`
+  and JDK discovery reads `JAVA_HOME` first, so without the pin
+  the leg inherits whatever the runner image ships.
+- A `kargo fetch` warm-up populates each sample's `.kargo/`, and `actions/cache`
+  keeps that plus `~/.kargo` across runs, keyed on the sample manifests and
+  lockfiles. The tests read those caches through the copy they make, so a warm
+  run downloads nothing.
+- Tests run with `--test-threads=1`. Each one spawns a Kotlin compile, and
+  several JVMs at once on a four-core runner buy wall-clock with memory
+  pressure.
+
+A sample project is a test input, so changing one changes what CI asserts. If a
+change to `tests/projects/` is intended, commit the regenerated `Kargo.lock`
+with it — `every_sample_regenerates_its_committed_lockfile` fails otherwise, by
+design.
 
 ## Platform-specific code
 

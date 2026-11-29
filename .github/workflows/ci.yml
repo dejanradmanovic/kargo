@@ -50,6 +50,57 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --workspace
 
+  # The end-to-end tier builds the sample projects in `tests/projects/` with
+  # the real toolchain: it resolves from Maven Central, downloads a Kotlin
+  # compiler and runs kotlinc. That is slower and more environment-dependent
+  # than anything in Test, so it runs on one leg rather than the three-OS
+  # matrix. It stays opt-in everywhere else: `cargo test --workspace` skips it
+  # unless KARGO_E2E is set.
+  e2e:
+    name: End-to-end
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The samples declare java-target 21 and JDK discovery reads JAVA_HOME
+      # before anything else, so pinning a JDK here is what keeps this leg off
+      # whatever the runner image happens to ship.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      # Kotlin toolchains land in ~/.kargo. A sample's Maven artifacts land in
+      # the sample's own .kargo/, which the tests copy into each temporary
+      # project, so warming them here is what the tests actually read back.
+      # Cold, this leg downloads a compiler and a few hundred JARs.
+      - name: Cache toolchains and sample dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.kargo
+            tests/projects/*/.kargo
+          key: kargo-e2e-${{ runner.os }}-${{ hashFiles('tests/projects/*/Kargo.toml', 'tests/projects/*/Kargo.lock') }}
+          restore-keys: kargo-e2e-${{ runner.os }}-
+      - name: Warm the sample dependency caches
+        run: |
+          cargo build -p kargo-cli
+          for sample in tests/projects/*/; do
+            (cd "$sample" && "$GITHUB_WORKSPACE/target/debug/kargo" fetch)
+          done
+      # One test at a time: each one spawns a Kotlin compile, and several JVMs
+      # at once on a four-core runner buy wall-clock with memory pressure.
+      - name: Sample project builds
+        env:
+          KARGO_E2E: 1
+        run: cargo test -p kargo-cli --test e2e_sample_projects -- --test-threads=1
+      - name: Annotation processing
+        env:
+          KARGO_E2E: 1
+        run: cargo test -p kargo-cli --test e2e_annotation_processing -- --test-threads=1
+
   fmt:
     name: Format
     runs-on: ubuntu-latest

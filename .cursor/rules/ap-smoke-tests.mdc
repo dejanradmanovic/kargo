@@ -12,9 +12,9 @@ cargo build
 KARGO_E2E=1 cargo test -p kargo-cli --test e2e_annotation_processing
 ```
 
-It is opt-in because it needs Maven Central, a Kotlin toolchain, and a JDK; `cargo test` alone does not cover this path.
+It is opt-in because it needs Maven Central, a Kotlin toolchain, and a JDK; `cargo test` alone does not cover this path. CI runs it in the `End-to-end` job, so a failure here fails the pull request.
 
-Three samples back it: `ksp-sample` (Koin through KSP), `kapt-sample` (Dagger through KAPT), and `mixed-ap-sample` (both in one build). To drive one by hand:
+Two samples back it: `kapt-sample` (Dagger through KAPT) and `mixed-ap-sample` (KAPT and KSP in one build). `ksp-sample` (Koin through KSP) is built and run by `e2e_sample_projects`, which covers the plain build path — artifacts, the build cache, lockfile stability. To drive one by hand:
 
 ```bash
 cd tests/projects/kapt-sample && ../../../target/debug/kargo run
