@@ -28,3 +28,5 @@ console.workspace = true
 assert_cmd.workspace = true
 predicates.workspace = true
 tempfile.workspace = true
+# The end-to-end tests read the jar a build produced, so they need a zip reader.
+zip.workspace = true

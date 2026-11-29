@@ -15,14 +15,22 @@ cargo test --workspace                            # run all tests
 cargo clippy --workspace --all-targets -- -D warnings   # lint (CI gate)
 cargo fmt --all -- --check                        # format check (CI gate)
 cargo run -- new my-app                           # exercise the CLI
+KARGO_E2E=1 cargo test -p kargo-cli --test e2e_sample_projects          # end-to-end builds
+KARGO_E2E=1 cargo test -p kargo-cli --test e2e_annotation_processing    # end-to-end KSP/KAPT
 ```
 
-CI runs `test` (ubuntu/macos/windows), `fmt`, `clippy`, and `coverage` with
-`RUSTFLAGS: -Dwarnings` on `dtolnay/rust-toolchain@stable`. There is no separate `check` job:
-`cargo clippy --all-targets` performs the same type-check, so a compile error fails Clippy.
-Clippy and fmt are hard gates — run both before pushing. So is coverage: the `coverage` job
-fails below 90% line coverage across the workspace, measured with test targets under `tests/`
-excluded.
+CI runs `test` (ubuntu/macos/windows), `e2e` (ubuntu only), `fmt`, `clippy`, and `coverage`
+with `RUSTFLAGS: -Dwarnings` on `dtolnay/rust-toolchain@stable`. There is no separate `check`
+job: `cargo clippy --all-targets` performs the same type-check, so a compile error fails
+Clippy. Clippy and fmt are hard gates — run both before pushing. So is coverage: the
+`coverage` job fails below 90% line coverage across the workspace, measured with test targets
+under `tests/` excluded.
+
+`e2e` is the one job on a single OS. It builds the sample projects in `tests/projects/` with a
+real toolchain — Maven Central, a downloaded Kotlin compiler, a pinned JDK 21 — so running it
+on the three-OS matrix would triple the slowest and most environment-dependent leg for little
+extra signal. It is also the only job that needs a JDK and a dependency cache of its own; see
+the Testing section below and `docs/src/contributing/testing.md` for how it is warmed.
 
 Only `main` writes the Rust build cache (`save-if` on `Swatinem/rust-cache`). A pull request
 restores from main's cache but never saves its own, because a cache written on a pull request
@@ -140,10 +148,16 @@ unless it genuinely needs private access.
   scenario, named descriptively (`simple-jvm.toml`, `with-flavors.toml`,
   `invalid-missing-name.toml`). A data directory, not a test target.
 - Sample projects for end-to-end runs: `tests/projects/` (`jvm-sample`, `ksp-sample`,
-  `kapt-sample`, `mixed-ap-sample`), driven by
-  `crates/kargo-cli/tests/e2e_annotation_processing.rs`. That target is the one place allowed
-  to touch the network, and it is opt-in: `KARGO_E2E=1 cargo test -p kargo-cli --test
-  e2e_annotation_processing`. `cargo test` skips it with a note.
+  `kapt-sample`, `mixed-ap-sample`), driven by two targets that share the harness in
+  `crates/kargo-cli/tests/support/`: `e2e_sample_projects` covers the plain build path
+  (artifacts, the build cache, `--release`, `clean`, `run`, `test`, and that every sample
+  regenerates its committed lockfile byte for byte), `e2e_annotation_processing` covers KSP
+  and KAPT. They are the only tests allowed to touch the network, and they are opt-in:
+  `KARGO_E2E=1 cargo test -p kargo-cli --test e2e_sample_projects`. `cargo test` skips them
+  with a note. CI runs both in the `End-to-end` job on one ubuntu leg, warming
+  `tests/projects/*/.kargo` with `kargo fetch` and caching it with `~/.kargo`.
+- A sample project under `tests/projects/` is a test input, not a scratch pad: changing one
+  changes what CI asserts, so commit the regenerated `Kargo.lock` with it.
 
 **What to cover**
 
