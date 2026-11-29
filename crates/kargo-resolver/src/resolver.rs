@@ -587,4 +587,298 @@ kotlin = "2.3.0"
             Some(&"1.8.0".to_string())
         );
     }
+
+    fn manifest(body: &str) -> Manifest {
+        Manifest::parse_toml(&format!(
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n{body}"
+        ))
+        .expect("the test manifest is valid TOML")
+    }
+
+    fn locked(
+        group: &str,
+        name: &str,
+        version: &str,
+        deps: &[(&str, &str, &str)],
+    ) -> kargo_core::lockfile::LockedPackage {
+        kargo_core::lockfile::LockedPackage {
+            name: name.to_string(),
+            group: group.to_string(),
+            version: version.to_string(),
+            checksum: None,
+            source: None,
+            scope: None,
+            targets: vec![],
+            dependencies: deps
+                .iter()
+                .map(|(g, a, v)| kargo_core::lockfile::LockedDependencyRef {
+                    group: g.to_string(),
+                    name: a.to_string(),
+                    version: v.to_string(),
+                })
+                .collect(),
+        }
+    }
+
+    fn coord(group: &str, artifact: &str, version: &str) -> MavenCoordinate {
+        MavenCoordinate {
+            group_id: group.to_string(),
+            artifact_id: artifact.to_string(),
+            version: version.to_string(),
+        }
+    }
+
+    // -- resolve_dep_coordinate -------------------------------------------
+
+    #[test]
+    fn a_detailed_dependency_resolves_to_its_three_fields() {
+        let dep = Dependency::Detailed(kargo_core::dependency::DetailedDependency {
+            group: "com.example".to_string(),
+            artifact: "lib".to_string(),
+            version: "1.2.3".to_string(),
+            scope: None,
+            optional: false,
+            exclusions: vec![],
+            classifier: None,
+        });
+
+        let resolved =
+            resolve_dep_coordinate(&dep, "lib", &manifest("")).expect("a full coordinate");
+
+        assert_eq!(resolved.group_id, "com.example");
+        assert_eq!(resolved.artifact_id, "lib");
+        assert_eq!(resolved.version, "1.2.3");
+    }
+
+    #[test]
+    fn a_malformed_short_dependency_resolves_to_nothing() {
+        let dep = Dependency::Short("not-a-coordinate".to_string());
+
+        assert!(
+            resolve_dep_coordinate(&dep, "broken", &manifest("")).is_none(),
+            "a coordinate that cannot be parsed is skipped, not guessed at"
+        );
+    }
+
+    #[test]
+    fn a_catalog_dependency_takes_its_version_from_the_catalog() {
+        let m = manifest(
+            "\n[catalog.versions]\ncoroutines = \"1.8.0\"\n\
+             \n[catalog.libraries.coroutines]\n\
+             group = \"org.jetbrains.kotlinx\"\n\
+             artifact = \"kotlinx-coroutines-core\"\n\
+             version.ref = \"coroutines\"\n",
+        );
+        let dep = Dependency::Catalog(kargo_core::dependency::CatalogDependency {
+            catalog: "coroutines".to_string(),
+            bundle: false,
+        });
+
+        let resolved = resolve_dep_coordinate(&dep, "coroutines", &m).expect("the catalog entry");
+
+        assert_eq!(resolved.artifact_id, "kotlinx-coroutines-core");
+        assert_eq!(
+            resolved.version, "1.8.0",
+            "a version-ref is the whole point of a catalog: one place to bump"
+        );
+    }
+
+    #[test]
+    fn a_catalog_dependency_can_carry_its_own_version() {
+        let m = manifest(
+            "\n[catalog.libraries.lib]\n\
+             group = \"com.example\"\nartifact = \"lib\"\nversion = \"2.0.0\"\n",
+        );
+        let dep = Dependency::Catalog(kargo_core::dependency::CatalogDependency {
+            catalog: "lib".to_string(),
+            bundle: false,
+        });
+
+        let resolved = resolve_dep_coordinate(&dep, "lib", &m).expect("the catalog entry");
+
+        assert_eq!(resolved.version, "2.0.0");
+    }
+
+    #[test]
+    fn a_catalog_reference_with_no_catalog_resolves_to_nothing() {
+        let dep = Dependency::Catalog(kargo_core::dependency::CatalogDependency {
+            catalog: "missing".to_string(),
+            bundle: false,
+        });
+
+        assert!(
+            resolve_dep_coordinate(&dep, "missing", &manifest("")).is_none(),
+            "there is no version to resolve, and defaulting to one would pin the wrong artifact"
+        );
+    }
+
+    #[test]
+    fn a_catalog_reference_to_an_unknown_library_resolves_to_nothing() {
+        let m = manifest(
+            "\n[catalog.libraries.known]\n\
+             group = \"com.example\"\nartifact = \"known\"\nversion = \"1.0.0\"\n",
+        );
+        let dep = Dependency::Catalog(kargo_core::dependency::CatalogDependency {
+            catalog: "unknown".to_string(),
+            bundle: false,
+        });
+
+        assert!(resolve_dep_coordinate(&dep, "unknown", &m).is_none());
+    }
+
+    #[test]
+    fn a_version_ref_pointing_nowhere_resolves_to_an_empty_version() {
+        let m = manifest(
+            "\n[catalog.libraries.lib]\n\
+             group = \"com.example\"\nartifact = \"lib\"\nversion.ref = \"absent\"\n",
+        );
+        let dep = Dependency::Catalog(kargo_core::dependency::CatalogDependency {
+            catalog: "lib".to_string(),
+            bundle: false,
+        });
+
+        let resolved = resolve_dep_coordinate(&dep, "lib", &m).expect("the library exists");
+
+        assert_eq!(
+            resolved.version, "",
+            "a dangling version-ref yields no version rather than a wrong one"
+        );
+    }
+
+    // -- propagate_scope ---------------------------------------------------
+
+    #[test]
+    fn the_annotation_processor_scopes_win_over_their_children() {
+        assert_eq!(propagate_scope("ksp", "compile"), "ksp");
+        assert_eq!(propagate_scope("kapt", "runtime"), "kapt");
+    }
+
+    #[test]
+    fn a_test_dependency_stays_test_in_either_position() {
+        assert_eq!(propagate_scope("test", "runtime"), "test");
+        assert_eq!(
+            propagate_scope("compile", "test"),
+            "test",
+            "a test dependency of a compile dependency is not on the main classpath"
+        );
+    }
+
+    #[test]
+    fn an_unrecognised_scope_pair_falls_back_to_compile() {
+        assert_eq!(propagate_scope("system", "import"), "compile");
+    }
+
+    // -- compute_stale_keys ------------------------------------------------
+
+    #[test]
+    fn nothing_is_stale_without_a_lockfile() {
+        let stale = compute_stale_keys(
+            &[(coord("com.example", "lib", "2.0.0"), "compile".into())],
+            None,
+        );
+
+        assert!(
+            stale.is_empty(),
+            "with nothing pinned there is nothing to invalidate"
+        );
+    }
+
+    #[test]
+    fn a_direct_dependency_at_its_locked_version_is_not_stale() {
+        let lockfile = Lockfile {
+            package: vec![locked("com.example", "lib", "1.0.0", &[])],
+        };
+
+        let stale = compute_stale_keys(
+            &[(coord("com.example", "lib", "1.0.0"), "compile".into())],
+            Some(&lockfile),
+        );
+
+        assert!(
+            stale.is_empty(),
+            "an unchanged dependency can be pinned straight from the lockfile"
+        );
+    }
+
+    #[test]
+    fn a_changed_direct_dependency_invalidates_its_whole_subtree() {
+        let lockfile = Lockfile {
+            package: vec![
+                locked(
+                    "com.example",
+                    "lib",
+                    "1.0.0",
+                    &[("com.example", "mid", "1.0.0")],
+                ),
+                locked(
+                    "com.example",
+                    "mid",
+                    "1.0.0",
+                    &[("com.example", "leaf", "1.0.0")],
+                ),
+                locked("com.example", "leaf", "1.0.0", &[]),
+                locked("com.example", "unrelated", "1.0.0", &[]),
+            ],
+        };
+
+        let stale = compute_stale_keys(
+            &[(coord("com.example", "lib", "2.0.0"), "compile".into())],
+            Some(&lockfile),
+        );
+
+        assert!(stale.contains("com.example:lib"), "{stale:?}");
+        assert!(
+            stale.contains("com.example:mid") && stale.contains("com.example:leaf"),
+            "bumping a dependency can change what it pulls in, so the subtree \
+             has to be re-resolved from POMs: {stale:?}"
+        );
+        assert!(
+            !stale.contains("com.example:unrelated"),
+            "re-resolving the whole graph would throw away the lockfile's value: {stale:?}"
+        );
+    }
+
+    #[test]
+    fn a_dependency_absent_from_the_lockfile_is_stale() {
+        let lockfile = Lockfile {
+            package: vec![locked("com.example", "other", "1.0.0", &[])],
+        };
+
+        let stale = compute_stale_keys(
+            &[(coord("com.example", "new", "1.0.0"), "compile".into())],
+            Some(&lockfile),
+        );
+
+        assert!(
+            stale.contains("com.example:new"),
+            "a newly declared dependency has nothing pinned to trust: {stale:?}"
+        );
+    }
+
+    #[test]
+    fn a_cycle_in_the_locked_graph_does_not_hang_the_walk() {
+        let lockfile = Lockfile {
+            package: vec![
+                locked(
+                    "com.example",
+                    "a",
+                    "1.0.0",
+                    &[("com.example", "b", "1.0.0")],
+                ),
+                locked(
+                    "com.example",
+                    "b",
+                    "1.0.0",
+                    &[("com.example", "a", "1.0.0")],
+                ),
+            ],
+        };
+
+        let stale = compute_stale_keys(
+            &[(coord("com.example", "a", "2.0.0"), "compile".into())],
+            Some(&lockfile),
+        );
+
+        assert!(stale.contains("com.example:a") && stale.contains("com.example:b"));
+    }
 }
