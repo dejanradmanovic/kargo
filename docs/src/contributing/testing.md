@@ -166,6 +166,7 @@ a root `tests/*.rs` compiles into nothing. Two targets share one harness in
 |---|---|---|
 | `e2e_sample_projects` | Artifacts, the build cache, `--release`, `clean`, `run`, `test`, lockfile regeneration | `jvm-sample`, `ksp-sample`, plus every sample's lockfile |
 | `e2e_annotation_processing` | KAPT and KSP: generated sources, stubs, processor options, processor errors, stale output | `kapt-sample`, `mixed-ap-sample` |
+| `e2e_reporting_commands` | `check`, `tree` and its modes, `fetch --verify`, and the informational commands | `jvm-sample` |
 
 Both need Maven Central, a Kotlin toolchain, and a JDK, so both are opt-in and
 `cargo test` skips them with a note:
@@ -173,6 +174,7 @@ Both need Maven Central, a Kotlin toolchain, and a JDK, so both are opt-in and
 ```bash
 KARGO_E2E=1 cargo test -p kargo-cli --test e2e_sample_projects
 KARGO_E2E=1 cargo test -p kargo-cli --test e2e_annotation_processing
+KARGO_E2E=1 cargo test -p kargo-cli --test e2e_reporting_commands
 ```
 
 Each test copies its sample into a temporary directory — including the sample's

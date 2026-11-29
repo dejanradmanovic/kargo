@@ -100,6 +100,10 @@ jobs:
         env:
           KARGO_E2E: 1
         run: cargo test -p kargo-cli --test e2e_annotation_processing -- --test-threads=1
+      - name: Reporting commands
+        env:
+          KARGO_E2E: 1
+        run: cargo test -p kargo-cli --test e2e_reporting_commands -- --test-threads=1
 
   fmt:
     name: Format
@@ -173,6 +177,8 @@ jobs:
             --test e2e_sample_projects -- --test-threads=1
           cargo llvm-cov --no-report -p kargo-cli \
             --test e2e_annotation_processing -- --test-threads=1
+          cargo llvm-cov --no-report -p kargo-cli \
+            --test e2e_reporting_commands -- --test-threads=1
       # Reporting is split from the gate so that a threshold failure still
       # leaves an lcov.info to upload. The regex drops test targets by path;
       # the script drops the inline `#[cfg(test)]` modules a path cannot see.
