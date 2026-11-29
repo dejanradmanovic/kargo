@@ -2,6 +2,10 @@
 //!
 //! Stub implementation that returns "not yet supported" errors.
 //! Full implementation planned for Phase 5 (KMP).
+//!
+//! When it grows a real invocation, its arguments go through
+//! [`crate::argfile`] rather than onto the command line — see that module for
+//! why the JVM backend does.
 
 use std::path::PathBuf;
 

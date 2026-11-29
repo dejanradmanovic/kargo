@@ -443,6 +443,7 @@ fn run_main_compilation(
                     compile_kapt_java(
                         processors,
                         &ctx.preflight.jdk.home,
+                        &ctx.generated_dir,
                         &kapt_sources_dir,
                         &ctx.classes_dir,
                         &main_unit.classpath,
@@ -674,7 +675,7 @@ fn run_ksp1_pass(
     profile: &kargo_core::profile::Profile,
     ksp_options: &std::collections::BTreeMap<String, String>,
 ) -> miette::Result<()> {
-    let ksp_args = plugins::build_ksp1_args(
+    let mut args = plugins::build_ksp1_args(
         ap.processors,
         ap.cache,
         ksp,
@@ -683,23 +684,16 @@ fn run_ksp1_pass(
         ap.project_dir,
         ksp_options,
     );
-    if ksp_args.is_empty() {
+    if args.is_empty() {
         return Ok(());
     }
 
     let ksp_classes = ap.generated_dir.join("ksp").join("ksp1_classes");
     std::fs::create_dir_all(&ksp_classes).map_err(KargoError::Io)?;
 
-    let kotlinc = kargo_toolchain::discovery::launcher(ap.kotlin_home, "kotlinc");
-    let mut cmd = kargo_util::process::CommandBuilder::new(kotlinc.to_string_lossy().to_string());
-
-    for arg in &ksp_args {
-        cmd = cmd.arg(arg);
-    }
-
     for arg in &profile.compiler_args {
         if arg.contains("Xplugin") {
-            cmd = cmd.arg(arg);
+            args.push(arg.clone());
         }
     }
     let serial_plugin = ap
@@ -707,26 +701,39 @@ fn run_ksp1_pass(
         .join("lib")
         .join("kotlinx-serialization-compiler-plugin.jar");
     if serial_plugin.is_file() {
-        cmd = cmd.arg(format!("-Xplugin={}", serial_plugin.to_string_lossy()));
+        args.push(format!("-Xplugin={}", serial_plugin.to_string_lossy()));
     }
 
     if !ap.library_jars.is_empty() {
-        let cp = crate::classpath_string_with_stdlib(ap.library_jars, ap.kotlin_home);
-        cmd = cmd.arg("-classpath").arg(&cp);
+        args.push("-classpath".to_string());
+        args.push(crate::classpath_string_with_stdlib(
+            ap.library_jars,
+            ap.kotlin_home,
+        ));
     }
 
-    cmd = cmd.arg("-d").arg(ksp_classes.to_string_lossy().to_string());
+    args.push("-d".to_string());
+    args.push(ksp_classes.to_string_lossy().to_string());
 
     for src in ap.sources {
         if !plugins::references_generated_imports(src) {
-            cmd = cmd.arg(src.to_string_lossy().to_string());
+            args.push(src.to_string_lossy().to_string());
         }
     }
 
-    let output = cmd.exec().map_err(|e| KargoError::ProcessSpawn {
-        program: "KSP1".to_string(),
-        message: e.to_string(),
-    })?;
+    let kotlinc = kargo_toolchain::discovery::launcher(ap.kotlin_home, "kotlinc");
+    tracing::debug!("ksp1: {} {}", kotlinc.display(), args.join(" "));
+
+    let argfile = ap.generated_dir.join("ksp").join("ksp1-args.txt");
+    let argfile_arg = kargo_compiler::argfile::write(&argfile, &args)?;
+
+    let output = kargo_util::process::CommandBuilder::new(kotlinc.to_string_lossy().to_string())
+        .arg(argfile_arg)
+        .exec()
+        .map_err(|e| KargoError::ProcessSpawn {
+            program: "KSP1".to_string(),
+            message: e.to_string(),
+        })?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -752,6 +759,7 @@ fn run_ksp1_pass(
 fn compile_kapt_java(
     processors: &[plugins::ProcessorInfo],
     jdk_home: &Path,
+    generated_dir: &Path,
     java_source_dir: &Path,
     classes_dir: &Path,
     classpath: &[PathBuf],
@@ -778,25 +786,34 @@ fn compile_kapt_java(
     }
     let cp = cp_parts.join(if cfg!(windows) { ";" } else { ":" });
 
-    let mut cmd = kargo_util::process::CommandBuilder::new(javac.to_string_lossy().to_string());
-    cmd = cmd
-        .arg("-classpath")
-        .arg(&cp)
-        .arg("-d")
-        .arg(classes_dir.to_string_lossy().to_string())
-        .arg("-source")
-        .arg(java_target)
-        .arg("-target")
-        .arg(java_target);
-
+    let mut args = vec![
+        "-classpath".to_string(),
+        cp,
+        "-d".to_string(),
+        classes_dir.to_string_lossy().to_string(),
+        "-source".to_string(),
+        java_target.to_string(),
+        "-target".to_string(),
+        java_target.to_string(),
+    ];
     for f in &java_files {
-        cmd = cmd.arg(f.to_string_lossy().to_string());
+        args.push(f.to_string_lossy().to_string());
     }
 
-    let output = cmd.exec().map_err(|e| KargoError::ProcessSpawn {
-        program: "javac".to_string(),
-        message: e.to_string(),
-    })?;
+    tracing::debug!("kapt javac: {} {}", javac.display(), args.join(" "));
+
+    // javac reads the same argfile format as kotlinc, and a processor that
+    // generates a file per declaration gets a long command line the same way.
+    let argfile = generated_dir.join("kapt").join("javac-args.txt");
+    let argfile_arg = kargo_compiler::argfile::write(&argfile, &args)?;
+
+    let output = kargo_util::process::CommandBuilder::new(javac.to_string_lossy().to_string())
+        .arg(argfile_arg)
+        .exec()
+        .map_err(|e| KargoError::ProcessSpawn {
+            program: "javac".to_string(),
+            message: e.to_string(),
+        })?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);

@@ -1,3 +1,4 @@
+pub mod argfile;
 pub mod build_cache;
 pub mod buildconfig;
 pub mod classpath;

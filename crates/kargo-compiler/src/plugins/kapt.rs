@@ -188,11 +188,10 @@ pub fn run_kapt_pass(
     // An argfile, not the command line: one `apclasspath` per JAR passes
     // Windows' 8191-character limit at about two dozen dependencies.
     let argfile = ap.generated_dir.join("kapt").join("kapt-args.txt");
-    let rendered: Vec<String> = args.iter().map(|arg| argfile_line(arg)).collect();
-    std::fs::write(&argfile, rendered.join("\n")).map_err(KargoError::Io)?;
+    let argfile_arg = crate::argfile::write(&argfile, &args)?;
 
     let output = kargo_util::process::CommandBuilder::new(kotlinc.to_string_lossy().to_string())
-        .arg(format!("@{}", argfile.display()))
+        .arg(argfile_arg)
         .exec()
         .map_err(|e| KargoError::ProcessSpawn {
             program: "kapt".to_string(),
@@ -227,19 +226,6 @@ pub fn run_kapt_pass(
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/// Render one argument for a `kotlinc` argfile.
-///
-/// The parser splits on whitespace and unescapes backslashes inside quotes but
-/// not outside, so an argument with a space has to be quoted *and* doubled, and
-/// one without must not be quoted at all.
-fn argfile_line(arg: &str) -> String {
-    if !arg.chars().any(char::is_whitespace) {
-        return arg.to_string();
-    }
-    let escaped = arg.replace('\\', "\\\\").replace('"', "\\\"");
-    format!("\"{escaped}\"")
-}
 
 fn plugin_option(key: &str, value: &str) -> String {
     format!("-P=plugin:{KAPT_PLUGIN_ID}:{key}={value}")
@@ -537,22 +523,6 @@ mod tests {
         assert_eq!(
             plugin_option("aptMode", "stubsAndApt"),
             "-P=plugin:org.jetbrains.kotlin.kapt3:aptMode=stubsAndApt"
-        );
-    }
-
-    #[test]
-    fn argfile_lines_leave_a_plain_argument_alone() {
-        let arg = r"-P=plugin:org.jetbrains.kotlin.kapt3:apclasspath=C:\deps\dagger.jar";
-        assert_eq!(argfile_line(arg), arg);
-    }
-
-    #[test]
-    fn argfile_lines_quote_and_escape_an_argument_with_a_space() {
-        let arg = r"C:\Program Files\deps\dagger.jar";
-        assert_eq!(
-            argfile_line(arg),
-            "\"C:\\\\Program Files\\\\deps\\\\dagger.jar\"",
-            "the parser unescapes inside quotes, so every backslash has to be doubled"
         );
     }
 
