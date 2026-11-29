@@ -77,20 +77,30 @@ impl Pom {
     /// Resolve `${property}` references in a string using POM properties
     /// and built-in project variables.
     pub fn interpolate(&self, input: &str) -> String {
+        // The cap counts every substitution, not every pass over the string.
+        // A cyclic property (`a = ${b}`, `b = ${a}`) produces a new reference
+        // with each substitution, so a pass that ran until no `${` remained
+        // would never finish and never reach an outer per-pass limit. The
+        // bound is far above any real POM, where a handful of references in one
+        // string is already unusual.
+        const MAX_SUBSTITUTIONS: u32 = 1000;
+
         let mut result = input.to_string();
-        let mut iterations = 0;
-        while result.contains("${") && iterations < 20 {
-            iterations += 1;
+        let mut substitutions = 0;
+
+        while result.contains("${") && substitutions < MAX_SUBSTITUTIONS {
             let mut new = result.clone();
             while let Some(start) = new.find("${") {
                 let Some(end) = new[start..].find('}') else {
                     break;
                 };
                 let key = &new[start + 2..start + end];
-                let value = self.resolve_property(key);
-                if let Some(val) = value {
-                    new = format!("{}{}{}", &new[..start], val, &new[start + end + 1..]);
-                } else {
+                let Some(val) = self.resolve_property(key) else {
+                    break;
+                };
+                new = format!("{}{}{}", &new[..start], val, &new[start + end + 1..]);
+                substitutions += 1;
+                if substitutions >= MAX_SUBSTITUTIONS {
                     break;
                 }
             }
@@ -99,9 +109,11 @@ impl Pom {
             }
             result = new;
         }
-        if iterations >= 20 && result.contains("${") {
+
+        if substitutions >= MAX_SUBSTITUTIONS && result.contains("${") {
             tracing::warn!(
-                "POM property interpolation hit 20-iteration limit; possible cycle in properties"
+                "POM property interpolation hit the {MAX_SUBSTITUTIONS}-substitution limit; \
+                 possible cycle in properties"
             );
         }
         result
