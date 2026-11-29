@@ -272,6 +272,20 @@ pub async fn install_jdk(
     java_version: &str,
     distribution: JdkDistribution,
 ) -> miette::Result<JdkInfo> {
+    let url = jdk_download_url(java_version, distribution)?;
+    install_jdk_from(&url, java_version, distribution).await
+}
+
+/// [`install_jdk`] from a given archive URL.
+///
+/// The URL is a parameter rather than being derived inside, so the download,
+/// extraction and flattening can be driven against a local server; nothing
+/// about them depends on the archive coming from a vendor.
+pub async fn install_jdk_from(
+    url: &str,
+    java_version: &str,
+    distribution: JdkDistribution,
+) -> miette::Result<JdkInfo> {
     let dir_name = format!(
         "{}-{}",
         match distribution {
@@ -292,7 +306,6 @@ pub async fn install_jdk(
         }
     }
 
-    let url = jdk_download_url(java_version, distribution)?;
     ui::status("Installing", &format!("{distribution} JDK {java_version}"));
 
     let tmp_dir = tempfile::tempdir().map_err(KargoError::Io)?;
@@ -303,7 +316,7 @@ pub async fn install_jdk(
     };
     let archive_path = tmp_dir.path().join(archive_name);
 
-    download::download_file(&url, &archive_path).await?;
+    download::download_file(url, &archive_path).await?;
 
     kargo_util::fs::ensure_dir(&jdks_dir()).map_err(KargoError::Io)?;
 
