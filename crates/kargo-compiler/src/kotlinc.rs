@@ -195,30 +195,10 @@ fn parse_diagnostic_line(line: &str, severity: DiagnosticSeverity) -> Diagnostic
         )
         .collect();
 
-    let (file, line_num) = if let Some(location) = parts.first() {
-        let loc_parts: Vec<&str> = location.rsplitn(3, ':').collect();
-        if loc_parts.len() >= 2 {
-            let line_num = loc_parts.first().and_then(|s| s.parse::<u32>().ok());
-            let file = if loc_parts.len() >= 3 {
-                // Reconstruct file path (may contain colons on Windows)
-                Some(
-                    loc_parts[2..]
-                        .iter()
-                        .rev()
-                        .copied()
-                        .collect::<Vec<_>>()
-                        .join(":"),
-                )
-            } else {
-                Some(loc_parts.last().unwrap_or(&"").to_string())
-            };
-            (file, line_num)
-        } else {
-            (None, None)
-        }
-    } else {
-        (None, None)
-    };
+    let (file, line_num) = parts
+        .first()
+        .map(|l| split_location(l))
+        .unwrap_or((None, None));
 
     let message = parts.get(1).unwrap_or(&line).trim().to_string();
 
@@ -228,6 +208,40 @@ fn parse_diagnostic_line(line: &str, severity: DiagnosticSeverity) -> Diagnostic
         file,
         line: line_num,
     }
+}
+
+/// Split a diagnostic's location into its file and its line.
+///
+/// kotlinc writes `file:line:column`, javac `file:line`, and some diagnostics
+/// carry no position at all. Only a trailing all-digit segment is a position,
+/// which is what keeps the `C:` of a Windows path part of the file name.
+///
+/// A location with no position yields no file either: what is left is then
+/// kotlinc's own `e`/`w` severity prefix rather than a path, and reporting that
+/// as the file is worse than reporting nothing.
+fn split_location(location: &str) -> (Option<String>, Option<u32>) {
+    let mut rest = location;
+    // At most two, since the only positions kotlinc writes are line and column.
+    let mut positions: Vec<u32> = Vec::with_capacity(2);
+
+    while positions.len() < 2 {
+        let Some((head, tail)) = rest.rsplit_once(':') else {
+            break;
+        };
+        let Ok(value) = tail.parse::<u32>() else {
+            break;
+        };
+        positions.push(value);
+        rest = head;
+    }
+
+    if positions.is_empty() || rest.is_empty() {
+        return (None, None);
+    }
+
+    // Collected right to left, so the line is the leftmost — and therefore the
+    // last — position found. Taking the first would report the column.
+    (Some(rest.to_string()), positions.last().copied())
 }
 
 #[cfg(test)]
@@ -334,21 +348,40 @@ mod tests {
     }
 
     #[test]
-    fn the_line_field_currently_holds_the_column_not_the_line() {
-        // KNOWN DEFECT, pinned here so the suite stays green and the bug stays
-        // visible: `rsplitn(3, ':')` puts the *last* position segment first, so
-        // `file.kt:<line>:<col>` yields the column. The value reaches the user
-        // through `ui::diagnostic` as `file:<col>:`, which is the shape editors
-        // parse for a jump-to-line — so they jump to the wrong line.
-        //
-        // The error below is at line 7, column 12.
+    fn the_line_field_holds_the_line_not_the_column() {
+        // The error below is at line 7, column 12. Reporting 12 is what an
+        // editor following `ui::diagnostic` would jump to.
         let d = parse_diagnostic_line("Main.kt:7:12: error: boom", DiagnosticSeverity::Error);
 
+        assert_eq!(d.line, Some(7), "the line comes before the column");
+    }
+
+    #[test]
+    fn a_location_with_no_position_yields_neither_file_nor_line() {
+        // kotlinc prefixes a fileless diagnostic with its own `e`/`w`, which is
+        // all that is left here once the severity marker is split off.
+        let (file, line) = split_location("e");
+
+        assert_eq!(file, None, "`e` is a severity prefix, not a path");
+        assert_eq!(line, None);
+    }
+
+    #[test]
+    fn a_windows_path_with_no_position_is_not_split_at_the_drive_letter() {
+        let (file, line) = split_location(r"C:\src\Main.kt");
+
         assert_eq!(
-            d.line,
-            Some(12),
-            "this asserts the bug, not the intent: it should be Some(7)"
+            (file, line),
+            (None, None),
+            "the drive letter is not a line number, so there is no position to report"
         );
+    }
+
+    #[test]
+    fn a_location_whose_trailing_segment_is_not_numeric_has_no_position() {
+        let (file, line) = split_location("Main.kt:oops");
+
+        assert_eq!((file, line), (None, None));
     }
 
     #[test]
