@@ -48,10 +48,8 @@ pub struct UpdateInfo {
     pub latest: Version,
     pub asset_url: String,
     pub asset_name: String,
-    /// Where to fetch `sha256sums.txt` for this release. `None` when the
-    /// release does not publish one, which `apply_update` refuses to install
-    /// over. Resolved here rather than built from `asset_url` so the URL is one
-    /// GitHub actually served.
+    /// `None` when the release publishes no `sha256sums.txt`, which
+    /// `apply_update` refuses to install over.
     pub checksums_url: Option<String>,
 }
 

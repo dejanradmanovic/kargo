@@ -347,15 +347,10 @@ kargo self clean
 `info` prints versions, config paths, and cache sizes. `clean` removes unused
 toolchains and stale cache entries.
 
-`update` downloads the asset for this platform from the newest GitHub release and
-replaces the running binary with it. Before replacing anything it fetches that
-release's `sha256sums.txt` and checks the downloaded archive against the row for
-the asset. Anything that stops it from verifying — no `sha256sums.txt` on the
-release, no row for this platform, a checksum file it cannot reach, a hash that
-does not match — aborts the update with exit code `5` and leaves the installed
-binary alone. There is no flag to skip the check.
-
-`--check` reports whether a newer version exists and downloads nothing.
+`update` replaces the running binary with the newest release, after checking the
+download against the release's published checksums. If it cannot verify the
+download it installs nothing and leaves the current binary in place.
+`--check` only reports whether a newer version exists.
 
 ## kargo lint
 
