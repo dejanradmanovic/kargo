@@ -206,3 +206,34 @@ async fn a_second_install_over_an_existing_one_keeps_what_is_there() {
         "re-running the install must not wipe components already there"
     );
 }
+
+/// The prompt falls back to an error rather than a download when stdin is not
+/// a terminal, which is what CI and any piped invocation get. Guarded on that:
+/// run from an interactive shell this would block on the prompt, and a test
+/// that hangs on a developer's machine is worse than an uncovered line.
+#[tokio::test]
+async fn the_install_prompt_refuses_to_guess_non_interactively() {
+    use std::io::IsTerminal;
+
+    if std::io::stdin().is_terminal() {
+        eprintln!("skipping: stdin is a terminal, so the prompt would block");
+        return;
+    }
+
+    let _guard = exclusive().await;
+    reset_sdk();
+
+    let err = kargo_toolchain::sdk::prompt_and_install_android_sdk(34)
+        .await
+        .expect_err("with no way to ask, there is no safe default to pick");
+
+    assert!(
+        err.to_string().contains("non-interactively"),
+        "the message has to say why it stopped, or a CI failure reads as a \
+         missing SDK rather than a missing answer: {err}"
+    );
+    assert!(
+        !managed_android_sdk_dir().join("cmdline-tools").exists(),
+        "nothing should have been downloaded"
+    );
+}
