@@ -43,3 +43,20 @@ pub fn sha256_bytes(data: &[u8]) -> String {
     hasher.update(data);
     format!("{:x}", hasher.finalize())
 }
+
+/// Look up one file's expected hash in the contents of a `sha256sum` output
+/// file, as returned lowercased. `None` if the file has no row for that name.
+///
+/// The format is one row per file, `<hash>  <name>`, with the name prefixed by
+/// `*` in binary mode. A row whose hash is not 64 hex digits is treated as no
+/// row at all: a caller comparing against it would otherwise report a mismatch
+/// and point the blame at the download rather than at the checksum file.
+pub fn checksum_in_sums(sums: &str, file_name: &str) -> Option<String> {
+    sums.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter_map(|line| line.split_once(char::is_whitespace))
+        .find(|(_, name)| name.trim_start().trim_start_matches('*') == file_name)
+        .map(|(hash, _)| hash.to_ascii_lowercase())
+        .filter(|hash| hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit()))
+}

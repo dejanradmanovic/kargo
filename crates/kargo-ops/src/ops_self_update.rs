@@ -15,6 +15,12 @@ use kargo_util::ui;
 const GITHUB_REPO: &str = "dejanradmanovic/kargo";
 const GITHUB_API_BASE: &str = "https://api.github.com";
 
+/// The one checksum file a release publishes, covering every platform asset.
+/// Written by the `Generate checksums` step in `.github/workflows/release.yml`;
+/// the names in it are bare filenames, because `sha256sum` is run from inside
+/// the directory holding the archives.
+const CHECKSUMS_ASSET: &str = "sha256sums.txt";
+
 // -----------------------------------------------------------------------
 // GitHub API types
 // -----------------------------------------------------------------------
@@ -42,6 +48,11 @@ pub struct UpdateInfo {
     pub latest: Version,
     pub asset_url: String,
     pub asset_name: String,
+    /// Where to fetch `sha256sums.txt` for this release. `None` when the
+    /// release does not publish one, which `apply_update` refuses to install
+    /// over. Resolved here rather than built from `asset_url` so the URL is one
+    /// GitHub actually served.
+    pub checksums_url: Option<String>,
 }
 
 /// Result of a version check.
@@ -101,11 +112,18 @@ pub async fn check_for_update(current_version: &str) -> miette::Result<UpdateChe
             ),
         })?;
 
+    let checksums_url = release
+        .assets
+        .iter()
+        .find(|a| a.name == CHECKSUMS_ASSET)
+        .map(|a| a.browser_download_url.clone());
+
     Ok(UpdateCheck::Available(UpdateInfo {
         current,
         latest,
         asset_url: asset.browser_download_url.clone(),
         asset_name: asset.name.clone(),
+        checksums_url,
     }))
 }
 
@@ -119,28 +137,8 @@ pub async fn apply_update(info: &UpdateInfo) -> miette::Result<()> {
     ui::status("Downloading", &format!("Kargo {}", info.latest));
     kargo_toolchain::download::download_file(&info.asset_url, &archive_path).await?;
 
-    let checksum_url = format!("{}.sha256", info.asset_url);
-    match reqwest::get(&checksum_url).await {
-        Ok(resp) if resp.status().is_success() => {
-            if let Ok(expected) = resp.text().await {
-                let expected = expected.split_whitespace().next().unwrap_or("").to_string();
-                if !expected.is_empty() {
-                    let actual = kargo_util::hash::sha256_file(&archive_path)?;
-                    if actual != expected {
-                        return Err(KargoError::Checksum {
-                            message: format!(
-                                "Checksum mismatch for the downloaded update: expected {expected}, got {actual}"
-                            ),
-                        }
-                        .into());
-                    }
-                }
-            }
-        }
-        _ => {
-            tracing::warn!("Could not verify checksum for downloaded update");
-        }
-    }
+    ui::status("Verifying", &info.asset_name);
+    verify_download(info, &archive_path).await?;
 
     let new_binary = extract_binary(&archive_path, tmp_dir.path())?;
 
@@ -153,6 +151,85 @@ pub async fn apply_update(info: &UpdateInfo) -> miette::Result<()> {
 // -----------------------------------------------------------------------
 // Internals
 // -----------------------------------------------------------------------
+
+/// Check the downloaded archive against the release's `sha256sums.txt`.
+///
+/// Every failure here is an error, never a warning. This runs between the
+/// download and `replace_binary`, so it is the only thing standing between a
+/// file fetched over the network and the executable that is running; a warning
+/// nobody reads would leave the update unverified in practice.
+async fn verify_download(info: &UpdateInfo, archive: &Path) -> miette::Result<()> {
+    let Some(url) = info.checksums_url.as_deref() else {
+        return Err(KargoError::SelfUpdateIntegrity {
+            message: format!(
+                "Release v{} publishes no {CHECKSUMS_ASSET}, so {} cannot be verified.",
+                info.latest, info.asset_name
+            ),
+        }
+        .into());
+    };
+
+    let sums = fetch_checksums(url).await?;
+
+    let expected =
+        kargo_util::hash::checksum_in_sums(&sums, &info.asset_name).ok_or_else(|| {
+            KargoError::SelfUpdateIntegrity {
+                message: format!(
+                    "{CHECKSUMS_ASSET} for v{} has no usable row for {}.",
+                    info.latest, info.asset_name
+                ),
+            }
+        })?;
+
+    let actual = kargo_util::hash::sha256_file(archive)?;
+    if actual != expected {
+        return Err(KargoError::SelfUpdateIntegrity {
+            message: format!(
+                "{} does not match the checksum published for v{}.\n  \
+                 expected: {expected}\n  \
+                 actual:   {actual}",
+                info.asset_name, info.latest
+            ),
+        }
+        .into());
+    }
+
+    Ok(())
+}
+
+async fn fetch_checksums(url: &str) -> miette::Result<String> {
+    let client = reqwest::Client::builder()
+        .user_agent("kargo-self-update")
+        .build()
+        .map_err(|e| KargoError::Network {
+            message: format!("HTTP client error: {e}"),
+        })?;
+
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| KargoError::SelfUpdateIntegrity {
+            message: format!("Cannot fetch {CHECKSUMS_ASSET} from {url}: {e}"),
+        })?;
+
+    if !resp.status().is_success() {
+        return Err(KargoError::SelfUpdateIntegrity {
+            message: format!(
+                "Cannot fetch {CHECKSUMS_ASSET}: {url} returned HTTP {}",
+                resp.status()
+            ),
+        }
+        .into());
+    }
+
+    resp.text().await.map_err(|e| {
+        KargoError::SelfUpdateIntegrity {
+            message: format!("Cannot read {CHECKSUMS_ASSET} from {url}: {e}"),
+        }
+        .into()
+    })
+}
 
 async fn fetch_latest_release() -> miette::Result<GhRelease> {
     let url = format!("{}/repos/{}/releases/latest", GITHUB_API_BASE, GITHUB_REPO);
