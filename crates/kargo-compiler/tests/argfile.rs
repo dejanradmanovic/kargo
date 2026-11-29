@@ -174,6 +174,12 @@ fn the_jvm_backend_spawns_the_launcher_with_only_an_argfile() {
         .expect("the stand-in launcher records what it was given")
         .trim()
         .to_string();
+    // Rust quotes an argument it passes to a `.bat` whenever the argument
+    // holds a character `cmd.exe` would act on, `~` included — which a temp
+    // path under a shortened user name (`RUNNER~1`) has. The launcher's own
+    // argument parsing takes the quotes back off, so they are not part of
+    // what this asserts.
+    let command_line = command_line.trim_matches('"');
     let argfile_path = build_dir.join("kotlinc-main-args.txt");
     assert_eq!(
         command_line,
