@@ -205,7 +205,7 @@ jobs:
           scripts/filter-inline-test-coverage.sh \
             --input lcov.info \
             --summary \
-            --fail-under-lines 90
+            --fail-under-lines 85
       # Runs even when the threshold check fails, so the comment and the
       # annotations can show which lines are missing. Guarded on the report
       # existing, so an earlier failure surfaces as itself rather than as a

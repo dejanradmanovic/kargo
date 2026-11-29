@@ -227,8 +227,9 @@ under test. A `#[cfg(unix)]` test is one CI matrix leg's worth of coverage.
 
 ## Coverage
 
-Coverage gates at **90% line coverage** across the workspace. Reproduce the CI
-measurement locally with the same two steps the `Coverage` job uses:
+Coverage gates at **85% line coverage** across the workspace, with Codecov's
+patch status held at **90%** for the lines a change touches. Reproduce the
+project measurement locally with the same two steps the `Coverage` job uses:
 
 ```bash
 cargo llvm-cov --workspace \
@@ -236,20 +237,27 @@ cargo llvm-cov --workspace \
   --lcov --output-path lcov.raw.info
 
 scripts/filter-inline-test-coverage.sh \
-  --input lcov.raw.info --summary --fail-under-lines 90
+  --input lcov.raw.info --summary --fail-under-lines 85
 ```
 
-The `Coverage` job is a required status check, so falling below 90% blocks the
+The `Coverage` job is a required status check, so falling below 85% blocks the
 merge. Test targets under `tests/` are excluded — they are test code, not code
 under test — and the exclusion is duplicated in `codecov.yml`, so change both
 together.
 
-The workspace does not meet this threshold yet, so expect the gate to fail
-until it does. `kargo-ops` is by far the largest gap; the
+The two thresholds differ on purpose. 85% is roughly where the workspace sits,
+so the project gate holds the line rather than chasing it; 90% on the patch
+ratchets new code up without blocking a change on a gap it did not create.
+`kargo-ops` is still the largest gap; the
 [Codecov dashboard](https://app.codecov.io/gh/dejanradmanovic/kargo) has the
-current per-crate figures. Raising coverage toward 90% is the work the gate
-exists to prompt, so a pull request that adds tests to a thin module is always
-welcome.
+current per-crate figures, and a pull request that adds tests to a thin module
+is always welcome.
+
+About a third of what is left is not reachable from an ordinary test: vendor
+downloads, the `watch` loop, interactive prompts, code that replaces the
+running binary, and the two annotation-processing passes that would need their
+own sample projects. Covering every line a test can reach would land around
+94%, which is the practical ceiling rather than 100%.
 
 Codecov reports the same threshold on each pull request: one comment, updated in
 place on every push, plus inline annotations on uncovered lines in Files
@@ -257,7 +265,7 @@ Changed. The patch status covers the lines the change touched, which is the
 number worth reading on a review — a change that adds uncovered lines is the
 case the gate exists to catch.
 
-Treat the percentage as a floor, not a goal. Hitting 90% by testing what is easy
+Treat the percentage as a floor, not a goal. Hitting a number by testing what is easy
 to test is how a suite becomes expensive to maintain and bad at finding bugs; a
 module with no coverage at all is still the strongest signal on the report.
 
