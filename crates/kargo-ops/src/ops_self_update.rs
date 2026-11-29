@@ -62,8 +62,8 @@ pub async fn check_for_update(current_version: &str) -> miette::Result<UpdateChe
     let current: Version = current_version
         .trim_start_matches('v')
         .parse()
-        .map_err(|e| KargoError::Generic {
-            message: format!("Cannot parse current version '{current_version}': {e}"),
+        .map_err(|e| KargoError::Version {
+            message: format!("cannot parse the running version `{current_version}`: {e}"),
         })?;
 
     let release = fetch_latest_release().await?;
@@ -71,8 +71,8 @@ pub async fn check_for_update(current_version: &str) -> miette::Result<UpdateChe
         .tag_name
         .trim_start_matches('v')
         .parse()
-        .map_err(|e| KargoError::Generic {
-            message: format!("Cannot parse release tag '{}': {e}", release.tag_name),
+        .map_err(|e| KargoError::Version {
+            message: format!("cannot parse release tag `{}`: {e}", release.tag_name),
         })?;
 
     if current >= latest {
@@ -127,9 +127,9 @@ pub async fn apply_update(info: &UpdateInfo) -> miette::Result<()> {
                 if !expected.is_empty() {
                     let actual = kargo_util::hash::sha256_file(&archive_path)?;
                     if actual != expected {
-                        return Err(KargoError::Generic {
+                        return Err(KargoError::Checksum {
                             message: format!(
-                                "Checksum mismatch for downloaded update: expected {expected}, got {actual}"
+                                "Checksum mismatch for the downloaded update: expected {expected}, got {actual}"
                             ),
                         }
                         .into());

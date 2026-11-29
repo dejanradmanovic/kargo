@@ -481,18 +481,16 @@ fn verify_cached_checksums(
                 s.spawn(move || -> miette::Result<()> {
                     let actual =
                         kargo_util::hash::sha256_file_streaming(&jar_path).map_err(|e| {
-                            KargoError::Generic {
+                            KargoError::Fs {
                                 message: format!("Failed to read cached JAR {key}: {e}"),
                             }
                         })?;
                     if actual != expected {
-                        return Err(KargoError::Generic {
+                        return Err(KargoError::Checksum {
                             message: format!(
                                 "Checksum mismatch for {key}\n  \
                                  expected: {expected}\n  \
-                                 actual:   {actual}\n\
-                                 The cached JAR may be corrupted. \
-                                 Run `kargo fetch` to re-download.",
+                                 actual:   {actual}",
                             ),
                         }
                         .into());

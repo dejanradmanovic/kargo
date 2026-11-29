@@ -105,8 +105,8 @@ impl ProjectTemplate {
     /// Parse a template from a TOML string.
     pub fn parse_toml(toml_str: &str) -> miette::Result<Self> {
         toml::from_str(toml_str).map_err(|e| {
-            KargoError::Generic {
-                message: format!("Failed to parse project template: {e}"),
+            KargoError::Template {
+                message: format!("failed to parse: {e}"),
             }
             .into()
         })
@@ -227,8 +227,8 @@ impl TemplateRegistry {
 
         let mut templates = BTreeMap::new();
         for (name, src) in raw_templates {
-            let tmpl = ProjectTemplate::parse_toml(src).map_err(|_| KargoError::Generic {
-                message: format!("Built-in template '{name}' is malformed"),
+            let tmpl = ProjectTemplate::parse_toml(src).map_err(|_| KargoError::Template {
+                message: format!("built-in template `{name}` is malformed"),
             })?;
             templates.insert(name.to_string(), tmpl);
         }

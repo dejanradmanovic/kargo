@@ -33,21 +33,21 @@ pub async fn exec(build_only: bool, verbose: bool) -> Result<()> {
             }
         }
     })
-    .map_err(|e| KargoError::Generic {
-        message: format!("Failed to create file watcher: {e}"),
+    .map_err(|e| KargoError::Fs {
+        message: format!("Failed to create a file watcher: {e}"),
     })?;
 
     for path in &watch_paths {
         if path.is_dir() {
             watcher
                 .watch(path, RecursiveMode::Recursive)
-                .map_err(|e| KargoError::Generic {
+                .map_err(|e| KargoError::Fs {
                     message: format!("Failed to watch {}: {e}", path.display()),
                 })?;
         } else if path.is_file() {
             watcher
                 .watch(path, RecursiveMode::NonRecursive)
-                .map_err(|e| KargoError::Generic {
+                .map_err(|e| KargoError::Fs {
                     message: format!("Failed to watch {}: {e}", path.display()),
                 })?;
         }

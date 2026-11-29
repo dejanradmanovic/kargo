@@ -116,8 +116,8 @@ pub async fn stop_daemon() -> miette::Result<()> {
                     }
                 }
             }
-            found.ok_or_else(|| KargoError::Generic {
-                message: "No Kotlin toolchain found. Nothing to stop.".into(),
+            found.ok_or_else(|| KargoError::Toolchain {
+                message: "no Kotlin toolchain found, so no daemon could be running".into(),
             })?
         }
     };

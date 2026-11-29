@@ -40,8 +40,9 @@ pub fn run_kapt_pass(
         .join("lib")
         .join("kotlin-annotation-processing.jar");
     if !kapt_plugin_jar.is_file() {
-        return Err(KargoError::Generic {
-            message: format!("KAPT plugin JAR not found at {}", kapt_plugin_jar.display()),
+        return Err(KargoError::MissingTool {
+            tool: "KAPT plugin JAR".to_string(),
+            path: kapt_plugin_jar.display().to_string(),
         }
         .into());
     }
@@ -140,8 +141,9 @@ pub fn run_kapt_pass(
         return Ok(false);
     }
 
-    let output = cmd.exec().map_err(|e| KargoError::Generic {
-        message: format!("Failed to run KAPT pass: {e}"),
+    let output = cmd.exec().map_err(|e| KargoError::ProcessSpawn {
+        program: "kapt".to_string(),
+        message: e.to_string(),
     })?;
 
     let stdout_text = String::from_utf8_lossy(&output.stdout);
@@ -155,8 +157,8 @@ pub fn run_kapt_pass(
         let has_real_errors =
             stderr_text.contains("e: ") && !stderr_text.contains("unresolved reference");
         if has_real_errors {
-            return Err(KargoError::Generic {
-                message: "KAPT annotation processing failed (see errors above)".into(),
+            return Err(KargoError::Compilation {
+                message: "KAPT annotation processing failed".into(),
             }
             .into());
         }

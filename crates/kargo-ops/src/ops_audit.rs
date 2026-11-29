@@ -212,11 +212,8 @@ pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<(
             .iter()
             .any(|f| severity_rank(&f.severity) >= threshold_rank);
         if has_severe {
-            return Err(kargo_util::errors::KargoError::Generic {
-                message: format!(
-                    "Audit failed: found vulnerabilities at or above '{}' severity",
-                    threshold
-                ),
+            return Err(kargo_util::errors::KargoError::Resolution {
+                message: format!("audit found vulnerabilities at or above `{threshold}` severity"),
             }
             .into());
         }

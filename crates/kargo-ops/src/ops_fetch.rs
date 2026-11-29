@@ -170,8 +170,8 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
                 }
                 Ok(Err(e)) => return Err(e),
                 Err(e) => {
-                    return Err(kargo_util::errors::KargoError::Generic {
-                        message: format!("Download task failed: {e}"),
+                    return Err(kargo_util::errors::KargoError::Network {
+                        message: format!("download task failed: {e}"),
                     }
                     .into())
                 }
@@ -296,7 +296,7 @@ pub fn verify_checksums(project_root: &Path) -> miette::Result<()> {
                 s.spawn(move || -> Result<Option<String>, miette::Report> {
                     let actual =
                         kargo_util::hash::sha256_file_streaming(&jar_path).map_err(|e| {
-                            kargo_util::errors::KargoError::Generic {
+                            kargo_util::errors::KargoError::Fs {
                                 message: format!("Failed to read cached JAR {key}: {e}"),
                             }
                         })?;
@@ -334,11 +334,8 @@ pub fn verify_checksums(project_root: &Path) -> miette::Result<()> {
     } else {
         let count = mismatches.len();
         let details = mismatches.join("\n");
-        Err(kargo_util::errors::KargoError::Generic {
-            message: format!(
-                "{count} checksum mismatch(es) detected:\n{details}\n\n\
-                 Cached JARs may be corrupted. Delete .kargo/dependencies and run `kargo fetch`."
-            ),
+        Err(kargo_util::errors::KargoError::Checksum {
+            message: format!("{count} checksum mismatch(es) detected:\n{details}"),
         }
         .into())
     }

@@ -8,20 +8,19 @@ use kargo_util::errors::KargoError;
 pub async fn exec(name: &str, template: &str) -> Result<()> {
     let project_dir = Path::new(name);
     if project_dir.exists() {
-        return Err(KargoError::Generic {
-            message: format!("Directory '{}' already exists", name),
+        return Err(KargoError::AlreadyExists {
+            what: format!("Directory `{name}`"),
         }
         .into());
     }
 
     let registry = TemplateRegistry::new()?;
-    let tmpl = registry.get(template).ok_or_else(|| KargoError::Generic {
-        message: format!(
-            "Unknown template '{}'. Available: {}",
-            template,
-            registry.names().join(", ")
-        ),
-    })?;
+    let tmpl = registry
+        .get(template)
+        .ok_or_else(|| KargoError::UnknownTemplate {
+            name: template.to_string(),
+            available: registry.names().join(", "),
+        })?;
 
     std::fs::create_dir_all(project_dir).map_err(KargoError::Io)?;
 

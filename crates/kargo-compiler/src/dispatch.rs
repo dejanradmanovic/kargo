@@ -65,11 +65,11 @@ impl TargetCompiler for UnsupportedCompiler {
         _unit: &CompilationUnit,
         _env: &BuildEnv,
     ) -> miette::Result<CompilationOutput> {
-        Err(kargo_util::errors::KargoError::Generic {
-            message: format!(
-                "Compilation for target {} is not yet supported. JVM builds are available.",
-                self.0
-            ),
+        Err(kargo_util::errors::KargoError::NotImplemented {
+            what: format!("Compilation for target {}", self.0),
+            help:
+                "JVM targets build today; see https://dejanradmanovic.github.io/kargo/status.html"
+                    .to_string(),
         }
         .into())
     }
@@ -79,11 +79,9 @@ impl TargetCompiler for UnsupportedCompiler {
         _unit: &CompilationUnit,
         _env: &BuildEnv,
     ) -> miette::Result<CompilationOutput> {
-        Err(kargo_util::errors::KargoError::Generic {
-            message: format!(
-                "Type-checking for target {} is not yet supported. JVM builds are available.",
-                self.0
-            ),
+        Err(kargo_util::errors::KargoError::NotImplemented {
+            what: format!("Type-checking for target {}", self.0),
+            help: "JVM targets type-check today; see https://dejanradmanovic.github.io/kargo/status.html".to_string(),
         }
         .into())
     }

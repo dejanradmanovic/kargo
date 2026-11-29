@@ -45,8 +45,8 @@ pub async fn test(
     .await?;
 
     if !build_result.success {
-        return Err(KargoError::Generic {
-            message: "Build failed, cannot run tests.".into(),
+        return Err(KargoError::Compilation {
+            message: "the build failed, so the tests were not run".into(),
         }
         .into());
     }
@@ -199,8 +199,8 @@ pub async fn test(
                             d.message
                         ));
                     }
-                    return Err(KargoError::Generic {
-                        message: "Test compilation failed.".into(),
+                    return Err(KargoError::Compilation {
+                        message: "the test sources failed to compile".into(),
                     }
                     .into());
                 }
@@ -275,17 +275,19 @@ pub async fn test(
             "JAVA_HOME",
             preflight.jdk.home.to_string_lossy().to_string(),
         );
-        cmd.exec().map_err(|e| KargoError::Generic {
-            message: format!("Failed to execute JUnit: {e}"),
+        cmd.exec().map_err(|e| KargoError::ProcessSpawn {
+            program: "JUnit".to_string(),
+            message: e.to_string(),
         })?
     } else {
         let test_main_classes = detect_test_main_classes(&test_unit.sources, project_dir);
 
         if test_main_classes.is_empty() {
-            return Err(KargoError::Generic {
-                message: "No test main classes found. Add `fun main()` to test files \
-                          or use JUnit with kotlin-test-junit/junit5."
-                    .into(),
+            return Err(KargoError::NoTestsFound {
+                message: "No runnable tests found".to_string(),
+                help: "Add `fun main()` to a test file, or depend on \
+                       kotlin-test-junit or junit5 to run JUnit tests"
+                    .to_string(),
             }
             .into());
         }
@@ -308,15 +310,17 @@ pub async fn test(
                         preflight.jdk.home.to_string_lossy().to_string(),
                     );
 
-            let result = cmd.exec().map_err(|e| KargoError::Generic {
-                message: format!("Failed to execute test {main_class}: {e}"),
+            let result = cmd.exec().map_err(|e| KargoError::ProcessSpawn {
+                program: main_class.to_string(),
+                message: e.to_string(),
             })?;
 
             last_output = Some(result);
         }
 
-        last_output.ok_or_else(|| KargoError::Generic {
-            message: "No test classes matched the filter.".into(),
+        last_output.ok_or_else(|| KargoError::NoTestsFound {
+            message: "No test classes matched the filter".to_string(),
+            help: "The filter is a substring match on the fully qualified test name".to_string(),
         })?
     };
 
@@ -331,7 +335,7 @@ pub async fn test(
         Ok(())
     } else {
         let code = output.status.code().unwrap_or(1);
-        Err(KargoError::Generic {
+        Err(KargoError::TestFailure {
             message: format!("Tests failed (exit code {code})"),
         }
         .into())

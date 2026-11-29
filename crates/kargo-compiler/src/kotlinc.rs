@@ -86,8 +86,9 @@ impl JvmCompiler {
             cmd = cmd.env(k, v);
         }
 
-        let output = cmd.exec().map_err(|e| KargoError::Generic {
-            message: format!("Failed to execute kotlinc: {e}"),
+        let output = cmd.exec().map_err(|e| KargoError::ProcessSpawn {
+            program: "kotlinc".to_string(),
+            message: e.to_string(),
         })?;
 
         let stdout = String::from_utf8_lossy(&output.stdout);

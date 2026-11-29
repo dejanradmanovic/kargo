@@ -33,11 +33,11 @@ pub fn add_dependency(manifest_path: &Path, opts: &AddOptions) -> miette::Result
             })?;
 
     let coord = MavenCoordinate::parse(&opts.spec).ok_or_else(|| {
-        kargo_util::errors::KargoError::Generic {
-            message: format!(
-                "Invalid dependency format: '{}'. Expected group:artifact:version",
-                opts.spec
-            ),
+        kargo_util::errors::KargoError::Usage {
+            message: format!("`{}` is not a dependency coordinate", opts.spec),
+            help: "Use group:artifact:version, e.g. \
+                   kargo add org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0"
+                .to_string(),
         }
     })?;
 

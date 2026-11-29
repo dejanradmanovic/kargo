@@ -267,8 +267,8 @@ async fn ensure_ksp2_from_github(
         .get(&url)
         .send()
         .await
-        .map_err(|e| KargoError::Generic {
-            message: format!("Failed to download KSP artifacts: {e}"),
+        .map_err(|e| KargoError::Network {
+            message: format!("failed to download KSP artifacts: {e}"),
         })?;
 
     if !resp.status().is_success() {
@@ -282,13 +282,13 @@ async fn ensure_ksp2_from_github(
         return Ok(None);
     }
 
-    let zip_bytes = resp.bytes().await.map_err(|e| KargoError::Generic {
-        message: format!("Failed to read KSP archive: {e}"),
+    let zip_bytes = resp.bytes().await.map_err(|e| KargoError::Network {
+        message: format!("failed to read the KSP archive: {e}"),
     })?;
 
     let reader = std::io::Cursor::new(&zip_bytes);
-    let mut archive = zip::ZipArchive::new(reader).map_err(|e| KargoError::Generic {
-        message: format!("Failed to open KSP zip: {e}"),
+    let mut archive = zip::ZipArchive::new(reader).map_err(|e| KargoError::Fs {
+        message: format!("Failed to open the KSP zip: {e}"),
     })?;
 
     let targets = [
@@ -308,18 +308,16 @@ async fn ensure_ksp2_from_github(
     );
 
     for i in 0..archive.len() {
-        let mut file = archive.by_index(i).map_err(|e| KargoError::Generic {
-            message: format!("Failed to read zip entry: {e}"),
+        let mut file = archive.by_index(i).map_err(|e| KargoError::Fs {
+            message: format!("Failed to read a KSP zip entry: {e}"),
         })?;
         let name = file.name().to_string();
 
         for (idx, expected) in expected_paths.iter().enumerate() {
             if name == *expected {
                 let mut buf = Vec::new();
-                std::io::Read::read_to_end(&mut file, &mut buf).map_err(|e| {
-                    KargoError::Generic {
-                        message: format!("Failed to extract {}: {e}", targets[idx].0),
-                    }
+                std::io::Read::read_to_end(&mut file, &mut buf).map_err(|e| KargoError::Fs {
+                    message: format!("Failed to extract {}: {e}", targets[idx].0),
                 })?;
                 extracted[idx] = Some(buf);
                 break;
@@ -554,8 +552,9 @@ pub fn run_ksp2_standalone(
 
     cmd = cmd.env("JAVA_HOME", ap.jdk_home.to_string_lossy().to_string());
 
-    let output = cmd.exec().map_err(|e| KargoError::Generic {
-        message: format!("Failed to run KSP2: {e}"),
+    let output = cmd.exec().map_err(|e| KargoError::ProcessSpawn {
+        program: "KSP2".to_string(),
+        message: e.to_string(),
     })?;
 
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -577,7 +576,7 @@ pub fn run_ksp2_standalone(
     }
 
     if !output.status.success() {
-        return Err(KargoError::Generic {
+        return Err(KargoError::Compilation {
             message: format!(
                 "KSP2 annotation processing failed (exit code {}):\n{}",
                 output.status.code().unwrap_or(-1),

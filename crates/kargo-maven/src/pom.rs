@@ -384,8 +384,8 @@ pub fn parse_pom(xml: &str) -> miette::Result<Pom> {
             }
             Ok(Event::Eof) => break,
             Err(e) => {
-                return Err(kargo_util::errors::KargoError::Generic {
-                    message: format!("Failed to parse POM XML: {e}"),
+                return Err(kargo_util::errors::KargoError::MavenMetadata {
+                    message: format!("failed to parse POM XML: {e}"),
                 }
                 .into());
             }

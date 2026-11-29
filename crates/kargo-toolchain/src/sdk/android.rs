@@ -169,8 +169,8 @@ pub async fn prompt_and_install_android_sdk(compile_sdk: u32) -> miette::Result<
             .items(&labels)
             .default(0)
             .interact()
-            .map_err(|e| KargoError::Generic {
-                message: format!("Prompt error: {e}"),
+            .map_err(|e| KargoError::Toolchain {
+                message: format!("could not read the Android SDK install prompt: {e}"),
             })?
     } else {
         ui::note("Android SDK not found (non-interactive, skipping)");

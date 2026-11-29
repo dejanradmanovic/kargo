@@ -138,13 +138,13 @@ impl GlobalConfig {
         let path = Self::default_path();
         if path.is_file() {
             let content = std::fs::read_to_string(&path).map_err(|e| {
-                kargo_util::errors::KargoError::Generic {
-                    message: format!("Failed to read global config: {e}"),
+                kargo_util::errors::KargoError::Config {
+                    message: format!("failed to read: {e}"),
                 }
             })?;
             toml::from_str(&content).map_err(|e| {
-                kargo_util::errors::KargoError::Generic {
-                    message: format!("Failed to parse global config: {e}"),
+                kargo_util::errors::KargoError::Config {
+                    message: format!("failed to parse: {e}"),
                 }
                 .into()
             })

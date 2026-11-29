@@ -9,8 +9,8 @@ pub async fn exec(template: &str) -> Result<()> {
     let manifest_path = cwd.join("Kargo.toml");
 
     if manifest_path.exists() {
-        return Err(KargoError::Generic {
-            message: "Kargo.toml already exists in this directory".to_string(),
+        return Err(KargoError::AlreadyExists {
+            what: "Kargo.toml".to_string(),
         }
         .into());
     }
@@ -21,13 +21,12 @@ pub async fn exec(template: &str) -> Result<()> {
         .unwrap_or("my-project");
 
     let registry = TemplateRegistry::new()?;
-    let tmpl = registry.get(template).ok_or_else(|| KargoError::Generic {
-        message: format!(
-            "Unknown template '{}'. Available: {}",
-            template,
-            registry.names().join(", ")
-        ),
-    })?;
+    let tmpl = registry
+        .get(template)
+        .ok_or_else(|| KargoError::UnknownTemplate {
+            name: template.to_string(),
+            available: registry.names().join(", "),
+        })?;
 
     let ctx = TemplateContext::new(name, DEFAULT_KOTLIN_VERSION);
     tmpl.render_core_only(&cwd, &ctx)?;
