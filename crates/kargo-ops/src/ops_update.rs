@@ -25,13 +25,72 @@ pub struct UpdateOptions {
     pub dry_run: bool,
 }
 
-struct UpdateEntry {
-    key: String,
-    group: String,
-    artifact: String,
-    old_version: String,
-    new_version: String,
-    section: String,
+/// One dependency that has a newer version available.
+pub struct UpdateEntry {
+    /// The key this dependency is written under in `Kargo.toml`.
+    pub key: String,
+    pub group: String,
+    pub artifact: String,
+    pub old_version: String,
+    pub new_version: String,
+    /// Which manifest section it came from: `dependencies`,
+    /// `dev-dependencies`, `package.kotlin`, or `target.<name>`.
+    pub section: String,
+}
+
+/// Whether `--dep <filter>` selects this dependency.
+///
+/// Accepts the manifest key, the bare artifact name, or a full
+/// `group:artifact` coordinate.
+pub fn dep_filter_matches(filter: &str, toml_key: &str, group: &str, artifact: &str) -> bool {
+    filter == toml_key || filter == artifact || filter == format!("{group}:{artifact}")
+}
+
+/// Render the one-line-per-update report.
+pub fn render_updates(updates: &[UpdateEntry], dry_run: bool) -> Vec<String> {
+    let verb = if dry_run { "would update" } else { "updated" };
+    updates
+        .iter()
+        .map(|u| {
+            let label = if u.section == "package.kotlin" {
+                "kotlin".to_string()
+            } else {
+                format!("{}:{}", u.group, u.artifact)
+            };
+            format!(
+                "{} {} {} -> {} [{}]",
+                verb, label, u.old_version, u.new_version, u.section
+            )
+        })
+        .collect()
+}
+
+/// Write the new versions into a parsed `Kargo.toml`.
+///
+/// `toml_edit` preserves comments and formatting, so the document is edited in
+/// place rather than re-serialized from the manifest types. An entry whose
+/// section is not one this understands is skipped: writing it to the wrong key
+/// would be worse than leaving it alone.
+pub fn apply_updates(doc: &mut DocumentMut, updates: &[UpdateEntry]) {
+    for u in updates {
+        let coord = format!("{}:{}:{}", u.group, u.artifact, u.new_version);
+        match u.section.as_str() {
+            "package.kotlin" => {
+                doc["package"]["kotlin"] = Item::Value(Value::from(u.new_version.clone()));
+            }
+            "dependencies" => {
+                doc["dependencies"][&u.key] = Item::Value(Value::from(coord));
+            }
+            "dev-dependencies" => {
+                doc["dev-dependencies"][&u.key] = Item::Value(Value::from(coord));
+            }
+            s if s.starts_with("target.") => {
+                let target = &s["target.".len()..];
+                doc["target"][target]["dependencies"][&u.key] = Item::Value(Value::from(coord));
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Update dependencies in `Kargo.toml` to their latest versions, then re-resolve.
@@ -58,11 +117,7 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
 
     for (toml_key, group, artifact, current_version, section) in declared {
         if let Some(ref filter) = opts.dep {
-            let matches = filter == &artifact
-                || filter == &toml_key
-                || filter == "kotlin"
-                || *filter == format!("{group}:{artifact}");
-            if !matches {
+            if !dep_filter_matches(filter, &toml_key, &group, &artifact) {
                 continue;
             }
         }
@@ -123,21 +178,8 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
         return Ok(());
     }
 
-    for u in &updates {
-        let arrow = if opts.dry_run {
-            "would update"
-        } else {
-            "updated"
-        };
-        let label = if u.section == "package.kotlin" {
-            "kotlin".to_string()
-        } else {
-            format!("{}:{}", u.group, u.artifact)
-        };
-        ui::note(&format!(
-            "{} {} {} -> {} [{}]",
-            arrow, label, u.old_version, u.new_version, u.section
-        ));
+    for line in render_updates(&updates, opts.dry_run) {
+        ui::note(&line);
     }
 
     if opts.dry_run {
@@ -157,27 +199,7 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
                 message: format!("Failed to parse Kargo.toml: {e}"),
             })?;
 
-    for u in &updates {
-        match u.section.as_str() {
-            "package.kotlin" => {
-                doc["package"]["kotlin"] = Item::Value(Value::from(u.new_version.clone()));
-            }
-            "dependencies" => {
-                let new_coord = format!("{}:{}:{}", u.group, u.artifact, u.new_version);
-                doc["dependencies"][&u.key] = Item::Value(Value::from(new_coord));
-            }
-            "dev-dependencies" => {
-                let new_coord = format!("{}:{}:{}", u.group, u.artifact, u.new_version);
-                doc["dev-dependencies"][&u.key] = Item::Value(Value::from(new_coord));
-            }
-            s if s.starts_with("target.") => {
-                let new_coord = format!("{}:{}:{}", u.group, u.artifact, u.new_version);
-                let target = &s["target.".len()..];
-                doc["target"][target]["dependencies"][&u.key] = Item::Value(Value::from(new_coord));
-            }
-            _ => {}
-        }
-    }
+    apply_updates(&mut doc, &updates);
 
     std::fs::write(&manifest_path, doc.to_string()).map_err(kargo_util::errors::KargoError::Io)?;
 
