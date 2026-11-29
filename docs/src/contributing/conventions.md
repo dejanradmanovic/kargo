@@ -151,11 +151,13 @@ Silencing a clippy lint needs a reason:
 [optional body]
 ```
 
-**Types:** `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`.
+**Types:** `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`. There is
+no `ci` or `build`: `chore` covers build configuration, dependencies and CI.
 
 **Scopes** are crate names minus the `kargo-` prefix: `cli`, `core`, `ops`,
 `maven`, `resolver`, `compiler`, `plugin`, `lint`, `toolchain`, `util`. Omit the
-scope for workspace-wide changes.
+scope for workspace-wide changes. Dependabot adds two of its own, `deps` and
+`deps-dev`, configured in `.github/dependabot.yml`.
 
 ```text
 feat(core): add flavor and variant types to manifest parsing
@@ -168,7 +170,34 @@ chore: update workspace dependencies
 Write the subject in the imperative mood and keep it under about 72 characters.
 The body is where "why" belongs.
 
+### How it is enforced
+
+`scripts/check-conventional-subject.sh` is the one implementation of the rule
+above. It reads the scope list out of `[workspace].members`, so adding a crate
+does not also mean editing the checker. Two things call it:
+
+| | Checks | When |
+|---|---|---|
+| `.githooks/commit-msg` | the message you are writing | `git commit` |
+| `.github/workflows/conventions.yml` | the pull request title | opened, edited, pushed to |
+
+The pull request title is the one that matters. Pull requests here are
+squash-merged, so the title — not your local commit subjects — becomes the commit
+that lands on `main`, and that is what [the changelog](releasing.md) is generated
+from. A title that fails the check can be fixed in place; editing it re-runs the
+check without needing an empty push.
+
+Run it yourself on anything:
+
+```bash
+scripts/check-conventional-subject.sh --subject "feat(core): add flavors"
+```
+
+`Revert "..."` titles pass as-is, since GitHub quotes a subject that already
+passed once.
+
 ## Next
 
 - [Testing](testing.md)
 - [Crate Architecture](architecture.md)
+- [Cutting a Release](releasing.md)

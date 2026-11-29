@@ -33,6 +33,12 @@ fix(core): handle empty source-set in manifest parsing
 docs: restructure the book around task-oriented guides
 ```
 
+Give your **pull request title** the same form. Pull requests are squash-merged,
+so the title is the commit that lands on `main` and the line that reaches the
+changelog; a CI check enforces it, and `scripts/check-conventional-subject.sh`
+is the same check you can run locally. The `commit-msg` hook applies it to your
+commits as you write them.
+
 Looking for something to work on? [Implementation
 Status](docs/src/status.md) lists what is built, what is partial, and what is
 not started.

@@ -52,12 +52,26 @@ previous cache as a starting point rather than a cold download of everything.
 
 ## Install once, if you can
 
-`cargo install` compiles Kargo from source on every run, which is slow. Options,
-best first:
+`cargo install` compiles Kargo from source on every run, which is slow. Download
+the [prebuilt binary](../getting-started/installation.md#download-a-prebuilt-binary)
+instead — one request, no toolchain, and the checksum comes with it:
 
-1. A prebuilt binary release — ⚪ planned, and the right answer once it exists.
-2. A container image with Kargo preinstalled.
-3. `cargo install` with the Cargo registry and target directory cached.
+```yaml
+      - name: Install Kargo
+        run: |
+          base=https://github.com/dejanradmanovic/kargo/releases/download/v0.2.0
+          asset=kargo-x86_64-unknown-linux-gnu.tar.gz
+          curl -fsSLO "$base/$asset"
+          curl -fsSLO "$base/sha256sums.txt"
+          sha256sum --ignore-missing --check sha256sums.txt
+          tar xzf "$asset"
+          install -Dm755 kargo /usr/local/bin/kargo
+```
+
+Pin the version rather than using `latest/download`, so a release cannot change
+what your pipeline runs. The alternatives, if no binary fits your platform: a
+container image with Kargo preinstalled, or `cargo install` with the Cargo
+registry and target directory cached.
 
 ```yaml
       - uses: Swatinem/rust-cache@v2        # caches the cargo install build

@@ -89,10 +89,32 @@ jobs:
           sha256sum kargo-* > sha256sums.txt
           cat sha256sums.txt
 
+      # The release notes are the CHANGELOG.md section for this tag, which
+      # release-plz wrote when it opened the release pull request. Falls back to
+      # GitHub's generated "What's Changed" list when there is no such section,
+      # which is what a tag pushed by hand gets.
+      - name: Extract release notes from the changelog
+        id: notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v want="## [$version]" '
+            index($0, want) == 1 { inside = 1; next }
+            inside && /^## \[/   { exit }
+            inside                { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ -s release-notes.md ]; then
+            echo "path=release-notes.md" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=No changelog section::CHANGELOG.md has no section for $version; falling back to generated notes."
+            echo "path=" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          generate_release_notes: true
+          # Exactly one of these is ever active: body_path is ignored when empty.
+          body_path: ${{ steps.notes.outputs.path }}
+          generate_release_notes: ${{ steps.notes.outputs.path == '' }}
           files: |
             artifacts/kargo-*
             artifacts/sha256sums.txt

@@ -34,6 +34,7 @@ git config core.hooksPath .githooks
 
 | Hook | Runs | Warm-cache cost |
 |---|---|---|
+| `commit-msg` | the [subject convention](conventions.md#commit-messages) | instant |
 | `pre-commit` | `cargo fmt --check`, `cargo clippy -- -D warnings` | ~10s |
 | `pre-push` | the above plus `cargo test --workspace` | ~25s |
 
@@ -86,7 +87,9 @@ same thing twice.
 3. Run the CI gates locally.
 4. Update the docs in the same PR — including
    [Implementation Status](../status.md) if you changed what works.
-5. Write a [conventional commit](conventions.md#commit-messages) subject.
+5. Write a [conventional commit](conventions.md#commit-messages) subject — and
+   give the *pull request* the same form. It is squash-merged, so the title is
+   what lands on `main`, and a CI check enforces it.
 
 A PR that implements a documented feature should flip its status marker. A PR that
 changes documented *behavior* should change the documentation. Both live in this
@@ -116,4 +119,5 @@ kargo build -v
   dependency rules
 - [Code Conventions](conventions.md) — error handling, logging, API style
 - [Testing](testing.md) — where tests go and what to cover
+- [Cutting a Release](releasing.md) — how a version, a changelog and a tag happen
 - [Working on the Docs](docs.md) — building the docs site locally

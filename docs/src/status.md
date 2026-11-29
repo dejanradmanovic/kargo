@@ -101,7 +101,7 @@ Last reviewed against the source tree at version **0.2.0**.
 | [Docker packaging](guide/packaging.md#docker) | ⚪ | |
 | [XCFramework packaging](guide/packaging.md#apple-frameworks) | ⚪ | |
 | [Artifact signing](guide/publishing.md#signing) | ⚪ | `[signing]` parses. |
-| Prebuilt binary releases | ⚪ | Install from source for now. |
+| [Prebuilt binary releases](getting-started/installation.md#download-a-prebuilt-binary) | 🟢 | Five targets plus `sha256sums.txt`, published with every release. |
 
 ## Extensibility and tooling
 
@@ -135,7 +135,7 @@ Phases are delivery order, not dates.
 | 7. Plugins and hooks | Hook lifecycle, subcommand discovery, script plugins | ⚪ Planned |
 | 8. Packaging | Fat JAR, Docker, XCFramework, signing, publishing | ⚪ Planned |
 | 9. Security and insight | Offline hardening, dependency insights, audit policy | ⚪ Planned |
-| 10. IDE and DX | `metadata`, LSP, `doctor`, `migrate`, completions, binary releases | ⚪ Planned |
+| 10. IDE and DX | `metadata`, LSP, `doctor`, `migrate`, completions | ⚪ Planned |
 
 ## Keeping this honest
 

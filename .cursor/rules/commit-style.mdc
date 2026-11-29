@@ -22,6 +22,8 @@ Use Conventional Commits:
 - `chore`: Build config, dependencies, CI
 - `perf`: Performance improvement
 
+There is no `ci` or `build` type: `chore` covers both.
+
 ## Scopes (by crate)
 - `cli`: kargo-cli
 - `core`: kargo-core
@@ -34,6 +36,8 @@ Use Conventional Commits:
 - `toolchain`: kargo-toolchain
 - `util`: kargo-util
 
+Dependabot adds `deps` and `deps-dev`.
+
 ## Examples
 ```
 feat(core): add flavor and variant types to manifest parsing
@@ -43,3 +47,9 @@ docs(cli): document --flavor and --variant flags
 test(core): add property interpolation edge cases
 chore: update workspace dependencies
 ```
+
+## Enforcement
+`scripts/check-conventional-subject.sh` implements this rule. `.githooks/commit-msg` applies it
+to the message you are writing, and `.github/workflows/conventions.yml` applies it to the pull
+request title. Give the pull request a conventional title: it is squash-merged, so the title is
+what lands on `main` and what `CHANGELOG.md` is generated from.
