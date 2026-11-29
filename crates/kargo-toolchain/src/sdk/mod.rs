@@ -28,7 +28,18 @@ fn extract_zip_to(zip_path: &Path, dest: &Path) -> miette::Result<()> {
         let mut entry = archive.by_index(i).map_err(|e| KargoError::Toolchain {
             message: format!("Zip entry error: {e}"),
         })?;
-        let out_path = dest.join(entry.mangled_name());
+        // See the note in `install::extract_zip`: reject escaping paths rather
+        // than rewriting them.
+        let Some(rel_path) = entry.enclosed_name() else {
+            return Err(KargoError::Toolchain {
+                message: format!(
+                    "{} contains an entry whose path escapes the archive root",
+                    zip_path.display()
+                ),
+            }
+            .into());
+        };
+        let out_path = dest.join(rel_path);
         if entry.is_dir() {
             fs::create_dir_all(&out_path).map_err(KargoError::Io)?;
         } else {

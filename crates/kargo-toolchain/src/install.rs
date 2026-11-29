@@ -138,7 +138,21 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> miette::Result<()> {
             message: format!("Zip entry error: {e}"),
         })?;
 
-        let out_path = dest.join(entry.mangled_name());
+        // `enclosed_name` rejects an entry whose path would escape the archive
+        // root instead of silently rewriting it the way `mangled_name` does, so
+        // a crafted toolchain archive fails the install rather than writing
+        // outside `dest`.
+        let Some(rel_path) = entry.enclosed_name() else {
+            return Err(KargoError::Toolchain {
+                message: format!(
+                    "{} contains an entry whose path escapes the archive root",
+                    zip_path.display()
+                ),
+            }
+            .into());
+        };
+
+        let out_path = dest.join(rel_path);
 
         if entry.is_dir() {
             fs::create_dir_all(&out_path).map_err(KargoError::Io)?;
@@ -193,4 +207,74 @@ fn flatten_single_child(dir: &Path) -> miette::Result<()> {
         fs::remove_dir_all(&tmp_name).map_err(KargoError::Io)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    /// Build a zip at `path` from `(entry name, contents)` pairs.
+    fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
+        let file = fs::File::create(path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        for (name, contents) in entries {
+            writer
+                .start_file(*name, SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(contents).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn extract_zip_writes_nested_entries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = tmp.path().join("kotlin.zip");
+        write_zip(
+            &archive,
+            &[
+                ("kotlinc/bin/kotlinc", b"#!/bin/sh\n"),
+                ("kotlinc/lib/kotlin-stdlib.jar", b"jar bytes"),
+            ],
+        );
+
+        let dest = tmp.path().join("out");
+        extract_zip(&archive, &dest).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(dest.join("kotlinc/bin/kotlinc")).unwrap(),
+            "#!/bin/sh\n",
+            "the extracted script should match what went into the archive"
+        );
+        assert!(
+            dest.join("kotlinc/lib/kotlin-stdlib.jar").is_file(),
+            "nested directories should be created on the way out"
+        );
+    }
+
+    #[test]
+    fn extract_zip_rejects_entry_escaping_the_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = tmp.path().join("evil.zip");
+        write_zip(&archive, &[("../escaped.txt", b"owned")]);
+
+        let dest = tmp.path().join("out");
+        let result = extract_zip(&archive, &dest);
+
+        assert!(
+            result.is_err(),
+            "an entry pointing outside the destination must not extract"
+        );
+        let message = format!("{:?}", result.unwrap_err());
+        assert!(
+            message.contains("escapes the archive root"),
+            "the error should name the reason, got: {message}"
+        );
+        assert!(
+            !tmp.path().join("escaped.txt").exists(),
+            "nothing should be written beside the destination directory"
+        );
+    }
 }
