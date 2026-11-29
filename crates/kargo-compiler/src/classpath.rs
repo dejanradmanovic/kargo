@@ -19,6 +19,13 @@ pub struct Classpath {
     /// JARs for annotation processors (KSP/KAPT) — only needed at build time,
     /// never included in runtime classpath or output JAR.
     pub processor_jars: Vec<PathBuf>,
+    /// The `ksp`-scoped subset of `processor_jars`.
+    pub ksp_jars: Vec<PathBuf>,
+    /// The `kapt`-scoped subset of `processor_jars`.
+    ///
+    /// KAPT and KSP each get only their own scope: a processor classpath that
+    /// carries the other tool's JARs changes which processors are discovered.
+    pub kapt_jars: Vec<PathBuf>,
 }
 
 /// Build the classpath from the lockfile and local cache.
@@ -32,7 +39,8 @@ pub fn assemble(project_root: &Path, lockfile: &Lockfile) -> Classpath {
     let cache = LocalCache::new(project_root);
     let mut compile_jars = Vec::new();
     let mut test_only_jars = Vec::new();
-    let mut processor_jars = Vec::new();
+    let mut ksp_jars = Vec::new();
+    let mut kapt_jars = Vec::new();
 
     for pkg in &lockfile.package {
         let jar_path = match cache.get_jar(&pkg.group, &pkg.name, &pkg.version, None) {
@@ -44,13 +52,19 @@ pub fn assemble(project_root: &Path, lockfile: &Lockfile) -> Classpath {
 
         match scope {
             "test" => test_only_jars.push(jar_path),
-            "ksp" | "kapt" => processor_jars.push(jar_path),
+            "ksp" => ksp_jars.push(jar_path),
+            "kapt" => kapt_jars.push(jar_path),
             _ => compile_jars.push(jar_path),
         }
     }
 
     compile_jars.sort();
     test_only_jars.sort();
+    ksp_jars.sort();
+    kapt_jars.sort();
+
+    let mut processor_jars = ksp_jars.clone();
+    processor_jars.extend(kapt_jars.iter().cloned());
     processor_jars.sort();
 
     let mut test_jars = compile_jars.clone();
@@ -60,6 +74,8 @@ pub fn assemble(project_root: &Path, lockfile: &Lockfile) -> Classpath {
         compile_jars,
         test_jars,
         processor_jars,
+        ksp_jars,
+        kapt_jars,
     }
 }
 
@@ -77,11 +93,12 @@ pub const STDLIB_RUNTIME_JARS: &[&str] = &[
     "kotlin-stdlib-jdk7.jar",
 ];
 
-/// Build a classpath string that includes the Kotlin stdlib JARs.
-///
-/// Appends the standard stdlib JARs from `kotlin_home/lib/` to the given JARs,
+/// Append the Kotlin stdlib JARs from `kotlin_home/lib/` to the given JARs,
 /// deduplicating by filename.
-pub fn classpath_string_with_stdlib(jars: &[PathBuf], kotlin_home: &Path) -> String {
+///
+/// The stdlib ships with the toolchain rather than being resolved, so anything
+/// that needs it on a classpath has to add it from there.
+pub fn with_stdlib(jars: &[PathBuf], kotlin_home: &Path) -> Vec<PathBuf> {
     let kotlin_lib = kotlin_home.join("lib");
     let mut all: Vec<PathBuf> = jars.to_vec();
     for name in STDLIB_JARS {
@@ -90,7 +107,12 @@ pub fn classpath_string_with_stdlib(jars: &[PathBuf], kotlin_home: &Path) -> Str
             all.push(jar);
         }
     }
-    to_classpath_string(&all)
+    all
+}
+
+/// Build a classpath string that includes the Kotlin stdlib JARs.
+pub fn classpath_string_with_stdlib(jars: &[PathBuf], kotlin_home: &Path) -> String {
+    to_classpath_string(&with_stdlib(jars, kotlin_home))
 }
 
 /// Join JAR paths into a classpath string suitable for `-classpath`.

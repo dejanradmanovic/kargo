@@ -256,7 +256,8 @@ async fn run_annotation_processing(
                 cache,
                 sources: all_kotlin_dirs,
                 library_jars: &ctx.classpath.compile_jars,
-                processor_scope_jars: &ctx.classpath.processor_jars,
+                processor_scope_jars: &ctx.classpath.ksp_jars,
+                all_processor_jars: &ctx.classpath.processor_jars,
                 kotlin_home: &ctx.preflight.toolchain.home,
                 jdk_home: &ctx.preflight.jdk.home,
                 project_dir: &ctx.project_dir,
@@ -307,13 +308,19 @@ async fn run_annotation_processing(
             cache,
             sources: main_sources,
             library_jars: &ctx.classpath.compile_jars,
-            processor_scope_jars: &ctx.classpath.processor_jars,
+            processor_scope_jars: &ctx.classpath.kapt_jars,
+            all_processor_jars: &ctx.classpath.processor_jars,
             kotlin_home: &ctx.preflight.toolchain.home,
             jdk_home: &ctx.preflight.jdk.home,
             project_dir: &ctx.project_dir,
             generated_dir: &ctx.generated_dir,
         };
-        let generated = plugins::run_kapt_pass(&kapt_ap, &ctx.profile)?;
+        let generated = plugins::run_kapt_pass(
+            &kapt_ap,
+            &ctx.profile,
+            &ctx.manifest.kapt_options,
+            &ctx.preflight.java_target,
+        )?;
         if generated && !opts.quiet {
             status("Running", "KAPT annotation processing");
         }
@@ -361,7 +368,7 @@ fn run_main_compilation(
         &mut compiler_args,
     );
 
-    let kapt_sources_dir = ctx.generated_dir.join("kapt").join("sources");
+    let kapt_sources_dir = plugins::KaptPaths::new(&ctx.generated_dir).sources;
     let has_kapt_java = kapt_sources_dir.is_dir() && plugins::walkdir_has_java(&kapt_sources_dir);
 
     let processor_jar_paths: Vec<PathBuf> = processors
@@ -434,6 +441,7 @@ fn run_main_compilation(
 
                 if has_kapt_java {
                     compile_kapt_java(
+                        processors,
                         &ctx.preflight.jdk.home,
                         &kapt_sources_dir,
                         &ctx.classes_dir,
@@ -583,7 +591,7 @@ fn package_jar(
     jar_path: &Path,
     main_class: Option<&str>,
 ) -> miette::Result<Option<PathBuf>> {
-    let jar_bin = jdk_home.join("bin").join("jar");
+    let jar_bin = kargo_toolchain::sdk::jdk_tool(jdk_home, "jar");
     if !jar_bin.is_file() {
         return Ok(None);
     }
@@ -682,7 +690,7 @@ fn run_ksp1_pass(
     let ksp_classes = ap.generated_dir.join("ksp").join("ksp1_classes");
     std::fs::create_dir_all(&ksp_classes).map_err(KargoError::Io)?;
 
-    let kotlinc = ap.kotlin_home.join("bin").join("kotlinc");
+    let kotlinc = kargo_toolchain::discovery::launcher(ap.kotlin_home, "kotlinc");
     let mut cmd = kargo_util::process::CommandBuilder::new(kotlinc.to_string_lossy().to_string());
 
     for arg in &ksp_args {
@@ -742,13 +750,14 @@ fn run_ksp1_pass(
 
 /// Compile KAPT-generated Java sources with `javac`.
 fn compile_kapt_java(
+    processors: &[plugins::ProcessorInfo],
     jdk_home: &Path,
     java_source_dir: &Path,
     classes_dir: &Path,
     classpath: &[PathBuf],
     java_target: &str,
 ) -> miette::Result<()> {
-    let javac = jdk_home.join("bin").join("javac");
+    let javac = kargo_toolchain::sdk::jdk_tool(jdk_home, "javac");
     if !javac.is_file() {
         return Err(KargoError::MissingTool {
             tool: "javac".to_string(),
@@ -791,8 +800,12 @@ fn compile_kapt_java(
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(KargoError::Compilation {
-            message: format!("javac failed on the KAPT-generated sources:\n{stderr}"),
+        ui::relay_stderr(&stderr);
+        // The sources are a processor's output, not anything the user wrote, so
+        // the processor is what a reader needs named here.
+        return Err(KargoError::AnnotationProcessing {
+            processor: plugins::kapt_processor_label(processors),
+            message: "the generated Java sources do not compile".into(),
         }
         .into());
     }
@@ -895,7 +908,7 @@ fn ap_inputs_max_mtime(
             .ok()
             .and_then(|m| m.modified().ok())
             .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
+            .map(|d| d.as_nanos() as u64)
             .unwrap_or(0)
     };
 
