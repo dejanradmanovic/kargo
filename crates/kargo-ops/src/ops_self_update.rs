@@ -170,25 +170,34 @@ async fn verify_download(info: &UpdateInfo, archive: &Path) -> miette::Result<()
     };
 
     let sums = fetch_checksums(url).await?;
-
-    let expected =
-        kargo_util::hash::checksum_in_sums(&sums, &info.asset_name).ok_or_else(|| {
-            KargoError::SelfUpdateIntegrity {
-                message: format!(
-                    "{CHECKSUMS_ASSET} for v{} has no usable row for {}.",
-                    info.latest, info.asset_name
-                ),
-            }
-        })?;
-
     let actual = kargo_util::hash::sha256_file(archive)?;
-    if actual != expected {
+
+    verify_against_sums(&sums, &info.asset_name, &actual, &info.latest)
+}
+
+/// The decision `verify_download` makes, with the two network calls and the
+/// file read lifted out. Split out so the rules that decide whether a binary
+/// gets installed are reachable from a test without an HTTP server.
+fn verify_against_sums(
+    sums: &str,
+    asset_name: &str,
+    archive_hash: &str,
+    version: &Version,
+) -> miette::Result<()> {
+    let expected = kargo_util::hash::checksum_in_sums(sums, asset_name).ok_or_else(|| {
+        KargoError::SelfUpdateIntegrity {
+            message: format!(
+                "{CHECKSUMS_ASSET} for v{version} has no usable row for {asset_name}."
+            ),
+        }
+    })?;
+
+    if archive_hash != expected {
         return Err(KargoError::SelfUpdateIntegrity {
             message: format!(
-                "{} does not match the checksum published for v{}.\n  \
+                "{asset_name} does not match the checksum published for v{version}.\n  \
                  expected: {expected}\n  \
-                 actual:   {actual}",
-                info.asset_name, info.latest
+                 actual:   {archive_hash}"
             ),
         }
         .into());
@@ -467,4 +476,79 @@ fn replace_binary(new_binary: &Path, current_exe: &Path) -> miette::Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HASH: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const ASSET: &str = "kargo-x86_64-unknown-linux-gnu.tar.gz";
+
+    fn version() -> Version {
+        Version::parse("0.3.0").expect("literal version parses")
+    }
+
+    fn sums() -> String {
+        format!(
+            "{HASH}  {ASSET}\n{}  kargo-x86_64-pc-windows-msvc.zip\n",
+            "b".repeat(64)
+        )
+    }
+
+    #[test]
+    fn verify_against_sums_accepts_a_matching_hash() {
+        assert!(verify_against_sums(&sums(), ASSET, HASH, &version()).is_ok());
+    }
+
+    #[test]
+    fn verify_against_sums_rejects_a_mismatch_naming_both_hashes() {
+        let actual = "c".repeat(64);
+        let err = verify_against_sums(&sums(), ASSET, &actual, &version())
+            .expect_err("a hash that is not the published one must not verify");
+        let msg = err.to_string();
+        assert!(
+            msg.contains(HASH) && msg.contains(&actual) && msg.contains(ASSET),
+            "the message has to name the asset and both hashes, so a corrupt download \
+             reads differently from the wrong row: {msg}"
+        );
+    }
+
+    #[test]
+    fn verify_against_sums_rejects_an_asset_with_no_row() {
+        let err = verify_against_sums(
+            &sums(),
+            "kargo-aarch64-apple-darwin.tar.gz",
+            HASH,
+            &version(),
+        )
+        .expect_err("an asset absent from sha256sums.txt cannot be verified");
+        assert!(err.to_string().contains(CHECKSUMS_ASSET), "got: {err}");
+    }
+
+    #[test]
+    fn verify_against_sums_rejects_a_malformed_row_rather_than_comparing_it() {
+        // `checksum_in_sums` discards a hash that is not 64 hex digits, so this
+        // reads as a missing row. The point is that it is never a silent pass.
+        let err = verify_against_sums(&format!("notahash  {ASSET}\n"), ASSET, HASH, &version())
+            .expect_err("a malformed row must not verify anything");
+        assert!(err.to_string().contains(CHECKSUMS_ASSET), "got: {err}");
+    }
+
+    #[tokio::test]
+    async fn verify_download_refuses_a_release_with_no_checksums_asset() {
+        let info = UpdateInfo {
+            current: Version::parse("0.2.0").expect("literal version parses"),
+            latest: version(),
+            asset_url: "https://example.invalid/kargo.tar.gz".to_string(),
+            asset_name: ASSET.to_string(),
+            checksums_url: None,
+        };
+        // Refused before the archive is read, so the path need not exist: a
+        // release with nothing to verify against fails on that alone.
+        let err = verify_download(&info, Path::new("does-not-exist"))
+            .await
+            .expect_err("no checksums asset means the update is unverifiable");
+        assert!(err.to_string().contains(CHECKSUMS_ASSET), "got: {err}");
+    }
 }
