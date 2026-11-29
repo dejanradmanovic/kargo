@@ -1,21 +1,12 @@
 //! KAPT (Kotlin Annotation Processing Tool) execution.
 //!
-//! KAPT runs as a `kotlinc` compiler plugin in `stubsAndApt` mode, one pass
-//! before the main compilation:
+//! One `kotlinc` pass in `stubsAndApt` mode before the main compilation: the
+//! plugin writes a Java stub per Kotlin source, javac runs the processors over
+//! the stubs, and what they generate lands in `generated/kapt/sources` for the
+//! main compilation to pick up.
 //!
-//! 1. The plugin generates a Java stub for every Kotlin source — a signature-
-//!    only `.java` file that javac can read.
-//! 2. javac runs the annotation processors over those stubs.
-//! 3. Whatever the processors generate lands in `generated/kapt/sources`, which
-//!    the main compilation adds to its source set.
-//!
-//! References to types that do not exist yet are expected during step 1 — a
-//! file importing `DaggerAppComponent` is the normal Dagger shape — so the pass
-//! runs over every source and lets `correctErrorTypes` reconcile the stubs
-//! against what the processors produced.
-//!
-//! KAPT is deprecated upstream in favour of KSP. Kargo runs it for processors
-//! that have not migrated; [`ksp`](super::ksp) is the path to prefer.
+//! KAPT is deprecated upstream in favour of [`ksp`](super::ksp), which is the
+//! path to prefer.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -34,9 +25,8 @@ pub struct KaptPaths {
     pub sources: PathBuf,
     /// Classes javac emitted while processing. Not used for the build output.
     pub classes: PathBuf,
-    /// Java stubs generated from the Kotlin sources. Kept for inspection —
-    /// they are what a processor actually sees, so they are the first thing to
-    /// look at when a processor misreads a declaration.
+    /// Java stubs generated from the Kotlin sources. Kept, because they are
+    /// what a processor sees when it misreads a declaration.
     pub stubs: PathBuf,
 }
 
@@ -90,9 +80,8 @@ pub fn run_kapt_pass(
         .into());
     }
 
-    // What `[kapt]` declares, plus everything the `kapt` scope pulled in for
-    // it. Processor discovery looks at these JARs and no others, so a KSP
-    // processor in the same build never runs as a javax one.
+    // Discovery looks at these and no others, so a KSP processor in the same
+    // build never runs as a javax one.
     let mut kapt_jars = declared_jars;
     for jar in ap.processor_scope_jars {
         if !kapt_jars.contains(jar) {
@@ -100,15 +89,10 @@ pub fn run_kapt_pass(
         }
     }
 
-    // The classpath the processors load from is wider, and each part of it is
-    // load-bearing. The other processor scopes, because a JAR two processors
-    // both need resolves into one scope (Dagger's KAPT processor loads
-    // `symbol-processing-api`, which a KSP processor puts in the `ksp` scope).
-    // The compile classpath, because a processor's own runtime dependency
-    // lands in `compile` whenever the project depends on it too — Dagger's
-    // annotations are the usual case. And the Kotlin stdlib, because a
-    // processor written in Kotlin needs it in its own classloader and it ships
-    // with the toolchain rather than being resolved.
+    // Loading is wider than discovery, and every part of it is load-bearing: a
+    // JAR two processors need resolves into one scope, a processor's own
+    // dependency often resolves as `compile`, and a processor written in Kotlin
+    // needs the stdlib that ships with the toolchain.
     let mut processor_classpath = kapt_jars.clone();
     for jar in ap.all_processor_jars.iter().chain(ap.library_jars) {
         if !processor_classpath.contains(jar) {
@@ -119,9 +103,8 @@ pub fn run_kapt_pass(
 
     let paths = KaptPaths::new(ap.generated_dir);
     for dir in [&paths.sources, &paths.classes, &paths.stubs] {
-        // Every KAPT pass is a full pass, so last pass's output is stale by
-        // definition. Left in place, a file generated for a declaration that
-        // has since been deleted keeps compiling into the build.
+        // Every pass is a full pass, so a file generated for a declaration that
+        // has since been deleted would otherwise keep compiling into the build.
         if dir.is_dir() {
             if let Err(e) = std::fs::remove_dir_all(dir) {
                 tracing::warn!("Failed to clear KAPT directory {}: {e}", dir.display());
@@ -144,17 +127,13 @@ pub fn run_kapt_pass(
     args.push(plugin_option("classes", &paths.classes.to_string_lossy()));
     args.push(plugin_option("stubs", &paths.stubs.to_string_lossy()));
     args.push(plugin_option("aptMode", "stubsAndApt"));
-    // Replace the `error.NonExistentClass` placeholders the stubs carry for
-    // not-yet-generated types with the real ones once processing has produced
-    // them. Without this, code that references generated types — the reason
-    // most projects reach for KAPT — fails to resolve.
+    // Without this, a reference to a generated type — the reason to reach for
+    // KAPT at all — stays an `error.NonExistentClass` stub and fails to resolve.
     args.push(plugin_option("correctErrorTypes", "true"));
-    // Report processor diagnostics against the Kotlin source they came from
-    // rather than the generated stub, which the user never wrote.
+    // Diagnostics against the Kotlin source, not the stub nobody wrote.
     args.push(plugin_option("mapDiagnosticLocations", "true"));
-    // Paired with the explicit `processors` list below, this is what keeps a
-    // javax processor registered by some unrelated dependency from running:
-    // only what `[kapt]` declares does.
+    // With the explicit `processors` list below, this is what keeps a processor
+    // some unrelated dependency registers from running.
     args.push(plugin_option("includeCompileClasspath", "false"));
 
     let processor_classes = discover_processor_classes(&kapt_jars);
@@ -184,8 +163,8 @@ pub fn run_kapt_pass(
         ));
     }
 
-    // `stubsAndApt` stops before code generation, so `-d` receives nothing that
-    // the build uses. kotlinc still insists on an output destination.
+    // `stubsAndApt` stops before code generation, so nothing the build uses
+    // lands here. kotlinc still insists on an output destination.
     let throwaway = ap.generated_dir.join("kapt").join("kapt_classes");
     if let Err(e) = std::fs::create_dir_all(&throwaway) {
         tracing::warn!(
@@ -206,9 +185,8 @@ pub fn run_kapt_pass(
     let kotlinc = kargo_toolchain::discovery::launcher(ap.kotlin_home, "kotlinc");
     tracing::debug!("kapt: {} {}", kotlinc.display(), args.join(" "));
 
-    // Via an argfile, not the command line: one `apclasspath` occurrence per
-    // JAR passes Windows' 8191-character command-line limit on a dependency
-    // set of a couple of dozen.
+    // An argfile, not the command line: one `apclasspath` per JAR passes
+    // Windows' 8191-character limit at about two dozen dependencies.
     let argfile = ap.generated_dir.join("kapt").join("kapt-args.txt");
     let rendered: Vec<String> = args.iter().map(|arg| argfile_line(arg)).collect();
     std::fs::write(&argfile, rendered.join("\n")).map_err(KargoError::Io)?;
@@ -252,11 +230,9 @@ pub fn run_kapt_pass(
 
 /// Render one argument for a `kotlinc` argfile.
 ///
-/// The parser splits on whitespace, and treats a backslash as a literal
-/// character outside quotes but as an escape inside them. So an argument
-/// containing a space — a path under `C:\\Program Files`, say — has to be
-/// quoted *and* have its backslashes doubled, and one without a space must not
-/// be quoted at all.
+/// The parser splits on whitespace and unescapes backslashes inside quotes but
+/// not outside, so an argument with a space has to be quoted *and* doubled, and
+/// one without must not be quoted at all.
 fn argfile_line(arg: &str) -> String {
     if !arg.chars().any(char::is_whitespace) {
         return arg.to_string();
@@ -300,10 +276,8 @@ fn discover_processor_classes(jars: &[PathBuf]) -> Vec<(String, PathBuf)> {
 
 /// Turn a failed KAPT pass into an error that names what failed.
 ///
-/// A processor error and a Kotlin error both come out of the same `kotlinc`
-/// invocation, so the output decides: anything that looks like it came from a
-/// processor is reported against that processor by name, and the rest is an
-/// ordinary compilation failure.
+/// A processor error and a Kotlin error come out of the same `kotlinc`
+/// invocation, so the output decides which of the two this was.
 fn classify_failure(
     output: &str,
     processors: &[&ProcessorInfo],
@@ -325,9 +299,8 @@ fn classify_failure(
 
 /// The line of output that best describes a processor failure, if any.
 ///
-/// javac relays processor diagnostics with its own `error:` prefix in front of
-/// the file position, so the text the processor actually wrote is whatever
-/// follows the *last* prefix on the line.
+/// javac prefixes a relayed diagnostic with its own `error:` and the file
+/// position, so what the processor wrote follows the *last* prefix on the line.
 fn processor_error_summary(output: &str) -> Option<String> {
     let mut tagged = None;
     let mut exception = None;
@@ -352,8 +325,8 @@ fn processor_error_summary(output: &str) -> Option<String> {
         if rest.is_empty() {
             continue;
         }
-        // Processors that tag their messages — Dagger, Room — put the tag
-        // first, which makes that line the one worth quoting.
+        // Dagger and Room tag their messages, so a tagged line is the one worth
+        // quoting.
         if tagged.is_none() && rest.starts_with('[') {
             tagged = Some(truncate(rest));
         }
@@ -392,9 +365,8 @@ fn attribute(
         }
     }
 
-    // A diagnostic that names the processor's own option namespace or artifact:
-    // `-Adagger.fastInit` is dagger-compiler reporting on itself. The longest
-    // match wins, so a specific artifact beats a shared group.
+    // A diagnostic that names an option namespace or artifact: `-Adagger.fastInit`
+    // is dagger-compiler. Longest match wins, so an artifact beats a group.
     let haystack = summary.to_ascii_lowercase();
     let mut best: Option<(usize, &&ProcessorInfo)> = None;
     for processor in processors {
@@ -421,8 +393,7 @@ fn attribute(
         return describe(processor);
     }
 
-    // Nothing in the output points at one of them. Naming the candidates still
-    // beats an unattributed javac failure.
+    // Nothing points at one of them; the candidates still beat no name at all.
     match processors {
         [only] => describe(only),
         many => many
@@ -435,9 +406,8 @@ fn attribute(
 
 /// A processor kapt could not load, as the error it is.
 ///
-/// kapt reports this as a warning and carries on to generate nothing, so the
-/// build fails much later with unresolved references to code that was never
-/// written. The usual cause is a JAR missing from the processor classpath.
+/// kapt warns and then generates nothing, so the build otherwise fails much
+/// later on references to code that was never written.
 fn unloadable_processor(
     output: &str,
     processors: &[&ProcessorInfo],
@@ -488,8 +458,8 @@ fn matches_token(processor: &ProcessorInfo, token: &str) -> bool {
     name.contains(&token) || artifact.contains(&token) || group.contains(&token)
 }
 
-/// Name the KAPT processors a build declared, for a failure that cannot be
-/// pinned on one of them — generated code that does not compile, say.
+/// Name the declared KAPT processors, for a failure that cannot be pinned on
+/// one of them — generated code that does not compile, say.
 pub fn kapt_processor_label(processors: &[ProcessorInfo]) -> String {
     let labels: Vec<String> = processors
         .iter()

@@ -186,10 +186,8 @@ pub enum KargoError {
 
     /// An annotation processor reported an error, or crashed.
     ///
-    /// Separate from [`Compilation`](KargoError::Compilation) because the
-    /// failing code is a processor the user declared, not the code they wrote:
-    /// naming it is the difference between a fixable report and an opaque
-    /// javac failure.
+    /// Separate from [`Compilation`](KargoError::Compilation) so the failure
+    /// can name the processor rather than read as an opaque javac error.
     #[error("{processor} failed during annotation processing: {message}")]
     #[diagnostic(
         code(kargo::annotation_processing),

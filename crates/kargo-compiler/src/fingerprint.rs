@@ -116,10 +116,6 @@ pub fn compute(unit: &CompilationUnit, kotlin_version: &str) -> Fingerprint {
 
 /// Compute the maximum modification time across all source files in a unit.
 /// Returns nanoseconds since the epoch, or 0 if no files have metadata.
-///
-/// Nanoseconds, not seconds: a file written in the same second as the previous
-/// build's marker would otherwise compare as unchanged, and annotation
-/// processing writes its output in the same second as the build that ran it.
 pub fn max_mtime(unit: &CompilationUnit) -> u64 {
     let mut max = 0u64;
     for src in &unit.sources {

@@ -33,17 +33,11 @@ pub struct ApContext<'a> {
     pub cache: &'a LocalCache,
     pub sources: &'a [PathBuf],
     pub library_jars: &'a [PathBuf],
-    /// JARs from this pass's own processor scope — `[ksp]` for a KSP pass,
-    /// `[kapt]` for a KAPT pass. Which processors a pass runs is decided from
-    /// these, so one tool never runs the other's processors.
+    /// JARs from this pass's own scope, `[ksp]` or `[kapt]`. Decides which
+    /// processors the pass runs.
     pub processor_scope_jars: &'a [PathBuf],
-    /// JARs from every processor scope.
-    ///
-    /// A coordinate carries a single scope in the lockfile, so a JAR that both
-    /// tools need — `symbol-processing-api`, which Dagger's KAPT processor
-    /// loads and KSP is built on — resolves into one scope and is missing from
-    /// the other. Classes load from all of them; see `processor_scope_jars`
-    /// for what that does *not* widen.
+    /// JARs from every processor scope. Classes load from all of them, because
+    /// a coordinate carries only one scope in the lockfile.
     pub all_processor_jars: &'a [PathBuf],
     pub kotlin_home: &'a Path,
     pub jdk_home: &'a Path,
