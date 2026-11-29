@@ -226,12 +226,15 @@ under test. A `#[cfg(unix)]` test is one CI matrix leg's worth of coverage.
 ## Coverage
 
 Coverage gates at **90% line coverage** across the workspace. Reproduce the CI
-measurement locally with the same flags the `Coverage` job uses:
+measurement locally with the same two steps the `Coverage` job uses:
 
 ```bash
 cargo llvm-cov --workspace \
   --ignore-filename-regex '(^|/)tests/' \
-  --fail-under-lines 90
+  --lcov --output-path lcov.raw.info
+
+scripts/filter-inline-test-coverage.sh \
+  --input lcov.raw.info --summary --fail-under-lines 90
 ```
 
 The `Coverage` job is a required status check, so falling below 90% blocks the

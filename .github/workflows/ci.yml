@@ -137,24 +137,63 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
+      # Duplicates the End-to-end job's setup because much of ops_build, the
+      # KSP/KAPT plugins and kargo-toolchain is unreachable without a real
+      # compiler. Same cache key, so whichever leg runs second restores warm.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Cache toolchains and sample dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.kargo
+            tests/projects/*/.kargo
+          key: kargo-e2e-${{ runner.os }}-${{ hashFiles('tests/projects/*/Kargo.toml', 'tests/projects/*/Kargo.lock') }}
+          restore-keys: kargo-e2e-${{ runner.os }}-
+      - name: Warm the sample dependency caches
+        run: |
+          cargo build -p kargo-cli
+          for sample in tests/projects/*/; do
+            (cd "$sample" && "$GITHUB_WORKSPACE/target/debug/kargo" fetch)
+          done
+      # `clean` plus repeated `--no-report` runs is how cargo-llvm-cov merges
+      # several invocations into one profile. The e2e targets need their own
+      # because they are opt-in behind KARGO_E2E and must be serialized.
+      - name: Reset coverage data
+        run: cargo llvm-cov clean --workspace
       - name: Run tests under instrumentation
-        run: cargo llvm-cov --workspace --no-report
+        run: cargo llvm-cov --no-report --workspace
+      - name: Run end-to-end tests under instrumentation
+        env:
+          KARGO_E2E: 1
+        run: |
+          cargo llvm-cov --no-report -p kargo-cli \
+            --test e2e_sample_projects -- --test-threads=1
+          cargo llvm-cov --no-report -p kargo-cli \
+            --test e2e_annotation_processing -- --test-threads=1
       # Reporting is split from the gate so that a threshold failure still
-      # leaves an lcov.info to upload. The regex keeps test targets out of the
-      # measurement and must stay in sync with codecov.yml's `ignore` list.
+      # leaves an lcov.info to upload. The regex drops test targets by path;
+      # the script drops the inline `#[cfg(test)]` modules a path cannot see.
+      # The regex must stay in sync with codecov.yml's `ignore` list.
       - name: Write coverage report
         run: |
           cargo llvm-cov report \
             --ignore-filename-regex '(^|/)tests/' \
-            --lcov --output-path lcov.info
+            --lcov --output-path lcov.raw.info
+          scripts/filter-inline-test-coverage.sh \
+            --input lcov.raw.info \
+            --output lcov.info \
+            --summary
       # Prints the per-file table before exiting non-zero, so a failure names
       # the files that are short instead of only the exit code. This job is a
       # required status check on `main`, so this is what blocks a merge.
       - name: Check coverage threshold
         run: |
-          cargo llvm-cov report \
-            --ignore-filename-regex '(^|/)tests/' \
-            --summary-only \
+          scripts/filter-inline-test-coverage.sh \
+            --input lcov.info \
+            --summary \
             --fail-under-lines 90
       # Runs even when the threshold check fails, so the comment and the
       # annotations can show which lines are missing. Guarded on the report
