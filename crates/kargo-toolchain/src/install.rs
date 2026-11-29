@@ -267,7 +267,10 @@ mod tests {
             result.is_err(),
             "an entry pointing outside the destination must not extract"
         );
-        let message = format!("{:?}", result.unwrap_err());
+        // `Display` on a miette Report is the plain message. `Debug` runs it
+        // through the graphical handler, which hard-wraps to the terminal width
+        // and would split this substring on a narrow one.
+        let message = result.unwrap_err().to_string();
         assert!(
             message.contains("escapes the archive root"),
             "the error should name the reason, got: {message}"
