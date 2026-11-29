@@ -21,6 +21,7 @@ pub struct AuditOptions {
 }
 
 /// A single vulnerability finding.
+#[derive(Debug, Clone)]
 pub struct Finding {
     pub id: String,
     pub summary: String,
@@ -107,7 +108,8 @@ struct OsvReference {
     url: String,
 }
 
-const OSV_BATCH_URL: &str = "https://api.osv.dev/v1/querybatch";
+/// The public OSV batch endpoint `audit` queries.
+pub const OSV_BATCH_URL: &str = "https://api.osv.dev/v1/querybatch";
 const BATCH_SIZE: usize = 1000;
 
 /// Scan all resolved dependencies for known vulnerabilities.
@@ -135,28 +137,8 @@ pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<(
         "Scanning {dep_count} dependencies for vulnerabilities..."
     ));
 
-    let mut all_findings: Vec<Finding> = Vec::new();
-
-    // Build queries in batches
-    for chunk in result.artifacts.chunks(BATCH_SIZE) {
-        let queries: Vec<OsvQuery> = chunk
-            .iter()
-            .map(|a| OsvQuery {
-                package: OsvPackage {
-                    name: format!("{}:{}", a.group, a.artifact),
-                    ecosystem: "Maven".to_string(),
-                },
-                version: a.version.clone(),
-            })
-            .collect();
-
-        let batch = OsvBatchQuery { queries };
-        let findings = query_osv_batch(&client, &batch, chunk).await?;
-        all_findings.extend(findings);
-    }
-
-    // Apply ignores
-    all_findings.retain(|f| !opts.ignore.contains(&f.id));
+    let all_findings =
+        scan_artifacts(&client, OSV_BATCH_URL, &result.artifacts, &opts.ignore).await?;
 
     sp.finish_and_clear();
 
@@ -167,9 +149,6 @@ pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<(
         );
         return Ok(());
     }
-
-    // Sort by severity (critical > high > moderate > low)
-    all_findings.sort_by_key(|a| std::cmp::Reverse(severity_rank(&a.severity)));
 
     for line in render_report(&all_findings, dep_count) {
         ui::data(&line);
@@ -233,19 +212,51 @@ fn exceeds_threshold(findings: &[Finding], threshold: &str) -> bool {
         .any(|f| severity_rank(&f.severity) >= threshold_rank)
 }
 
+/// Query OSV for every resolved artifact, drop the ignored IDs, and order the
+/// rest with the most severe first.
+///
+/// `osv_url` is a parameter rather than the constant so this can be driven
+/// against a local server; `audit` passes [`OSV_BATCH_URL`].
+pub async fn scan_artifacts(
+    client: &Client,
+    osv_url: &str,
+    artifacts: &[resolver::ResolvedArtifact],
+    ignore: &[String],
+) -> miette::Result<Vec<Finding>> {
+    let mut findings: Vec<Finding> = Vec::new();
+
+    for chunk in artifacts.chunks(BATCH_SIZE) {
+        let queries: Vec<OsvQuery> = chunk
+            .iter()
+            .map(|a| OsvQuery {
+                package: OsvPackage {
+                    name: format!("{}:{}", a.group, a.artifact),
+                    ecosystem: "Maven".to_string(),
+                },
+                version: a.version.clone(),
+            })
+            .collect();
+
+        let batch = OsvBatchQuery { queries };
+        findings.extend(query_osv_batch(client, osv_url, &batch, chunk).await?);
+    }
+
+    findings.retain(|f| !ignore.contains(&f.id));
+    findings.sort_by_key(|a| std::cmp::Reverse(severity_rank(&a.severity)));
+    Ok(findings)
+}
+
 async fn query_osv_batch(
     client: &Client,
+    osv_url: &str,
     batch: &OsvBatchQuery,
     artifacts: &[resolver::ResolvedArtifact],
 ) -> miette::Result<Vec<Finding>> {
-    let resp = client
-        .post(OSV_BATCH_URL)
-        .json(batch)
-        .send()
-        .await
-        .map_err(|e| kargo_util::errors::KargoError::Network {
+    let resp = client.post(osv_url).json(batch).send().await.map_err(|e| {
+        kargo_util::errors::KargoError::Network {
             message: format!("OSV API request failed: {e}"),
-        })?;
+        }
+    })?;
 
     if !resp.status().is_success() {
         return Err(kargo_util::errors::KargoError::Network {

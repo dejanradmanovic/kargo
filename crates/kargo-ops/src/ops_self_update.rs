@@ -68,6 +68,18 @@ pub enum UpdateCheck {
 
 /// Query GitHub Releases for the latest version and compare with `current`.
 pub async fn check_for_update(current_version: &str) -> miette::Result<UpdateCheck> {
+    check_for_update_from(GITHUB_API_BASE, current_version).await
+}
+
+/// [`check_for_update`] against a given API base.
+///
+/// The base is a parameter rather than the constant so the release lookup, the
+/// asset selection and the version comparison can be driven against a local
+/// server instead of GitHub.
+pub async fn check_for_update_from(
+    api_base: &str,
+    current_version: &str,
+) -> miette::Result<UpdateCheck> {
     let current: Version = current_version
         .trim_start_matches('v')
         .parse()
@@ -75,7 +87,7 @@ pub async fn check_for_update(current_version: &str) -> miette::Result<UpdateChe
             message: format!("cannot parse the running version `{current_version}`: {e}"),
         })?;
 
-    let release = fetch_latest_release().await?;
+    let release = fetch_latest_release(api_base).await?;
     let latest: Version = release
         .tag_name
         .trim_start_matches('v')
@@ -238,8 +250,8 @@ async fn fetch_checksums(url: &str) -> miette::Result<String> {
     })
 }
 
-async fn fetch_latest_release() -> miette::Result<GhRelease> {
-    let url = format!("{}/repos/{}/releases/latest", GITHUB_API_BASE, GITHUB_REPO);
+async fn fetch_latest_release(api_base: &str) -> miette::Result<GhRelease> {
+    let url = format!("{}/repos/{}/releases/latest", api_base, GITHUB_REPO);
 
     let client = reqwest::Client::builder()
         .user_agent("kargo-self-update")
@@ -941,6 +953,62 @@ mod tests {
         assert!(
             !current.with_extension("old").exists(),
             "the stale backup is cleaned up along with the new one"
+        );
+    }
+
+    // `fetch_checksums` is private and is the last thing between a downloaded
+    // archive and the running executable, so a failure here has to stay a
+    // failure rather than degrade to an unverified install.
+    #[tokio::test]
+    async fn fetch_checksums_returns_the_published_sums() {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path("/sha256sums.txt"))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_string(sums()))
+            .mount(&server)
+            .await;
+
+        let body = fetch_checksums(&format!("{}/sha256sums.txt", server.uri()))
+            .await
+            .expect("a 200 is a successful fetch");
+
+        assert_eq!(body, sums());
+    }
+
+    #[tokio::test]
+    async fn fetch_checksums_refuses_an_error_status() {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .respond_with(wiremock::ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+
+        let url = format!("{}/sha256sums.txt", server.uri());
+        let err = fetch_checksums(&url)
+            .await
+            .expect_err("a missing checksum file cannot be treated as an empty one");
+
+        let msg = err.to_string();
+        assert!(
+            msg.contains("404") && msg.contains(CHECKSUMS_ASSET),
+            "the message names the status and the file: {msg}"
+        );
+    }
+
+    #[tokio::test]
+    async fn fetch_checksums_refuses_an_unreachable_host() {
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("an ephemeral port");
+            listener.local_addr().expect("the bound address").port()
+        };
+
+        let err = fetch_checksums(&format!("http://127.0.0.1:{port}/sha256sums.txt"))
+            .await
+            .expect_err("there is nothing listening");
+
+        assert!(
+            err.to_string().contains("Cannot fetch"),
+            "an unverifiable download is an integrity failure: {err}"
         );
     }
 }
