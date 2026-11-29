@@ -85,3 +85,127 @@ fn extract_tarball_to(tar_gz_path: &Path, dest: &Path) -> miette::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Build a zip at `path` from `(entry name, contents)` pairs.
+    fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
+        use std::io::Write;
+        let file = fs::File::create(path).expect("the temp file is writable");
+        let mut writer = zip::ZipWriter::new(file);
+        for (name, contents) in entries {
+            writer
+                .start_file(*name, zip::write::SimpleFileOptions::default())
+                .expect("a zip entry can be started");
+            writer.write_all(contents).expect("a zip entry is writable");
+        }
+        writer.finish().expect("the zip can be finalised");
+    }
+
+    #[test]
+    fn extracting_a_zip_writes_every_entry_under_the_destination() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let archive = tmp.path().join("cmdline-tools.zip");
+        write_zip(
+            &archive,
+            &[
+                ("cmdline-tools/bin/sdkmanager", b"#!/bin/sh\n"),
+                ("cmdline-tools/lib/sdkmanager-classpath.jar", b"jar bytes"),
+            ],
+        );
+        let dest = tmp.path().join("out");
+
+        extract_zip_to(&archive, &dest).expect("a well-formed zip extracts");
+
+        assert_eq!(
+            fs::read_to_string(dest.join("cmdline-tools").join("bin").join("sdkmanager")).ok(),
+            Some("#!/bin/sh\n".to_string()),
+            "the extracted bytes have to match what went in"
+        );
+        assert!(
+            dest.join("cmdline-tools")
+                .join("lib")
+                .join("sdkmanager-classpath.jar")
+                .is_file(),
+            "nested directories are created on the way out"
+        );
+    }
+
+    #[test]
+    fn extracting_a_zip_refuses_an_entry_that_escapes_the_destination() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let archive = tmp.path().join("evil.zip");
+        write_zip(&archive, &[("../escaped.txt", b"owned")]);
+        let dest = tmp.path().join("out");
+
+        let err = extract_zip_to(&archive, &dest)
+            .expect_err("an entry pointing outside the destination must not extract");
+
+        assert!(
+            err.to_string().contains("escapes the archive root"),
+            "the message names the reason rather than a generic IO error: {err}"
+        );
+        assert!(
+            !tmp.path().join("escaped.txt").exists(),
+            "nothing may be written beside the destination directory"
+        );
+    }
+
+    #[test]
+    fn extracting_something_that_is_not_a_zip_fails() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let archive = tmp.path().join("truncated.zip");
+        fs::write(&archive, b"not a zip").expect("the temp file is writable");
+
+        let err = extract_zip_to(&archive, &tmp.path().join("out"))
+            .expect_err("a truncated download is not extractable");
+
+        assert!(err.to_string().contains("zip"), "got: {err}");
+    }
+
+    #[test]
+    fn extracting_a_missing_zip_fails() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        assert!(
+            extract_zip_to(&tmp.path().join("absent.zip"), tmp.path()).is_err(),
+            "there is nothing to extract"
+        );
+    }
+
+    #[test]
+    fn extracting_a_zip_creates_its_declared_directory_entries() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let archive = tmp.path().join("with-dirs.zip");
+        {
+            let file = fs::File::create(&archive).expect("the temp file is writable");
+            let mut writer = zip::ZipWriter::new(file);
+            writer
+                .add_directory("empty-dir/", zip::write::SimpleFileOptions::default())
+                .expect("a directory entry can be added");
+            writer.finish().expect("the zip can be finalised");
+        }
+        let dest = tmp.path().join("out");
+
+        extract_zip_to(&archive, &dest).expect("a zip of only directories extracts");
+
+        assert!(
+            dest.join("empty-dir").is_dir(),
+            "a directory entry has to become a directory, not a file"
+        );
+    }
+
+    #[test]
+    fn extracting_a_missing_tarball_fails() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        // `tar` itself reports the failure, so this covers the non-zero-status
+        // arm rather than the spawn one.
+        assert!(
+            extract_tarball_to(&tmp.path().join("absent.tar.gz"), &tmp.path().join("out")).is_err(),
+            "an archive that is not there cannot extract"
+        );
+    }
+}

@@ -344,3 +344,185 @@ fn dirs_home() -> Option<PathBuf> {
         .ok()
         .map(PathBuf::from)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Build an SDK fixture tree: platform directories, build-tools
+    /// directories, and optionally `cmdline-tools`.
+    fn sdk_tree(home: &Path, platforms: &[&str], build_tools: &[&str], cmdline: bool) {
+        for p in platforms {
+            fs::create_dir_all(home.join("platforms").join(p)).expect("writable");
+        }
+        for b in build_tools {
+            fs::create_dir_all(home.join("build-tools").join(b)).expect("writable");
+        }
+        if cmdline {
+            fs::create_dir_all(home.join("cmdline-tools").join("latest")).expect("writable");
+        }
+    }
+
+    // -- inventory_android_sdk ---------------------------------------------
+
+    #[test]
+    fn the_inventory_reads_platforms_and_build_tools_off_disk() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        sdk_tree(
+            tmp.path(),
+            &["android-34", "android-35"],
+            &["34.0.0", "35.0.0"],
+            true,
+        );
+
+        let info = inventory_android_sdk(tmp.path());
+
+        assert_eq!(info.home, tmp.path());
+        assert_eq!(info.installed_platforms, vec![34, 35]);
+        assert_eq!(
+            info.installed_build_tools,
+            vec!["34.0.0".to_string(), "35.0.0".to_string()]
+        );
+        assert!(info.has_cmdline_tools);
+    }
+
+    #[test]
+    fn the_inventory_sorts_platforms_numerically() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        // Directory order is arbitrary, and `android-9` sorts after `android-35`
+        // as a string, so only a numeric sort gives a usable list.
+        sdk_tree(
+            tmp.path(),
+            &["android-35", "android-9", "android-34"],
+            &[],
+            false,
+        );
+
+        let info = inventory_android_sdk(tmp.path());
+
+        assert_eq!(
+            info.installed_platforms,
+            vec![9, 34, 35],
+            "`has_platform` and the summary both read this list"
+        );
+    }
+
+    #[test]
+    fn the_inventory_ignores_directories_that_are_not_platforms() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        sdk_tree(
+            tmp.path(),
+            &[
+                "android-35",
+                "android-UpsideDownCake",
+                "sources",
+                "android-",
+            ],
+            &[],
+            false,
+        );
+
+        let info = inventory_android_sdk(tmp.path());
+
+        assert_eq!(
+            info.installed_platforms,
+            vec![35],
+            "a preview platform has no numeric level, and `sources` is not a \
+             platform at all"
+        );
+    }
+
+    #[test]
+    fn an_sdk_with_no_components_inventories_as_empty() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        let info = inventory_android_sdk(tmp.path());
+
+        assert!(
+            info.installed_platforms.is_empty() && info.installed_build_tools.is_empty(),
+            "an unreadable platforms/ directory is an empty inventory, not a failure"
+        );
+        assert!(
+            !info.has_cmdline_tools,
+            "without cmdline-tools there is no sdkmanager to install with"
+        );
+    }
+
+    #[test]
+    fn cmdline_tools_are_detected_on_their_own() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        sdk_tree(tmp.path(), &[], &[], true);
+
+        assert!(
+            inventory_android_sdk(tmp.path()).has_cmdline_tools,
+            "a freshly unpacked cmdline-tools has no platforms yet"
+        );
+    }
+
+    // -- sdkmanager_path ---------------------------------------------------
+
+    #[test]
+    fn the_sdkmanager_sits_under_cmdline_tools_latest_bin() {
+        let path = sdkmanager_path(Path::new("/android-sdk"));
+
+        assert!(
+            path.ends_with(Path::new("cmdline-tools").join("latest").join("bin").join(
+                if cfg!(windows) {
+                    "sdkmanager.bat"
+                } else {
+                    "sdkmanager"
+                }
+            )),
+            "the layout is what the Android cmdline-tools zip unpacks to: {path:?}"
+        );
+    }
+
+    #[test]
+    fn the_sdkmanager_takes_the_platform_launcher_suffix() {
+        let name = sdkmanager_path(Path::new("/sdk"))
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+
+        assert_eq!(
+            name.ends_with(".bat"),
+            cfg!(windows),
+            "only the Windows tools ship a .bat wrapper, got `{name}`"
+        );
+    }
+
+    // -- android_cmdline_tools_url -----------------------------------------
+
+    #[test]
+    fn the_cmdline_tools_url_names_this_platform() {
+        let Ok(url) = android_cmdline_tools_url() else {
+            // An unsupported OS is a legitimate error with no URL to check.
+            return;
+        };
+
+        assert!(
+            url.starts_with("https://dl.google.com/android/repository/"),
+            "got: {url}"
+        );
+        assert!(url.ends_with(".zip"), "got: {url}");
+        let expected_os = if cfg!(target_os = "macos") {
+            "mac"
+        } else if cfg!(target_os = "linux") {
+            "linux"
+        } else {
+            "win"
+        };
+        assert!(
+            url.contains(&format!("commandlinetools-{expected_os}-")),
+            "Google names the archive per platform, and the wrong one would \
+             download tools that cannot run: {url}"
+        );
+    }
+
+    #[test]
+    fn the_instruction_helper_formats_without_panicking() {
+        // Writes to stderr through `ui::note`; there is nothing else to assert.
+        print_android_sdk_instructions(35);
+    }
+}
