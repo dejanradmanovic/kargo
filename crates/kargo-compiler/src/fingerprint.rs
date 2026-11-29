@@ -115,18 +115,22 @@ pub fn compute(unit: &CompilationUnit, kotlin_version: &str) -> Fingerprint {
 // ---------------------------------------------------------------------------
 
 /// Compute the maximum modification time across all source files in a unit.
-/// Returns epoch seconds, or 0 if no files have metadata.
+/// Returns nanoseconds since the epoch, or 0 if no files have metadata.
+///
+/// Nanoseconds, not seconds: a file written in the same second as the previous
+/// build's marker would otherwise compare as unchanged, and annotation
+/// processing writes its output in the same second as the build that ran it.
 pub fn max_mtime(unit: &CompilationUnit) -> u64 {
     let mut max = 0u64;
     for src in &unit.sources {
         if let Ok(meta) = std::fs::metadata(src) {
             if let Ok(modified) = meta.modified() {
-                let secs = modified
+                let nanos = modified
                     .duration_since(SystemTime::UNIX_EPOCH)
-                    .map(|d| d.as_secs())
+                    .map(|d| d.as_nanos() as u64)
                     .unwrap_or(0);
-                if secs > max {
-                    max = secs;
+                if nanos > max {
+                    max = nanos;
                 }
             }
         }
@@ -148,11 +152,11 @@ fn dir_max_mtime(dir: &Path) -> u64 {
             max = max.max(dir_max_mtime(&path));
         } else if let Ok(meta) = path.metadata() {
             if let Ok(modified) = meta.modified() {
-                let secs = modified
+                let nanos = modified
                     .duration_since(SystemTime::UNIX_EPOCH)
-                    .map(|d| d.as_secs())
+                    .map(|d| d.as_nanos() as u64)
                     .unwrap_or(0);
-                max = max.max(secs);
+                max = max.max(nanos);
             }
         }
     }
