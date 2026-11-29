@@ -1,6 +1,6 @@
 //! Toolchain discovery: find installed Kotlin compilers and resolve binary paths.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use kargo_util::errors::KargoError;
 
@@ -16,15 +16,29 @@ pub struct ToolchainPaths {
     pub kotlin_native: Option<PathBuf>,
 }
 
+/// Path to a launcher in a Kotlin distribution's `bin/` directory.
+///
+/// Every launcher ships twice: an extensionless POSIX shell script and a `.bat`
+/// wrapper. Only the wrapper is a valid executable image on Windows, so
+/// spawning the extensionless name there fails with "not a valid Win32
+/// application" instead of running the compiler.
+pub fn launcher(kotlin_home: &Path, name: &str) -> PathBuf {
+    let bin = kotlin_home.join("bin");
+    if cfg!(windows) {
+        bin.join(format!("{name}.bat"))
+    } else {
+        bin.join(name)
+    }
+}
+
 impl ToolchainPaths {
     /// Build paths from a toolchain root directory.
     fn from_home(home: PathBuf, version: KotlinVersion) -> Self {
-        let bin = home.join("bin");
-        let kotlinc = bin.join("kotlinc");
+        let kotlinc = launcher(&home, "kotlinc");
 
         // kotlin-native ships as a separate download; it may or may not
         // be present inside the standard compiler distribution.
-        let native_candidate = bin.join("kotlinc-native");
+        let native_candidate = launcher(&home, "kotlinc-native");
         let kotlin_native = if native_candidate.exists() {
             Some(native_candidate)
         } else {

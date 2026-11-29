@@ -1027,14 +1027,14 @@ dependencies = [
 
 [[package]]
 name = "indicatif"
-version = "0.17.11"
+version = "0.18.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "183b3088984b400f4cfac3620d5e076c84da5364016b4f49473de574b2586235"
+checksum = "9433806cd6b4ec1aba79c021c7e4c58fb4c3b9977c085062e611ac929998fb0c"
 dependencies = [
- "console 0.15.11",
- "number_prefix",
+ "console 0.16.6",
  "portable-atomic",
  "unicode-width 0.2.3",
+ "unit-prefix",
  "web-time",
 ]
 
@@ -1114,7 +1114,7 @@ dependencies = [
 
 [[package]]
 name = "kargo-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -1135,7 +1135,7 @@ dependencies = [
 
 [[package]]
 name = "kargo-compiler"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "globset",
  "kargo-core",
@@ -1157,7 +1157,7 @@ dependencies = [
 
 [[package]]
 name = "kargo-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kargo-util",
  "miette",
@@ -1173,7 +1173,7 @@ dependencies = [
 
 [[package]]
 name = "kargo-lint"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kargo-core",
  "kargo-util",
@@ -1187,7 +1187,7 @@ dependencies = [
 
 [[package]]
 name = "kargo-maven"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "indicatif",
  "kargo-core",
@@ -1209,7 +1209,7 @@ dependencies = [
 
 [[package]]
 name = "kargo-ops"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "indicatif",
  "kargo-compiler",
@@ -1236,7 +1236,7 @@ dependencies = [
 
 [[package]]
 name = "kargo-plugin"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kargo-core",
  "kargo-util",
@@ -1250,7 +1250,7 @@ dependencies = [
 
 [[package]]
 name = "kargo-resolver"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kargo-core",
  "kargo-maven",
@@ -1268,7 +1268,7 @@ dependencies = [
 
 [[package]]
 name = "kargo-toolchain"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "console 0.16.6",
  "dialoguer",
@@ -1291,7 +1291,7 @@ dependencies = [
 
 [[package]]
 name = "kargo-util"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "console 0.16.6",
  "globset",
@@ -1481,9 +1481,9 @@ checksum = "61807f77802ff30975e01f4f071c8ba10c022052f98b3294119f3e615d13e5be"
 
 [[package]]
 name = "notify"
-version = "8.2.2"
+version = "9.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c41a04a5f59df9322cc657286dd2d79f90816119b22c5f847607c850110205ab"
+checksum = "5482d5bd11b91a337521980e5d52fe115bdccfb4c217099daaf0abd69159dc4e"
 dependencies = [
  "bitflags",
  "inotify",
@@ -1496,6 +1496,7 @@ dependencies = [
  "objc2-core-services",
  "walkdir",
  "windows-sys 0.61.2",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -1530,12 +1531,6 @@ checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
 ]
-
-[[package]]
-name = "number_prefix"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "830b246a0e5f20af87141b25c173cd1b609bd7779a4617d6ec582abaf90870f3"
 
 [[package]]
 name = "objc2-core-foundation"
@@ -2721,6 +2716,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
+name = "unit-prefix"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "81e544489bf3d8ef66c953931f56617f423cd4b5494be343d9b9d3dda037b9a3"
+
+[[package]]
 name = "untrusted"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3022,6 +3023,12 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "xxhash-rust"
+version = "0.8.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "yoke"

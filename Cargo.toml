@@ -14,7 +14,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.91"
 license = "MIT OR Apache-2.0"
@@ -60,12 +60,12 @@ semver = { version = "1", features = ["serde"] }
 petgraph = "0.8"
 
 # Terminal UI
-indicatif = "0.17"
+indicatif = "0.18"
 console = "0.16"
 dialoguer = "0.11"
 
 # File watching
-notify = "8"
+notify = "9"
 
 # Glob patterns
 globset = "0.4"

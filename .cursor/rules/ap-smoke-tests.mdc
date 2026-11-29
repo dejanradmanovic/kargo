@@ -1,17 +1,23 @@
 ---
-description: Always run smoke tests on ksp-sample and kapt-sample after changing KSP/KAPT code
+description: Always run the end-to-end annotation processing suite after changing KSP/KAPT code
 globs: ["crates/kargo-compiler/src/plugins/ksp.rs", "crates/kargo-compiler/src/plugins/kapt.rs", "crates/kargo-compiler/src/plugins/mod.rs", "crates/kargo-ops/src/ops_build.rs"]
 ---
 
 # AP Smoke Tests
 
-After any change to KSP or KAPT logic, always build **and run** both test projects before considering the work done:
+After any change to KSP or KAPT logic, always run the end-to-end suite before considering the work done. It builds **and runs** the sample projects:
 
 ```bash
-cd tests/projects/ksp-sample && ../../../target/debug/kargo run
+cargo build
+KARGO_E2E=1 cargo test -p kargo-cli --test e2e_annotation_processing
+```
+
+It is opt-in because it needs Maven Central, a Kotlin toolchain, and a JDK; `cargo test` alone does not cover this path.
+
+Three samples back it: `ksp-sample` (Koin through KSP), `kapt-sample` (Dagger through KAPT), and `mixed-ap-sample` (both in one build). To drive one by hand:
+
+```bash
 cd tests/projects/kapt-sample && ../../../target/debug/kargo run
 ```
 
-Build the kargo binary first with `cargo build` if needed.
-
-Both must complete with exit code 0 and produce expected output. If either fails, investigate and fix before proceeding.
+Each must complete with exit code 0 and produce expected output. If one fails, investigate and fix before proceeding.

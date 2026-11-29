@@ -132,6 +132,18 @@ pub enum KargoError {
     )]
     Checksum { message: String },
 
+    /// A self-update download could not be verified against the checksums the
+    /// release publishes. Distinct from `Checksum`, whose next step is to clear
+    /// the artifact cache: here there is nothing cached, the file is a binary
+    /// about to replace the running one, and the only safe move is not to
+    /// install it.
+    #[error("{message}")]
+    #[diagnostic(
+        code(kargo::self_update_integrity),
+        help("The update was not installed. Download it yourself from https://github.com/dejanradmanovic/kargo/releases/latest and check it against sha256sums.txt before replacing the binary")
+    )]
+    SelfUpdateIntegrity { message: String },
+
     /// Network request or download failed.
     #[error("Network error: {message}")]
     #[diagnostic(
@@ -171,6 +183,17 @@ pub enum KargoError {
         help("Fix the diagnostics printed above; `kargo check` re-runs the type-check alone")
     )]
     Compilation { message: String },
+
+    /// An annotation processor reported an error, or crashed.
+    ///
+    /// Separate from [`Compilation`](KargoError::Compilation) so the failure
+    /// can name the processor rather than read as an opaque javac error.
+    #[error("{processor} failed during annotation processing: {message}")]
+    #[diagnostic(
+        code(kargo::annotation_processing),
+        help("Fix the processor diagnostics printed above. {processor} is declared in Kargo.toml; `kargo tree` shows what it pulls in")
+    )]
+    AnnotationProcessing { processor: String, message: String },
 
     /// Tests ran and did not pass.
     #[error("{message}")]
@@ -242,15 +265,18 @@ impl KargoError {
 
             Self::Resolution { .. } | Self::DependencyNotFound { .. } => EXIT_RESOLUTION,
 
-            Self::Network { .. } | Self::MavenMetadata { .. } | Self::Checksum { .. } => {
-                EXIT_NETWORK
-            }
+            Self::Network { .. }
+            | Self::MavenMetadata { .. }
+            | Self::Checksum { .. }
+            | Self::SelfUpdateIntegrity { .. } => EXIT_NETWORK,
 
             Self::Toolchain { .. } | Self::MissingTool { .. } | Self::ProcessSpawn { .. } => {
                 EXIT_TOOLCHAIN
             }
 
-            Self::Compilation { .. } | Self::TestFailure { .. } => EXIT_BUILD,
+            Self::Compilation { .. }
+            | Self::AnnotationProcessing { .. }
+            | Self::TestFailure { .. } => EXIT_BUILD,
 
             // The program's own status, so `kargo run` is transparent to a
             // caller that checks `$?`. Zero would read as success, so a child

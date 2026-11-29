@@ -9,3 +9,77 @@ fn classpath_string_format() {
     assert!(s.contains("/a/b.jar"));
     assert!(s.contains("/c/d.jar"));
 }
+
+/// `assemble` reads JARs out of a project's own cache, so a fixture has to put
+/// files where the cache expects them.
+fn cached_jar(root: &std::path::Path, group: &str, artifact: &str, version: &str) {
+    let dir = root
+        .join(".kargo")
+        .join("dependencies")
+        .join(group.replace('.', "/"))
+        .join(artifact)
+        .join(version);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(format!("{artifact}-{version}.jar")), b"jar").unwrap();
+}
+
+fn locked(group: &str, name: &str, scope: &str) -> kargo_core::lockfile::LockedPackage {
+    kargo_core::lockfile::LockedPackage {
+        name: name.to_string(),
+        group: group.to_string(),
+        version: "1.0.0".to_string(),
+        checksum: None,
+        source: None,
+        scope: Some(scope.to_string()),
+        targets: Vec::new(),
+        dependencies: Vec::new(),
+    }
+}
+
+#[test]
+fn assemble_separates_the_two_processor_scopes() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+
+    for name in ["lib", "junit-ish", "ksp-processor", "kapt-processor"] {
+        cached_jar(root, "com.example", name, "1.0.0");
+    }
+
+    let lockfile = kargo_core::lockfile::Lockfile {
+        package: vec![
+            locked("com.example", "lib", "compile"),
+            locked("com.example", "junit-ish", "test"),
+            locked("com.example", "ksp-processor", "ksp"),
+            locked("com.example", "kapt-processor", "kapt"),
+        ],
+    };
+
+    let cp = kargo_compiler::classpath::assemble(root, &lockfile);
+
+    let names = |jars: &[std::path::PathBuf]| -> Vec<String> {
+        jars.iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+            .collect()
+    };
+
+    assert_eq!(
+        names(&cp.compile_jars),
+        vec!["lib-1.0.0.jar"],
+        "a processor JAR must never reach the compile classpath"
+    );
+    assert_eq!(
+        names(&cp.ksp_jars),
+        vec!["ksp-processor-1.0.0.jar"],
+        "ksp_jars should hold only the ksp scope"
+    );
+    assert_eq!(
+        names(&cp.kapt_jars),
+        vec!["kapt-processor-1.0.0.jar"],
+        "kapt_jars should hold only the kapt scope"
+    );
+    assert_eq!(
+        names(&cp.processor_jars),
+        vec!["kapt-processor-1.0.0.jar", "ksp-processor-1.0.0.jar"],
+        "processor_jars should be the union of both processor scopes"
+    );
+}

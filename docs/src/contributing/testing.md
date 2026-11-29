@@ -28,7 +28,7 @@ an answer in five seconds.
 | `crates/<crate>/src/**` inline | Tests that touch non-`pub` items |
 | `crates/<crate>/tests/` | Everything else: public API, fixture-driven cases, CLI behavior |
 | `tests/fixtures/` | Sample manifests and mock repository data, shared across crates |
-| `tests/projects/` | Whole sample projects for end-to-end runs (no runner wired up yet) |
+| `tests/projects/` | Whole sample projects, driven by the [end-to-end suite](#end-to-end-runs) |
 
 Two things worth knowing about that table:
 
@@ -47,8 +47,7 @@ the compiler is enforcing for you.
 Do not convert existing tests as a drive-by. A PR that moves tests and changes
 behavior is one nobody can review — move them in a PR that does nothing else.
 Both conventions are fully converted: nothing in the tree carries a `test_` prefix,
-and the only inline test mods left are the four that reach a private helper
-(`build_cache.rs`, `checksum.rs`, `ops_update.rs`, `resolver.rs`).
+and every inline test mod left in the tree is one that reaches a private helper.
 
 ## Fixtures
 
@@ -147,6 +146,28 @@ fails on an airplane and flakes in CI.
 
 `kargo audit` is the exception: it queries OSV live, so its tests cover request
 construction and response parsing rather than end-to-end behavior.
+
+## End-to-end runs
+
+`crates/kargo-cli/tests/e2e_annotation_processing.rs` is the other exception,
+and the only test target that is allowed to be: annotation processing cannot be
+mocked into a meaningful test, because the thing under test is whether a real
+processor's output lands where the compiler can use it. It builds and runs the
+sample projects in `tests/projects/`, so it needs Maven Central, a Kotlin
+toolchain, and a JDK.
+
+That makes it opt-in, and `cargo test` skips it with a note:
+
+```bash
+KARGO_E2E=1 cargo test -p kargo-cli --test e2e_annotation_processing
+```
+
+Each test copies its sample into a temporary directory — including the sample's
+`.kargo/` dependency cache, so a developer who has run the samples once pays no
+download — and asserts on the generated sources, the stubs, and the program's
+own output. Run it after any change to `crates/kargo-compiler/src/plugins/` or
+to the annotation-processing phase of `kargo-ops`; `cargo test` alone does not
+cover that path.
 
 ## Platform-specific code
 

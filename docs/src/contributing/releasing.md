@@ -104,6 +104,11 @@ a crate. In practice that is the same set of commits the skip list above already
 drops, but it is why the release pull request is worth reading rather than
 rubber-stamping: generating the notes into a reviewable diff, instead of at tag
 time, is what makes a wrong line fixable before anyone sees it.
+> **Check the diff, don't trust it.** release-plz attributes a commit to a crate
+> by the files it touches, and on this workspace it has been observed to leave
+> commits out. Reviewing the `CHANGELOG.md` diff in the release pull request is
+> therefore part of releasing, not a formality — and it is why generating the
+> notes into a reviewable pull request is better than generating them at tag time.
 
 ## The token
 

@@ -25,7 +25,7 @@ These work on every command.
 | 4 | Dependency resolution failed |
 | 5 | Network or repository failure |
 | 6 | Missing or unusable toolchain |
-| 101 | Compilation or test failure |
+| 101 | Compilation, annotation processing, or test failure |
 
 `kargo run` exits with the status of the program it ran.
 
@@ -346,6 +346,11 @@ kargo self clean
 
 `info` prints versions, config paths, and cache sizes. `clean` removes unused
 toolchains and stale cache entries.
+
+`update` replaces the running binary with the newest release, after checking the
+download against the release's published checksums. If it cannot verify the
+download it installs nothing and leaves the current binary in place.
+`--check` only reports whether a newer version exists.
 
 ## kargo lint
 

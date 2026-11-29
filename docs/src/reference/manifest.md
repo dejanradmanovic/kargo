@@ -18,7 +18,7 @@ output is byte-stable.
 | [`[flavor.<name>.dependencies]`](#flavornamedependencies) | 🟡 Parsed, not applied |
 | [`[plugins]`](#plugins) | 🟢 Active |
 | [`[ksp]`](#ksp) / [`[ksp-options]`](#ksp-options) | 🟢 Active |
-| [`[kapt]`](#kapt) / [`[kapt-options]`](#kapt-options) | 🟡 Active, less exercised |
+| [`[kapt]`](#kapt) / [`[kapt-options]`](#kapt-options) | 🟢 Active |
 | [`[build-config]`](#build-config) | 🟢 Active |
 | [`[compose]`](#compose) | ⚪ Parsed |
 | [`[flavors]`](#flavors) | 🟡 Parsed, not applied |
@@ -196,14 +196,25 @@ KAPT annotation processors, for libraries that have not moved to KSP.
 
 ```toml
 [kapt]
-dagger-compiler = "com.google.dagger:dagger-compiler:2.50"
+dagger-compiler = "com.google.dagger:dagger-compiler:2.59.2"
 ```
+
+Only what this section declares runs. Generated sources land in
+`build/<target>/<profile>/generated/kapt/sources` and join the main compile; the
+Java stubs the processors read stay in `generated/kapt/stubs`.
+
+Every pass is a full pass — there is no incremental KAPT — and kapt's own
+`javacOption` has no manifest key. KAPT is deprecated upstream, so prefer
+[`[ksp]`](#ksp) when a processor offers both.
 
 ## `[kapt-options]`
 
+Options for the KAPT processors, passed as `-A<key>=<value>` the same way a
+`javac` invocation would pass them.
+
 ```toml
 [kapt-options]
-dagger.fastInit = "enabled"
+"dagger.fastInit" = "enabled"
 ```
 
 ## `[build-config]`

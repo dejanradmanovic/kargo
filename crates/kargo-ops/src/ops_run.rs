@@ -67,7 +67,7 @@ pub async fn run(
     }
 
     let classpath_str = cp_parts.join(if cfg!(windows) { ";" } else { ":" });
-    let java_bin = preflight.jdk.home.join("bin").join("java");
+    let java_bin = kargo_toolchain::sdk::jdk_tool(&preflight.jdk.home, "java");
 
     ui::status("Running", &main_class);
     ui::detail(&format!("java: {}", java_bin.display()));

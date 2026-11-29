@@ -127,10 +127,9 @@ Hard constraints:
 no, it goes in `crates/<crate>/tests/`, which cargo compiles as a separate crate linking yours
 the way a real consumer does.
 
-The tree matches this now. Four files under `crates/*/src/` keep an inline test mod —
-`kargo-compiler/src/build_cache.rs`, `kargo-maven/src/checksum.rs`, `kargo-ops/src/ops_update.rs`,
-and `kargo-resolver/src/resolver.rs` — and each one is there because the tests reach a private
-helper. Everything else lives in `crates/<crate>/tests/`, so that is where a new test goes
+The tree matches this now. The handful of files under `crates/*/src/` that keep an inline test
+mod are each there because the tests reach a private helper; `grep -rl "mod tests" crates/*/src`
+lists them. Everything else lives in `crates/<crate>/tests/`, so that is where a new test goes
 unless it genuinely needs private access.
 
 - The repo root has no test tier. The root `Cargo.toml` is a virtual workspace, so cargo
@@ -141,7 +140,10 @@ unless it genuinely needs private access.
   scenario, named descriptively (`simple-jvm.toml`, `with-flavors.toml`,
   `invalid-missing-name.toml`). A data directory, not a test target.
 - Sample projects for end-to-end runs: `tests/projects/` (`jvm-sample`, `ksp-sample`,
-  `kapt-sample`). No runner is wired up to these yet.
+  `kapt-sample`, `mixed-ap-sample`), driven by
+  `crates/kargo-cli/tests/e2e_annotation_processing.rs`. That target is the one place allowed
+  to touch the network, and it is opt-in: `KARGO_E2E=1 cargo test -p kargo-cli --test
+  e2e_annotation_processing`. `cargo test` skips it with a note.
 
 **What to cover**
 

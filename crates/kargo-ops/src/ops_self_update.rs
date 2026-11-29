@@ -15,6 +15,12 @@ use kargo_util::ui;
 const GITHUB_REPO: &str = "dejanradmanovic/kargo";
 const GITHUB_API_BASE: &str = "https://api.github.com";
 
+/// The one checksum file a release publishes, covering every platform asset.
+/// Written by the `Generate checksums` step in `.github/workflows/release.yml`;
+/// the names in it are bare filenames, because `sha256sum` is run from inside
+/// the directory holding the archives.
+const CHECKSUMS_ASSET: &str = "sha256sums.txt";
+
 // -----------------------------------------------------------------------
 // GitHub API types
 // -----------------------------------------------------------------------
@@ -42,6 +48,9 @@ pub struct UpdateInfo {
     pub latest: Version,
     pub asset_url: String,
     pub asset_name: String,
+    /// `None` when the release publishes no `sha256sums.txt`, which
+    /// `apply_update` refuses to install over.
+    pub checksums_url: Option<String>,
 }
 
 /// Result of a version check.
@@ -101,11 +110,18 @@ pub async fn check_for_update(current_version: &str) -> miette::Result<UpdateChe
             ),
         })?;
 
+    let checksums_url = release
+        .assets
+        .iter()
+        .find(|a| a.name == CHECKSUMS_ASSET)
+        .map(|a| a.browser_download_url.clone());
+
     Ok(UpdateCheck::Available(UpdateInfo {
         current,
         latest,
         asset_url: asset.browser_download_url.clone(),
         asset_name: asset.name.clone(),
+        checksums_url,
     }))
 }
 
@@ -119,28 +135,8 @@ pub async fn apply_update(info: &UpdateInfo) -> miette::Result<()> {
     ui::status("Downloading", &format!("Kargo {}", info.latest));
     kargo_toolchain::download::download_file(&info.asset_url, &archive_path).await?;
 
-    let checksum_url = format!("{}.sha256", info.asset_url);
-    match reqwest::get(&checksum_url).await {
-        Ok(resp) if resp.status().is_success() => {
-            if let Ok(expected) = resp.text().await {
-                let expected = expected.split_whitespace().next().unwrap_or("").to_string();
-                if !expected.is_empty() {
-                    let actual = kargo_util::hash::sha256_file(&archive_path)?;
-                    if actual != expected {
-                        return Err(KargoError::Checksum {
-                            message: format!(
-                                "Checksum mismatch for the downloaded update: expected {expected}, got {actual}"
-                            ),
-                        }
-                        .into());
-                    }
-                }
-            }
-        }
-        _ => {
-            tracing::warn!("Could not verify checksum for downloaded update");
-        }
-    }
+    ui::status("Verifying", &info.asset_name);
+    verify_download(info, &archive_path).await?;
 
     let new_binary = extract_binary(&archive_path, tmp_dir.path())?;
 
@@ -153,6 +149,94 @@ pub async fn apply_update(info: &UpdateInfo) -> miette::Result<()> {
 // -----------------------------------------------------------------------
 // Internals
 // -----------------------------------------------------------------------
+
+/// Check the downloaded archive against the release's `sha256sums.txt`.
+///
+/// Every failure here is an error, never a warning. This runs between the
+/// download and `replace_binary`, so it is the only thing standing between a
+/// file fetched over the network and the executable that is running; a warning
+/// nobody reads would leave the update unverified in practice.
+async fn verify_download(info: &UpdateInfo, archive: &Path) -> miette::Result<()> {
+    let Some(url) = info.checksums_url.as_deref() else {
+        return Err(KargoError::SelfUpdateIntegrity {
+            message: format!(
+                "Release v{} publishes no {CHECKSUMS_ASSET}, so {} cannot be verified.",
+                info.latest, info.asset_name
+            ),
+        }
+        .into());
+    };
+
+    let sums = fetch_checksums(url).await?;
+    let actual = kargo_util::hash::sha256_file(archive)?;
+
+    verify_against_sums(&sums, &info.asset_name, &actual, &info.latest)
+}
+
+/// The decision `verify_download` makes, with the two network calls and the
+/// file read lifted out. Split out so the rules that decide whether a binary
+/// gets installed are reachable from a test without an HTTP server.
+fn verify_against_sums(
+    sums: &str,
+    asset_name: &str,
+    archive_hash: &str,
+    version: &Version,
+) -> miette::Result<()> {
+    let expected = kargo_util::hash::checksum_in_sums(sums, asset_name).ok_or_else(|| {
+        KargoError::SelfUpdateIntegrity {
+            message: format!(
+                "{CHECKSUMS_ASSET} for v{version} has no usable row for {asset_name}."
+            ),
+        }
+    })?;
+
+    if archive_hash != expected {
+        return Err(KargoError::SelfUpdateIntegrity {
+            message: format!(
+                "{asset_name} does not match the checksum published for v{version}.\n  \
+                 expected: {expected}\n  \
+                 actual:   {archive_hash}"
+            ),
+        }
+        .into());
+    }
+
+    Ok(())
+}
+
+async fn fetch_checksums(url: &str) -> miette::Result<String> {
+    let client = reqwest::Client::builder()
+        .user_agent("kargo-self-update")
+        .build()
+        .map_err(|e| KargoError::Network {
+            message: format!("HTTP client error: {e}"),
+        })?;
+
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| KargoError::SelfUpdateIntegrity {
+            message: format!("Cannot fetch {CHECKSUMS_ASSET} from {url}: {e}"),
+        })?;
+
+    if !resp.status().is_success() {
+        return Err(KargoError::SelfUpdateIntegrity {
+            message: format!(
+                "Cannot fetch {CHECKSUMS_ASSET}: {url} returned HTTP {}",
+                resp.status()
+            ),
+        }
+        .into());
+    }
+
+    resp.text().await.map_err(|e| {
+        KargoError::SelfUpdateIntegrity {
+            message: format!("Cannot read {CHECKSUMS_ASSET} from {url}: {e}"),
+        }
+        .into()
+    })
+}
 
 async fn fetch_latest_release() -> miette::Result<GhRelease> {
     let url = format!("{}/repos/{}/releases/latest", GITHUB_API_BASE, GITHUB_REPO);
@@ -390,4 +474,79 @@ fn replace_binary(new_binary: &Path, current_exe: &Path) -> miette::Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HASH: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const ASSET: &str = "kargo-x86_64-unknown-linux-gnu.tar.gz";
+
+    fn version() -> Version {
+        Version::parse("0.3.0").expect("literal version parses")
+    }
+
+    fn sums() -> String {
+        format!(
+            "{HASH}  {ASSET}\n{}  kargo-x86_64-pc-windows-msvc.zip\n",
+            "b".repeat(64)
+        )
+    }
+
+    #[test]
+    fn verify_against_sums_accepts_a_matching_hash() {
+        assert!(verify_against_sums(&sums(), ASSET, HASH, &version()).is_ok());
+    }
+
+    #[test]
+    fn verify_against_sums_rejects_a_mismatch_naming_both_hashes() {
+        let actual = "c".repeat(64);
+        let err = verify_against_sums(&sums(), ASSET, &actual, &version())
+            .expect_err("a hash that is not the published one must not verify");
+        let msg = err.to_string();
+        assert!(
+            msg.contains(HASH) && msg.contains(&actual) && msg.contains(ASSET),
+            "the message has to name the asset and both hashes, so a corrupt download \
+             reads differently from the wrong row: {msg}"
+        );
+    }
+
+    #[test]
+    fn verify_against_sums_rejects_an_asset_with_no_row() {
+        let err = verify_against_sums(
+            &sums(),
+            "kargo-aarch64-apple-darwin.tar.gz",
+            HASH,
+            &version(),
+        )
+        .expect_err("an asset absent from sha256sums.txt cannot be verified");
+        assert!(err.to_string().contains(CHECKSUMS_ASSET), "got: {err}");
+    }
+
+    #[test]
+    fn verify_against_sums_rejects_a_malformed_row_rather_than_comparing_it() {
+        // `checksum_in_sums` discards a hash that is not 64 hex digits, so this
+        // reads as a missing row. The point is that it is never a silent pass.
+        let err = verify_against_sums(&format!("notahash  {ASSET}\n"), ASSET, HASH, &version())
+            .expect_err("a malformed row must not verify anything");
+        assert!(err.to_string().contains(CHECKSUMS_ASSET), "got: {err}");
+    }
+
+    #[tokio::test]
+    async fn verify_download_refuses_a_release_with_no_checksums_asset() {
+        let info = UpdateInfo {
+            current: Version::parse("0.2.0").expect("literal version parses"),
+            latest: version(),
+            asset_url: "https://example.invalid/kargo.tar.gz".to_string(),
+            asset_name: ASSET.to_string(),
+            checksums_url: None,
+        };
+        // Refused before the archive is read, so the path need not exist: a
+        // release with nothing to verify against fails on that alone.
+        let err = verify_download(&info, Path::new("does-not-exist"))
+            .await
+            .expect_err("no checksums asset means the update is unverifiable");
+        assert!(err.to_string().contains(CHECKSUMS_ASSET), "got: {err}");
+    }
 }

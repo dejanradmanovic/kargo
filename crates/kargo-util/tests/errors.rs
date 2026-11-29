@@ -1,4 +1,4 @@
-use kargo_util::errors::KargoError;
+use kargo_util::errors::{KargoError, EXIT_NETWORK};
 
 #[test]
 fn io_error_display() {
@@ -60,4 +60,27 @@ fn io_error_from_conversion() {
     let io_err = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied");
     let kargo_err: KargoError = io_err.into();
     matches!(kargo_err, KargoError::Io(_));
+}
+
+#[test]
+fn self_update_integrity_error_display() {
+    let err = KargoError::SelfUpdateIntegrity {
+        message: "kargo-x86_64-apple-darwin.tar.gz does not match".to_string(),
+    };
+    assert_eq!(
+        err.to_string(),
+        "kargo-x86_64-apple-darwin.tar.gz does not match"
+    );
+}
+
+#[test]
+fn self_update_integrity_exits_with_the_network_code() {
+    let err = KargoError::SelfUpdateIntegrity {
+        message: "unverifiable".to_string(),
+    };
+    assert_eq!(
+        err.exit_code(),
+        EXIT_NETWORK,
+        "exit codes are a documented interface; an unverifiable download is a          repository failure, as a checksum mismatch already is"
+    );
 }
