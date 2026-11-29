@@ -17,7 +17,18 @@ pub mod ui;
 use std::path::{Path, PathBuf};
 
 /// Returns the path to the Kargo data directory (`~/.kargo/`).
+///
+/// `KARGO_HOME` overrides it outright, the way `CARGO_HOME` does for cargo.
+/// Everything Kargo installs or caches globally lives under this directory --
+/// toolchains, managed JDKs, the build cache, the global config -- so pointing
+/// it elsewhere relocates all of them together.
 pub fn dirs_path() -> PathBuf {
+    if let Some(explicit) = std::env::var_os("KARGO_HOME") {
+        if !explicit.is_empty() {
+            return PathBuf::from(explicit);
+        }
+    }
+
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .unwrap_or_else(|_| ".".to_string());

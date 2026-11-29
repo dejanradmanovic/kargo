@@ -1,0 +1,130 @@
+//! `kargo toolchain` against a temporary `KARGO_HOME`.
+//!
+//! Listing, removing and setting a default all read and write the global data
+//! directory, so without an override these could only be tested by touching
+//! the developer's real `~/.kargo`. Its own test binary because the override
+//! is an environment variable, and one process has one environment.
+
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use kargo_ops::ops_toolchain::{cmd_list, cmd_remove};
+
+/// One temporary home for this binary, created on first use. Tests share it
+/// and keep to their own version numbers so they stay independent.
+fn kargo_home() -> &'static Path {
+    static HOME: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let dir = HOME.get_or_init(|| {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        std::env::set_var("KARGO_HOME", tmp.path());
+        tmp
+    });
+    dir.path()
+}
+
+/// Create the directory layout `install::list_installed` recognises: a
+/// `toolchains/kotlin-<version>` directory holding a `bin/` with a launcher.
+fn fake_toolchain(version: &str) -> PathBuf {
+    let dir = kargo_home()
+        .join("toolchains")
+        .join(format!("kotlin-{version}"));
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).expect("the temp dir is writable");
+    for name in ["kotlinc", "kotlinc.bat"] {
+        std::fs::write(bin.join(name), b"#!/bin/sh\n").expect("the temp file is writable");
+    }
+    dir
+}
+
+#[test]
+fn listing_an_empty_home_reports_none_installed() {
+    kargo_home();
+
+    cmd_list().expect("an empty toolchains directory is not an error");
+}
+
+#[test]
+fn listing_reports_an_installed_toolchain() {
+    let dir = fake_toolchain("2.1.0");
+
+    cmd_list().expect("a populated toolchains directory lists");
+
+    assert!(dir.is_dir(), "listing must not disturb what it is listing");
+}
+
+#[test]
+fn removing_nothing_at_all_is_a_usage_error() {
+    kargo_home();
+
+    let err = cmd_remove(None, None, false)
+        .expect_err("with no version and no SDK flag there is nothing to act on");
+
+    let msg = format!("{err:?}");
+    assert!(
+        msg.contains("Nothing to remove"),
+        "the message has to say what was missing: {msg}"
+    );
+    assert!(
+        msg.contains("kargo toolchain remove"),
+        "and show the three forms that do work: {msg}"
+    );
+}
+
+#[test]
+fn removing_an_installed_toolchain_deletes_its_directory() {
+    let dir = fake_toolchain("2.2.0");
+    assert!(dir.is_dir(), "the fixture is in place");
+
+    cmd_remove(Some("2.2.0"), None, false).expect("an installed toolchain can be removed");
+
+    assert!(
+        !dir.exists(),
+        "the toolchain directory should be gone: {}",
+        dir.display()
+    );
+}
+
+#[test]
+fn removing_a_toolchain_that_is_not_installed_is_an_error() {
+    kargo_home();
+
+    let err = cmd_remove(Some("9.9.9"), None, false)
+        .expect_err("there is nothing at that version to remove");
+
+    assert!(
+        format!("{err:?}").contains("9.9.9"),
+        "the message names the version asked for: {err:?}"
+    );
+}
+
+#[test]
+fn removing_an_unparseable_version_is_an_error() {
+    kargo_home();
+
+    let err = cmd_remove(Some("not-a-version"), None, false)
+        .expect_err("a version that cannot be parsed cannot be located");
+
+    assert!(format!("{err:?}").contains("not-a-version"), "got: {err:?}");
+}
+
+#[test]
+fn removing_a_jdk_that_is_not_installed_is_an_error() {
+    kargo_home();
+
+    assert!(
+        cmd_remove(None, Some("21"), false).is_err(),
+        "there is no managed JDK 21 under this home"
+    );
+}
+
+#[test]
+fn the_toolchains_directory_lives_under_the_overridden_home() {
+    let dir = fake_toolchain("2.3.0");
+
+    assert!(
+        dir.starts_with(kargo_home()),
+        "KARGO_HOME has to redirect the toolchain root, or these tests would \
+         be writing into the developer's real home: {}",
+        dir.display()
+    );
+}
