@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use kargo_ops::ops_toolchain::{cmd_list, cmd_remove, cmd_use};
+use kargo_ops::ops_toolchain::{cmd_install, cmd_list, cmd_remove, cmd_use};
 
 /// One temporary home for this binary, created on first use. Tests share it
 /// and keep to their own version numbers so they stay independent.
@@ -207,4 +207,105 @@ async fn listing_marks_the_default_toolchain() {
     // `get_default()`, so what matters here is that the comparison path runs
     // with a default actually present.
     assert!(default_marker().is_file());
+}
+
+// -- toolchain install -----------------------------------------------------
+//
+// Only the branches that reach no network. The `--jdk` and `--android` paths
+// fall through to an interactive prompt when nothing suitable is installed,
+// which would hang rather than fail, so they are left to the e2e tier and to
+// `install_jdk_from`.
+
+#[tokio::test]
+async fn installing_with_nothing_named_is_a_usage_error() {
+    let _guard = exclusive().await;
+    let cwd = std::env::current_dir().expect("a working directory");
+    // Run from a directory with no Kargo.toml, so there is no manifest version
+    // to fall back on.
+    let empty = tempfile::tempdir().expect("a temp dir is available");
+    std::env::set_current_dir(empty.path()).expect("the temp dir is enterable");
+
+    let result = cmd_install(None, None, None).await;
+
+    std::env::set_current_dir(cwd).expect("the original directory still exists");
+    let err = result.expect_err("with no version and no SDK flag there is nothing to install");
+    let msg = format!("{err:?}");
+    assert!(
+        msg.contains("Nothing to install"),
+        "the message has to say what was missing: {msg}"
+    );
+    assert!(
+        msg.contains("Run inside a project"),
+        "and point at the shortcut that avoids naming a version: {msg}"
+    );
+}
+
+#[tokio::test]
+async fn installing_a_version_that_is_already_there_skips_the_download() {
+    let _guard = exclusive().await;
+    fake_toolchain("2.8.0");
+
+    // No mirror is configured and nothing is served, so reaching the network
+    // here would fail the test rather than pass it quietly.
+    cmd_install(Some("2.8.0"), None, None)
+        .await
+        .expect("an installed version needs no download");
+}
+
+#[tokio::test]
+async fn installing_an_unparseable_version_is_an_error() {
+    let _guard = exclusive().await;
+
+    let err = cmd_install(Some("not-a-version"), None, None)
+        .await
+        .expect_err("a version that cannot be parsed cannot be located");
+
+    assert!(
+        format!("{err:?}").contains("not-a-version"),
+        "the message names what could not be read: {err:?}"
+    );
+}
+
+#[tokio::test]
+async fn installing_sets_the_default_when_there_is_none() {
+    let _guard = exclusive().await;
+    let marker = default_marker();
+    if marker.exists() {
+        std::fs::remove_file(&marker).expect("the marker is removable");
+    }
+    fake_toolchain("2.9.0");
+
+    cmd_install(Some("2.9.0"), None, None)
+        .await
+        .expect("an installed version needs no download");
+
+    assert_eq!(
+        std::fs::read_to_string(&marker)
+            .expect("a default was set")
+            .trim(),
+        "2.9.0",
+        "the first toolchain installed becomes the default, so a fresh machine \
+         has one without a second command"
+    );
+}
+
+#[tokio::test]
+async fn installing_does_not_move_an_existing_default() {
+    let _guard = exclusive().await;
+    fake_toolchain("2.10.0");
+    fake_toolchain("2.11.0");
+    cmd_use("2.10.0").await.expect("the chosen default");
+
+    cmd_install(Some("2.11.0"), None, None)
+        .await
+        .expect("an installed version needs no download");
+
+    assert_eq!(
+        std::fs::read_to_string(default_marker())
+            .expect("the marker is still there")
+            .trim(),
+        "2.10.0",
+        "installing another toolchain must not silently switch the default out \
+         from under a project"
+    );
 }
