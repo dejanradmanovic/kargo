@@ -133,13 +133,21 @@ fn discover_managed_jdk(min_major: Option<u32>) -> Option<JdkInfo> {
     found.into_iter().next().map(|(_, info)| info)
 }
 
+/// Path to a tool in a JDK's `bin/` directory, with the platform's executable
+/// suffix. Spawning works without the suffix on Windows, but an `is_file()`
+/// guard on the bare name does not, so every call site resolves it here.
+pub fn jdk_tool(jdk_home: &Path, name: &str) -> PathBuf {
+    let bin = jdk_home.join("bin");
+    if cfg!(windows) {
+        bin.join(format!("{name}.exe"))
+    } else {
+        bin.join(name)
+    }
+}
+
 /// Validate a JDK home directory by running `java -version`.
 pub fn validate_jdk(home: &Path) -> Option<JdkInfo> {
-    let java = if cfg!(windows) {
-        home.join("bin").join("java.exe")
-    } else {
-        home.join("bin").join("java")
-    };
+    let java = jdk_tool(home, "java");
     if !java.exists() {
         return None;
     }
@@ -448,9 +456,10 @@ fn flatten_jdk_dir(dir: &Path) -> miette::Result<()> {
     if entries.len() == 1 && entries[0].path().is_dir() {
         let child = entries[0].path();
 
-        let jdk_home = if child.join("Contents/Home/bin/java").exists() {
-            child.join("Contents/Home")
-        } else if child.join("bin/java").exists() {
+        let macos_home = child.join("Contents").join("Home");
+        let jdk_home = if jdk_tool(&macos_home, "java").exists() {
+            macos_home
+        } else if jdk_tool(&child, "java").exists() {
             child.clone()
         } else {
             return Ok(());
@@ -487,4 +496,83 @@ fn flatten_jdk_dir(dir: &Path) -> miette::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Create `<home>/bin/java` under the platform's name, plus one more file
+    /// so a flattened directory is distinguishable from an empty one.
+    fn fake_jdk(home: &Path) {
+        let bin = home.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(jdk_tool(home, "java"), b"not really java").unwrap();
+        fs::create_dir_all(home.join("lib")).unwrap();
+        fs::write(home.join("lib").join("modules"), b"modules").unwrap();
+    }
+
+    #[test]
+    fn jdk_tool_uses_the_platform_executable_suffix() {
+        let tool = jdk_tool(Path::new("/opt/jdk"), "javac");
+        let name = tool.file_name().unwrap().to_string_lossy().to_string();
+        if cfg!(windows) {
+            assert_eq!(
+                name, "javac.exe",
+                "Windows needs the suffix to exist on disk"
+            );
+        } else {
+            assert_eq!(name, "javac");
+        }
+        assert!(tool.ends_with(Path::new("bin").join(&name)), "{tool:?}");
+    }
+
+    #[test]
+    fn flatten_promotes_the_single_directory_an_archive_unpacked_into() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path().join("temurin-25");
+        let nested = dest.join("jdk-25.0.5.1+2");
+        fake_jdk(&nested);
+
+        flatten_jdk_dir(&dest).unwrap();
+
+        assert!(
+            jdk_tool(&dest, "java").is_file(),
+            "the java binary should sit directly under the install directory"
+        );
+        assert!(
+            !nested.exists(),
+            "the wrapper directory should be gone, not duplicated"
+        );
+    }
+
+    #[test]
+    fn flatten_promotes_a_macos_bundle() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path().join("temurin-25");
+        let home = dest.join("jdk-25.jdk").join("Contents").join("Home");
+        fake_jdk(&home);
+
+        flatten_jdk_dir(&dest).unwrap();
+
+        assert!(
+            jdk_tool(&dest, "java").is_file(),
+            "a bundle's Contents/Home is the JDK home"
+        );
+    }
+
+    #[test]
+    fn flatten_leaves_an_already_flat_install_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path().join("temurin-25");
+        fake_jdk(&dest);
+
+        flatten_jdk_dir(&dest).unwrap();
+
+        assert!(
+            jdk_tool(&dest, "java").is_file(),
+            "a flat layout should survive untouched"
+        );
+        assert!(dest.join("lib").join("modules").is_file());
+    }
 }
