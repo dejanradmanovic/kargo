@@ -177,7 +177,7 @@ pub async fn test(
             let build_cache = BuildCache::new(BuildCache::default_path(), None);
             if build_cache.restore(&fp, &test_classes_dir)? {
                 ui::detail("test: restored from cache");
-                incremental::mark_complete(&fp_dir, "test", &fp, &test_unit)?;
+                incremental::mark_complete(&fp_dir, "test", &fp, &test_unit, &kotlin_ver)?;
             } else {
                 let compiler = CompilerDispatch::resolve(
                     build_result.target,
@@ -205,7 +205,7 @@ pub async fn test(
                     .into());
                 }
 
-                incremental::mark_complete(&fp_dir, "test", &fp, &test_unit)?;
+                incremental::mark_complete(&fp_dir, "test", &fp, &test_unit, &kotlin_ver)?;
                 let _ = build_cache.put(&fp, &test_classes_dir);
             }
         }

@@ -37,6 +37,54 @@ pub fn storage_dir(project_dir: &Path, target: &str, profile: &str) -> PathBuf {
 pub fn compute(unit: &CompilationUnit, kotlin_version: &str) -> Fingerprint {
     let mut hasher = Sha256::new();
 
+    hash_settings(&mut hasher, unit, kotlin_version);
+
+    // Source file contents
+    let mut all_sources = unit.all_sources();
+    all_sources.sort();
+    for src in &all_sources {
+        if let Ok(content) = std::fs::read(src) {
+            hasher.update(b"src:");
+            hasher.update(src.to_string_lossy().as_bytes());
+            hasher.update(b":");
+            let file_hash = Sha256::digest(&content);
+            hasher.update(format!("{file_hash:x}").as_bytes());
+            hasher.update(b"\n");
+        }
+    }
+
+    hash_processor_jars(&mut hasher, unit);
+
+    let result = hasher.finalize();
+    Fingerprint {
+        hash: format!("{result:x}"),
+    }
+}
+
+/// Hash of every input to [`compute`] except the source file contents.
+///
+/// This is what lets the mtime fast path in
+/// [`incremental::check`](crate::incremental::check) notice a change that
+/// leaves every source file untouched — a Kotlin upgrade, or compiler args
+/// edited in `Kargo.toml`. Neither the manifest nor the toolchain is covered by
+/// [`max_mtime`], so without this the fast path would skip a build that is
+/// genuinely out of date.
+///
+/// Cheap by construction: it reads no files, only the unit's own settings and
+/// the file names already on it.
+pub fn settings_hash(unit: &CompilationUnit, kotlin_version: &str) -> String {
+    let mut hasher = Sha256::new();
+    hash_settings(&mut hasher, unit, kotlin_version);
+    hash_processor_jars(&mut hasher, unit);
+    format!("{:x}", hasher.finalize())
+}
+
+/// The settings half of a fingerprint: everything but sources and processors.
+///
+/// Shared with [`compute`] so the two cannot disagree about what a setting is.
+/// The byte sequence is written in the order `compute` has always written it, so
+/// changing this would invalidate every stored fingerprint.
+fn hash_settings(hasher: &mut Sha256, unit: &CompilationUnit, kotlin_version: &str) {
     hasher.update(b"unit:");
     hasher.update(unit.name.as_bytes());
     hasher.update(b"\n");
@@ -76,22 +124,10 @@ pub fn compute(unit: &CompilationUnit, kotlin_version: &str) -> Fingerprint {
         hasher.update(jar.as_bytes());
         hasher.update(b"\n");
     }
+}
 
-    // Source file contents
-    let mut all_sources = unit.all_sources();
-    all_sources.sort();
-    for src in &all_sources {
-        if let Ok(content) = std::fs::read(src) {
-            hasher.update(b"src:");
-            hasher.update(src.to_string_lossy().as_bytes());
-            hasher.update(b":");
-            let file_hash = Sha256::digest(&content);
-            hasher.update(format!("{file_hash:x}").as_bytes());
-            hasher.update(b"\n");
-        }
-    }
-
-    // Processor JAR hashes — changing a processor version triggers rebuild
+/// Processor JAR names — changing a processor version triggers a rebuild.
+fn hash_processor_jars(hasher: &mut Sha256, unit: &CompilationUnit) {
     let mut proc_jars: Vec<String> = unit
         .processor_jars
         .iter()
@@ -102,11 +138,6 @@ pub fn compute(unit: &CompilationUnit, kotlin_version: &str) -> Fingerprint {
         hasher.update(b"proc:");
         hasher.update(jar.as_bytes());
         hasher.update(b"\n");
-    }
-
-    let result = hasher.finalize();
-    Fingerprint {
-        hash: format!("{result:x}"),
     }
 }
 
@@ -194,6 +225,42 @@ pub fn save_mtime(
     std::fs::write(&path, format!("{mtime} {source_count}")).map_err(|e| {
         kargo_util::errors::KargoError::Fs {
             message: format!("Failed to write mtime marker: {e}"),
+        }
+        .into()
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Settings marker
+// ---------------------------------------------------------------------------
+
+/// Path where the settings hash is stored for a given unit.
+///
+/// A file of its own rather than another field in the mtime marker, so that a
+/// marker written by an older Kargo keeps parsing.
+fn settings_path(fp_dir: &Path, unit_name: &str) -> PathBuf {
+    fp_dir.join(format!("{unit_name}.settings"))
+}
+
+/// Load the settings hash stored after the last successful compilation.
+///
+/// `None` for a unit built before this marker existed, which sends
+/// [`incremental::check`](crate::incremental::check) down the slow path once.
+pub fn load_settings(fp_dir: &Path, unit_name: &str) -> Option<String> {
+    let content = std::fs::read_to_string(settings_path(fp_dir, unit_name)).ok()?;
+    let trimmed = content.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
+/// Save the settings hash after a successful compilation.
+pub fn save_settings(fp_dir: &Path, unit_name: &str, hash: &str) -> miette::Result<()> {
+    let path = settings_path(fp_dir, unit_name);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(kargo_util::errors::KargoError::Io)?;
+    }
+    std::fs::write(&path, hash).map_err(|e| {
+        kargo_util::errors::KargoError::Fs {
+            message: format!("Failed to write settings marker: {e}"),
         }
         .into()
     })
