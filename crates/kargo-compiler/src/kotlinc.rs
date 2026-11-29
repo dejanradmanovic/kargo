@@ -2,12 +2,13 @@
 //!
 //! Implements [`TargetCompiler`] for JVM and Android JVM targets.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use kargo_core::target::KotlinTarget;
 use kargo_toolchain::discovery::ToolchainPaths;
 use kargo_util::errors::KargoError;
 
+use crate::argfile;
 use crate::classpath::to_classpath_string;
 use crate::dispatch::TargetCompiler;
 use crate::env::BuildEnv;
@@ -53,33 +54,20 @@ impl JvmCompiler {
 
         std::fs::create_dir_all(output_dir).map_err(KargoError::Io)?;
 
-        let mut args: Vec<String> = vec![
-            "-d".into(),
-            output_dir.to_string_lossy().into(),
-            "-jvm-target".into(),
-            self.java_target.clone(),
-        ];
-
-        // Classpath
-        if !unit.classpath.is_empty() {
-            args.push("-classpath".into());
-            args.push(to_classpath_string(&unit.classpath));
-        }
-
-        // User-specified compiler args from the profile
-        args.extend(unit.compiler_args.iter().cloned());
-
-        // Source files
-        for src in &all_sources {
-            args.push(src.to_string_lossy().into());
-        }
+        let args = build_args(unit, &all_sources, &self.java_target, output_dir);
 
         let kotlinc_bin = self.compiler_binary(&self.toolchain);
+        tracing::debug!("kotlinc: {} {}", kotlinc_bin.display(), args.join(" "));
+
+        let argfile_path = env
+            .build_dir()
+            .join(format!("kotlinc-{}-args.txt", unit.name));
+        let argfile_arg = argfile::write(&argfile_path, &args)?;
 
         let mut cmd =
             kargo_util::process::CommandBuilder::new(kotlinc_bin.to_string_lossy().to_string());
         cmd = cmd
-            .args(args)
+            .arg(argfile_arg)
             .env("JAVA_HOME", self.jdk_home.to_string_lossy().to_string());
 
         for (k, v) in &env.vars {
@@ -137,6 +125,39 @@ impl TargetCompiler for JvmCompiler {
     fn compiler_binary(&self, toolchain: &ToolchainPaths) -> PathBuf {
         toolchain.kotlinc.clone()
     }
+}
+
+/// The `kotlinc` arguments for one unit, in the order they are written to the
+/// [argfile](crate::argfile).
+///
+/// `sources` is the unit's sources already expanded, so that a caller that has
+/// to look at the list first — to decide there is nothing to compile — does
+/// not walk the generated directories twice.
+pub fn build_args(
+    unit: &CompilationUnit,
+    sources: &[PathBuf],
+    java_target: &str,
+    output_dir: &Path,
+) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "-d".into(),
+        output_dir.to_string_lossy().into(),
+        "-jvm-target".into(),
+        java_target.to_string(),
+    ];
+
+    if !unit.classpath.is_empty() {
+        args.push("-classpath".into());
+        args.push(to_classpath_string(&unit.classpath));
+    }
+
+    args.extend(unit.compiler_args.iter().cloned());
+
+    for src in sources {
+        args.push(src.to_string_lossy().into());
+    }
+
+    args
 }
 
 fn parse_diagnostics(stdout: &str, stderr: &str) -> Vec<Diagnostic> {

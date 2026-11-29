@@ -12,6 +12,7 @@ use kargo_core::manifest::Manifest;
 #[derive(Debug, Clone)]
 pub struct BuildEnv {
     pub vars: HashMap<String, String>,
+    build_dir: PathBuf,
 }
 
 impl BuildEnv {
@@ -69,7 +70,19 @@ impl BuildEnv {
             toolchain_dir.to_string_lossy().into(),
         );
 
-        Self { vars }
+        Self {
+            vars,
+            build_dir: build_dir.to_path_buf(),
+        }
+    }
+
+    /// The build directory for this compilation.
+    ///
+    /// Kept as a path and not read back out of `KARGO_BUILD_DIR`, because a
+    /// compiler backend needs somewhere inside the build tree to write an
+    /// [argfile](crate::argfile) and `vars` is a child process's view.
+    pub fn build_dir(&self) -> &Path {
+        &self.build_dir
     }
 
     /// Set flavor/variant variables if flavors are configured.
