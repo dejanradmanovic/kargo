@@ -60,4 +60,5 @@
 - [Crate Architecture](contributing/architecture.md)
 - [Code Conventions](contributing/conventions.md)
 - [Testing](contributing/testing.md)
+- [Cutting a Release](contributing/releasing.md)
 - [Working on the Docs](contributing/docs.md)

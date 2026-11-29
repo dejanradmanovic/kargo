@@ -1,5 +1,12 @@
 version: 2
 
+# `commit-message.prefix` is what makes Dependabot's subjects conventional. Left
+# to itself it opens pull requests titled `Bump serde from 1 to 2`, which is not
+# one of the types CLAUDE.md allows and which the Conventions workflow rejects.
+# With the prefix set, Dependabot also lowercases the verb: `chore(deps): bump
+# serde from 1 to 2`. `deps` is in the scope allowlist in
+# scripts/check-conventional-subject.sh.
+
 updates:
   - package-ecosystem: cargo
     directory: /
@@ -7,6 +14,9 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 10
+    commit-message:
+      prefix: chore(deps)
+      prefix-development: chore(deps-dev)
     groups:
       rust-deps:
         patterns: ["*"]
@@ -18,3 +28,5 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)

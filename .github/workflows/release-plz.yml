@@ -1,0 +1,96 @@
+name: Release-plz
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Both jobs write to the repository, and the release PR is a single long-lived
+# branch, so two runs must never update it at once. Not cancel-in-progress: a
+# half-applied version bump is worse than waiting.
+concurrency:
+  group: release-plz
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Pushes the tag for a version bump that has already landed on main, which is
+  # what merging the release PR does. `release.yml` picks the tag up and builds
+  # the binaries. Runs before the PR job so that the merge of a release PR cuts
+  # the release in the same run that opens the next one.
+  release:
+    name: Tag the release
+    runs-on: ubuntu-latest
+    steps:
+      # The secret does not exist until someone creates the app or token, and a
+      # tag pushed with the default GITHUB_TOKEN would not trigger release.yml:
+      # the binaries would silently never build. So this skips with a warning
+      # rather than failing, and rather than half-releasing.
+      # See docs/src/contributing/releasing.md#the-token.
+      - name: Check for the release token
+        id: token
+        env:
+          RELEASE_PLZ_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+        run: |
+          if [ -z "$RELEASE_PLZ_TOKEN" ]; then
+            echo "::warning title=Release automation is off::RELEASE_PLZ_TOKEN is not set, so no tag was pushed. See docs/src/contributing/releasing.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.token.outputs.ready == 'true'
+        with:
+          # release-plz reads the whole history to find the previous tag.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.token.outputs.ready == 'true'
+
+      - uses: release-plz/action@v0.5.148
+        if: steps.token.outputs.ready == 'true'
+        with:
+          command: release
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+
+  # Creates or updates the one release pull request, carrying the next version
+  # and the accumulated CHANGELOG.md entries.
+  release-pr:
+    name: Update the release PR
+    runs-on: ubuntu-latest
+    needs: release
+    steps:
+      - name: Check for the release token
+        id: token
+        env:
+          RELEASE_PLZ_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+        run: |
+          if [ -z "$RELEASE_PLZ_TOKEN" ]; then
+            echo "::warning title=Release automation is off::RELEASE_PLZ_TOKEN is not set, so the release PR was not updated. See docs/src/contributing/releasing.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.token.outputs.ready == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.token.outputs.ready == 'true'
+
+      - uses: release-plz/action@v0.5.148
+        if: steps.token.outputs.ready == 'true'
+        with:
+          command: release-pr
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}

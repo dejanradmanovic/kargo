@@ -172,10 +172,21 @@ Conventional Commits:
 [optional body]
 ```
 
-Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`.
+Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`. There is deliberately no
+`ci` or `build` — `chore` covers build configuration, dependencies and CI. Two commits on
+`main` predate the gate and use `ci:`; that is history, not a precedent.
 
 Scopes are crate names minus the `kargo-` prefix: `cli`, `core`, `ops`, `maven`, `resolver`,
 `compiler`, `plugin`, `lint`, `toolchain`, `util`. Omit the scope for workspace-wide changes.
+Dependabot contributes `deps` and `deps-dev`, set via `commit-message.prefix` in
+`.github/dependabot.yml`.
+
+This is enforced, not advisory. `scripts/check-conventional-subject.sh` is the single
+implementation — it derives the scope list from `[workspace].members`, so a new crate needs no
+edit there — and it is called from two places: `.githooks/commit-msg` on the message being
+written, and the `conventions` workflow on the pull request title. The title is the one that
+counts: pull requests are squash-merged, so the title becomes the subject on `main` and the
+line the changelog is generated from.
 
 ```
 feat(core): add flavor and variant types to manifest parsing
@@ -183,3 +194,19 @@ fix(maven): handle missing checksum in POM metadata
 refactor(resolver): extract conflict resolution into separate module
 chore: update workspace dependencies
 ```
+
+## Releases
+
+Do not hand-edit `[workspace.package].version`, `CHANGELOG.md`, or push a tag. On every merge
+to `main`, `release-plz release-pr` opens or updates one long-lived pull request carrying the
+next version and the accumulated changelog; merging it pushes the tag, and `release.yml` builds
+the five platform binaries and creates the release with that changelog section as its body.
+
+`release-plz.toml` holds the configuration, and every non-obvious setting in it is commented
+with what breaks without it. The two load-bearing facts: all ten crates share one
+`version_group` so the single workspace version is preserved, and `git_tag_name` is
+`v{{ version }}` because `release.yml` triggers on `push: tags: ["v*"]`.
+
+Both release jobs skip with a warning unless a `RELEASE_PLZ_TOKEN` secret exists — a tag pushed
+with the default `GITHUB_TOKEN` cannot trigger `release.yml`, so it would produce a release with
+no binaries and no error. Full process in `docs/src/contributing/releasing.md`.

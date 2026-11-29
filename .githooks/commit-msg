@@ -1,0 +1,24 @@
+#!/bin/sh
+# Commit-msg: the subject follows Conventional Commits, as CLAUDE.md requires.
+#
+# Bypass with `git commit --no-verify`, or disable with KARGO_SKIP_HOOKS=1.
+#
+# Pull requests are squash-merged, so it is the pull request title that reaches
+# main and the changelog; .github/workflows/conventions.yml is the gate for
+# that. This hook is the same check, early, on the message you are writing.
+set -u
+
+. "$(dirname "$0")/common.sh"
+
+hook_skipped commit-msg && exit 0
+
+enter_repo_root
+
+if ! sh scripts/check-conventional-subject.sh --file "$1"; then
+    printf '
+commit-msg: subject rejected; commit aborted.
+' >&2
+    printf 'To commit anyway: git commit --no-verify
+' >&2
+    exit 1
+fi

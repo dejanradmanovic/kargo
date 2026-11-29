@@ -1,0 +1,32 @@
+name: Conventions
+
+# The pull request title, not the commits: pull requests here are squash-merged,
+# so the title becomes the subject of the commit that lands on main, and that is
+# what CHANGELOG.md is generated from. `edited` is in the list so that fixing
+# the title re-runs the check without an empty push.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conventions-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    name: PR title
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Passed through the environment rather than interpolated into the script:
+      # a title is attacker-controlled text, and `${{ }}` in a run block is
+      # substituted before the shell sees it.
+      - name: Check the pull request title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: scripts/check-conventional-subject.sh --subject "$PR_TITLE"
