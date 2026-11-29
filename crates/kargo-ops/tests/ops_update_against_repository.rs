@@ -5,8 +5,14 @@
 //! declared dependencies, the join handling, and `--dry-run` stopping before
 //! the manifest is touched.
 //!
-//! Every mock ends with a catch-all, so a lookup can never fall through to the
-//! real Maven Central that `build_repos` appends.
+//! `build_repos` appends the real Maven Central unless the manifest already
+//! names a URL containing `repo.maven.apache.org`, and a 404 from one
+//! repository means "try the next one" rather than "give up". A catch-all
+//! 404 on the mock is therefore not enough on its own: a lookup that misses
+//! would fall through to the network and, sooner or later, a 429. Each
+//! project here declares a second repository whose URL carries that
+//! substring and still points at the mock, so the real Central is never in
+//! the list.
 
 use kargo_ops::ops_update::{update, UpdateOptions};
 use wiremock::matchers::{method, path};
@@ -53,7 +59,8 @@ fn project(dir: &std::path::Path, repo_url: &str, body: &str) {
         dir.join("Kargo.toml"),
         format!(
             "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n\n\
-             [repositories]\nmock = \"{repo_url}\"\n{body}"
+             [repositories]\nmock = \"{repo_url}\"\n\
+             central = \"{repo_url}/repo.maven.apache.org/maven2\"\n{body}"
         ),
     )
     .expect("the temp file is writable");
@@ -280,5 +287,24 @@ async fn a_missing_manifest_is_an_error() {
     assert!(
         update(tmp.path(), &UpdateOptions::default()).await.is_err(),
         "there is nothing to update"
+    );
+}
+
+/// Guards the premise every test in this file rests on. If the manifest stops
+/// suppressing the real Maven Central, these tests start reaching the network
+/// and fail on someone else's rate limit rather than on a change here.
+#[test]
+fn the_test_project_never_resolves_against_the_real_maven_central() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    project(tmp.path(), "http://127.0.0.1:1", "");
+
+    let manifest =
+        kargo_core::manifest::Manifest::from_path(&tmp.path().join("Kargo.toml")).unwrap();
+    let repos = kargo_resolver::resolver::build_repos(&manifest);
+
+    assert!(
+        repos.iter().all(|r| r.url.starts_with("http://127.0.0.1:")),
+        "every repository has to point at the mock: {:?}",
+        repos.iter().map(|r| r.url.clone()).collect::<Vec<_>>()
     );
 }

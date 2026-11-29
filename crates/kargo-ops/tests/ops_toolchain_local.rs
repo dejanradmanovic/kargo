@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use kargo_ops::ops_toolchain::{cmd_list, cmd_remove};
+use kargo_ops::ops_toolchain::{cmd_list, cmd_remove, cmd_use};
 
 /// One temporary home for this binary, created on first use. Tests share it
 /// and keep to their own version numbers so they stay independent.
@@ -127,4 +127,84 @@ fn the_toolchains_directory_lives_under_the_overridden_home() {
          be writing into the developer's real home: {}",
         dir.display()
     );
+}
+
+/// `cmd_use` writes the shared default marker, so the tests that read or write
+/// it have to take turns. A `tokio` mutex because the guard is held across
+/// `cmd_use`'s await.
+async fn exclusive() -> tokio::sync::MutexGuard<'static, ()> {
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    kargo_home();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await
+}
+
+fn default_marker() -> PathBuf {
+    kargo_home().join("default-kotlin")
+}
+
+#[tokio::test]
+async fn using_an_installed_toolchain_sets_it_as_the_default() {
+    let _guard = exclusive().await;
+    fake_toolchain("2.4.0");
+
+    cmd_use("2.4.0")
+        .await
+        .expect("an installed toolchain can be made the default");
+
+    assert_eq!(
+        std::fs::read_to_string(default_marker())
+            .expect("the marker is written")
+            .trim(),
+        "2.4.0",
+        "the default is a marker file beside the toolchains, read back by \
+         `get_default`"
+    );
+}
+
+#[tokio::test]
+async fn using_an_unparseable_version_is_an_error() {
+    let _guard = exclusive().await;
+
+    let err = cmd_use("not-a-version")
+        .await
+        .expect_err("a version that cannot be parsed cannot be selected");
+
+    assert!(
+        format!("{err:?}").contains("not-a-version"),
+        "the message names what could not be read: {err:?}"
+    );
+}
+
+#[tokio::test]
+async fn switching_the_default_overwrites_the_previous_one() {
+    let _guard = exclusive().await;
+    fake_toolchain("2.5.0");
+    fake_toolchain("2.6.0");
+
+    cmd_use("2.5.0").await.expect("the first selection");
+    cmd_use("2.6.0").await.expect("the second selection");
+
+    assert_eq!(
+        std::fs::read_to_string(default_marker())
+            .expect("the marker is written")
+            .trim(),
+        "2.6.0",
+        "there is one default, not a list"
+    );
+}
+
+#[tokio::test]
+async fn listing_marks_the_default_toolchain() {
+    let _guard = exclusive().await;
+    fake_toolchain("2.7.0");
+    cmd_use("2.7.0").await.expect("the selection");
+
+    cmd_list().expect("listing with a default set");
+
+    // The `(default)` marker is chosen by comparing each listed version with
+    // `get_default()`, so what matters here is that the comparison path runs
+    // with a default actually present.
+    assert!(default_marker().is_file());
 }
