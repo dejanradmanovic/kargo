@@ -108,3 +108,165 @@ fn collect_kt_files() {
     assert_eq!(files.len(), 2);
     assert!(files.iter().all(|f| f.extension().unwrap() == "kt"));
 }
+
+/// `depends_on` entries for one source set, by name.
+fn depends_on(sources: &[kargo_core::source_set::SourceSet], name: &str) -> Vec<String> {
+    sources
+        .iter()
+        .find(|s| s.name == name)
+        .unwrap_or_else(|| panic!("no source set named {name}: {:?}", names(sources)))
+        .depends_on
+        .iter()
+        .cloned()
+        .collect()
+}
+
+fn names(sources: &[kargo_core::source_set::SourceSet]) -> Vec<&str> {
+    sources.iter().map(|s| s.name.as_str()).collect()
+}
+
+/// A KMP project: `src/commonMain` present, so the KMP layout is chosen.
+fn kmp_project(targets: &[&str]) -> (tempfile::TempDir, Manifest) {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(tmp.path().join("src/commonMain/kotlin")).unwrap();
+    let manifest = minimal_manifest(targets);
+    (tmp, manifest)
+}
+
+#[test]
+fn two_apple_targets_get_a_shared_intermediate_source_set() {
+    let (tmp, manifest) = kmp_project(&["ios-arm64", "macos-arm64"]);
+
+    let result = discover(tmp.path(), &manifest);
+
+    assert!(
+        names(&result.main_sources).contains(&"appleMain"),
+        "code shared between two Apple targets needs somewhere to live: {:?}",
+        names(&result.main_sources)
+    );
+    assert!(
+        names(&result.test_sources).contains(&"appleTest"),
+        "and so do its tests: {:?}",
+        names(&result.test_sources)
+    );
+}
+
+#[test]
+fn an_intermediate_main_depends_on_its_parent_in_the_hierarchy() {
+    let (tmp, manifest) = kmp_project(&["ios-arm64", "macos-arm64"]);
+
+    let result = discover(tmp.path(), &manifest);
+
+    let apple = depends_on(&result.main_sources, "appleMain");
+    assert!(
+        apple.iter().any(|d| d.ends_with("Main")),
+        "appleMain has to sit under something, or `expect`/`actual` cannot resolve: {apple:?}"
+    );
+}
+
+#[test]
+fn an_intermediate_test_depends_on_both_its_parent_test_and_its_own_main() {
+    let (tmp, manifest) = kmp_project(&["ios-arm64", "macos-arm64"]);
+
+    let result = discover(tmp.path(), &manifest);
+
+    let apple_test = depends_on(&result.test_sources, "appleTest");
+    assert!(
+        apple_test.contains(&"appleMain".to_string()),
+        "a test source set sees its own main: {apple_test:?}"
+    );
+    assert!(
+        apple_test.iter().any(|d| d.ends_with("Test")),
+        "and inherits the test utilities above it: {apple_test:?}"
+    );
+}
+
+#[test]
+fn a_leaf_target_depends_on_its_nearest_ancestor() {
+    let (tmp, manifest) = kmp_project(&["ios-arm64", "macos-arm64"]);
+
+    let result = discover(tmp.path(), &manifest);
+
+    let ios = depends_on(&result.main_sources, "iosArm64Main");
+    assert!(
+        ios.contains(&"iosMain".to_string()),
+        "the hierarchy is iosArm64 -> ios -> apple -> native -> common, so the \
+         leaf hangs off `ios` and not off `apple` or `common`: {ios:?}"
+    );
+    assert!(
+        names(&result.main_sources).contains(&"iosMain"),
+        "the intermediate it depends on has to exist: {:?}",
+        names(&result.main_sources)
+    );
+}
+
+#[test]
+fn a_single_target_kmp_project_hangs_its_leaf_off_common() {
+    let (tmp, manifest) = kmp_project(&["jvm"]);
+
+    let result = discover(tmp.path(), &manifest);
+
+    assert!(
+        depends_on(&result.main_sources, "jvmMain").contains(&"commonMain".to_string()),
+        "with no intermediate to share, the leaf depends on common directly"
+    );
+}
+
+#[test]
+fn common_is_never_added_as_an_intermediate() {
+    let (tmp, manifest) = kmp_project(&["ios-arm64", "macos-arm64", "linux-x64"]);
+
+    let result = discover(tmp.path(), &manifest);
+
+    let common_count = result
+        .main_sources
+        .iter()
+        .filter(|s| s.name == "commonMain")
+        .count();
+    assert_eq!(
+        common_count,
+        1,
+        "commonMain is added once up front, and must not be re-added as an \
+         intermediate: {:?}",
+        names(&result.main_sources)
+    );
+}
+
+#[test]
+fn every_source_set_is_declared_exactly_once() {
+    let (tmp, manifest) = kmp_project(&["ios-arm64", "ios-x64", "macos-arm64", "linux-x64", "jvm"]);
+
+    let result = discover(tmp.path(), &manifest);
+
+    for sources in [&result.main_sources, &result.test_sources] {
+        let mut seen = names(sources);
+        let before = seen.len();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(
+            seen.len(),
+            before,
+            "a duplicated source set would compile the same files twice: {:?}",
+            names(sources)
+        );
+    }
+}
+
+#[test]
+fn an_unparseable_target_name_is_skipped() {
+    let (tmp, manifest) = kmp_project(&["jvm", "not-a-real-target"]);
+
+    let result = discover(tmp.path(), &manifest);
+
+    assert!(
+        !names(&result.main_sources)
+            .iter()
+            .any(|n| n.contains("not-a-real-target")),
+        "a target Kargo does not know has no source set layout: {:?}",
+        names(&result.main_sources)
+    );
+    assert!(
+        names(&result.main_sources).contains(&"jvmMain"),
+        "and it must not stop the targets around it being discovered"
+    );
+}
