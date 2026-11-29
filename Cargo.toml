@@ -73,6 +73,11 @@ globset = "0.4"
 # Temp files
 tempfile = "3"
 
+# Mock HTTP server for tests. The download, metadata and advisory paths are
+# only reachable over HTTP; this serves them from localhost so they can be
+# covered without reaching the real network.
+wiremock = "0.6"
+
 # Archive extraction
 zip = "9.0.5"
 
