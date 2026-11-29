@@ -29,6 +29,23 @@ so it always shows the version and the notes you would get by releasing right no
 Ignore it for a month and it keeps accumulating; there is no deadline attached to
 it and no cost to leaving it open.
 
+### The branch under it is not
+
+"In place" is about the pull request, not its branch. release-plz looks for an
+*open* pull request whose branch starts with `release-plz-` and force-pushes the
+new state onto that branch, so the same pull request is reused for as long as it
+stays open. The branch name itself is `release-plz-<timestamp>`, minted when the
+pull request is first opened, so it is a different name after every release.
+
+Two consequences:
+
+- **Merged release branches pile up.** Turn on *Settings → General → Automatically
+  delete head branches*, or prune them by hand. Nothing in the loop cleans up.
+- **Reuse is keyed on the prefix.** Closing the release pull request without
+  merging, or changing `pr_branch_prefix`, means the next run no longer
+  recognises it and opens a second one. If you ever see two release pull
+  requests, that is why; close the stale one.
+
 Both halves live in [`.github/workflows/release-plz.yml`](https://github.com/dejanradmanovic/kargo/blob/main/.github/workflows/release-plz.yml),
 and the binary build is unchanged in
 [`.github/workflows/release.yml`](https://github.com/dejanradmanovic/kargo/blob/main/.github/workflows/release.yml).
@@ -81,11 +98,12 @@ advisory reaches a user — so `chore(deps)` gets its own **Dependencies** secti
 The mapping lives in `[changelog].commit_parsers` in
 [`release-plz.toml`](https://github.com/dejanradmanovic/kargo/blob/main/release-plz.toml).
 
-> **Check the diff, don't trust it.** release-plz attributes a commit to a crate
-> by the files it touches, and on this workspace it has been observed to leave
-> commits out. Reviewing the `CHANGELOG.md` diff in the release pull request is
-> therefore part of releasing, not a formality — and it is why generating the
-> notes into a reviewable pull request is better than generating them at tag time.
+A commit that touches no crate directory — only `docs/`, `.github/`, or a root
+file — belongs to no package, so it reaches the changelog only if it also touched
+a crate. In practice that is the same set of commits the skip list above already
+drops, but it is why the release pull request is worth reading rather than
+rubber-stamping: generating the notes into a reviewable diff, instead of at tag
+time, is what makes a wrong line fixable before anyone sees it.
 
 ## The token
 
