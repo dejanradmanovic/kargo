@@ -348,4 +348,165 @@ mod tests {
         let best = find_best_update("1.0.0", &None, &versions, false);
         assert_eq!(best, None);
     }
+
+    #[test]
+    fn find_update_uses_the_release_marker_when_the_version_list_is_empty() {
+        // Some repositories publish `<release>` without a `<versions>` block,
+        // so the marker is the only candidate there is.
+        let best = find_best_update("1.0.0", &Some("1.4.0".to_string()), &[], false);
+        assert_eq!(best, Some("1.4.0".to_string()));
+    }
+
+    #[test]
+    fn find_update_ignores_a_release_marker_that_crosses_a_major() {
+        let best = find_best_update("1.0.0", &Some("2.0.0".to_string()), &[], false);
+        assert_eq!(
+            best, None,
+            "without --major a 2.x release is not an update this command applies"
+        );
+    }
+
+    #[test]
+    fn find_update_ignores_a_prerelease_release_marker() {
+        let best = find_best_update("1.0.0", &Some("1.5.0-RC1".to_string()), &[], false);
+        assert_eq!(
+            best, None,
+            "a repository whose release marker points at a prerelease must not \
+             drag the project onto it"
+        );
+    }
+
+    #[test]
+    fn find_update_from_a_non_numeric_current_version_still_finds_one() {
+        // `RELEASE` has no numeric major, so the same-major filter cannot apply
+        // and every greater version stays a candidate.
+        let versions = vec!["1.0.0".to_string(), "2.0.0".to_string()];
+        let best = find_best_update("RELEASE", &None, &versions, false);
+        assert_eq!(best, Some("2.0.0".to_string()));
+    }
+
+    #[test]
+    fn find_update_picks_the_highest_candidate_regardless_of_list_order() {
+        let versions = vec![
+            "1.10.0".to_string(),
+            "1.2.0".to_string(),
+            "1.9.0".to_string(),
+        ];
+        let best = find_best_update("1.1.0", &None, &versions, false);
+        assert_eq!(
+            best,
+            Some("1.10.0".to_string()),
+            "versions are compared as Maven versions, not as strings"
+        );
+    }
+
+    // -- is_prerelease -----------------------------------------------------
+
+    #[test]
+    fn is_prerelease_recognises_every_marker_it_knows() {
+        for version in [
+            "1.0.0-SNAPSHOT",
+            "1.0.0-alpha01",
+            "1.0.0-beta",
+            "1.0.0-rc1",
+            "1.0.0-dev",
+            "1.0.0-eap2",
+            "1.0.0-M1",
+        ] {
+            assert!(
+                is_prerelease(version),
+                "`{version}` is not a version to update a project onto"
+            );
+        }
+    }
+
+    #[test]
+    fn is_prerelease_is_case_insensitive() {
+        assert!(is_prerelease("2.0.0-Beta3"));
+        assert!(is_prerelease("2.0.0-RC"));
+    }
+
+    #[test]
+    fn is_prerelease_is_false_for_a_plain_release() {
+        for version in ["1.0.0", "2.3.0", "1.0.0.Final", "20231201"] {
+            assert!(
+                !is_prerelease(version),
+                "`{version}` is a release and has to remain updatable"
+            );
+        }
+    }
+
+    // -- collect_updatable_deps -------------------------------------------
+
+    fn manifest(body: &str) -> Manifest {
+        Manifest::parse_toml(&format!(
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n{body}"
+        ))
+        .expect("the test manifest is valid TOML")
+    }
+
+    #[test]
+    fn collect_updatable_deps_keeps_the_toml_key_it_has_to_write_back_to() {
+        let manifest = manifest(
+            r#"
+[dependencies]
+coroutines = "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0"
+
+[dev-dependencies]
+junit = "junit:junit:4.13.2"
+
+[target.jvm.dependencies]
+jvm-only = { group = "com.example", artifact = "jvm-lib", version = "1.0.0" }
+"#,
+        );
+
+        let mut rows: Vec<(String, String, String)> = collect_updatable_deps(&manifest)
+            .into_iter()
+            .map(|(key, _, artifact, _, section)| (key, artifact, section))
+            .collect();
+        rows.sort();
+
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    "coroutines".to_string(),
+                    "kotlinx-coroutines-core".to_string(),
+                    "dependencies".to_string()
+                ),
+                (
+                    "junit".to_string(),
+                    "junit".to_string(),
+                    "dev-dependencies".to_string()
+                ),
+                (
+                    "jvm-only".to_string(),
+                    "jvm-lib".to_string(),
+                    "target.jvm".to_string()
+                ),
+            ],
+            "the key and section are how the new version is written back, so an \
+             entry that loses either cannot be updated"
+        );
+    }
+
+    #[test]
+    fn collect_updatable_deps_leaves_out_what_it_cannot_version() {
+        let manifest = manifest(
+            r#"
+[dependencies]
+from-catalog = { catalog = "coroutines" }
+broken = "not-a-coordinate"
+
+[ksp]
+room = "androidx.room:room-compiler:2.6.1"
+"#,
+        );
+
+        assert!(
+            collect_updatable_deps(&manifest).is_empty(),
+            "`kargo update` rewrites the three dependency sections only; a catalog \
+             entry has no version here and a processor is pinned deliberately"
+        );
+    }
 }

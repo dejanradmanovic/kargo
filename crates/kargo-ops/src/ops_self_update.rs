@@ -549,4 +549,213 @@ mod tests {
             .expect_err("no checksums asset means the update is unverifiable");
         assert!(err.to_string().contains(CHECKSUMS_ASSET), "got: {err}");
     }
+
+    // -- platform_asset_name ----------------------------------------------
+
+    #[test]
+    fn platform_asset_name_matches_what_the_release_workflow_publishes() {
+        let Some(name) = platform_asset_name() else {
+            // An unsupported platform is a legitimate `None`; there is nothing
+            // to assert about a name that does not exist.
+            return;
+        };
+
+        assert!(
+            name.starts_with("kargo-"),
+            "the asset names in release.yml are all `kargo-<triple>`: {name}"
+        );
+        assert_eq!(
+            name.ends_with(".zip"),
+            cfg!(target_os = "windows"),
+            "only the Windows asset is a zip, and `extract_binary` dispatches on \
+             that suffix: {name}"
+        );
+        assert!(
+            name.contains(std::env::consts::ARCH),
+            "the running architecture has to appear in the asset name, or \
+             self-update installs the wrong binary: {name}"
+        );
+    }
+
+    // -- find_kargo_binary -------------------------------------------------
+
+    fn binary_name() -> &'static str {
+        if cfg!(target_os = "windows") {
+            "kargo.exe"
+        } else {
+            "kargo"
+        }
+    }
+
+    #[test]
+    fn find_kargo_binary_finds_it_at_the_archive_root() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let expected = tmp.path().join(binary_name());
+        fs::write(&expected, b"binary").expect("the temp file is writable");
+
+        let found = find_kargo_binary(tmp.path()).expect("the binary is right there");
+
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn find_kargo_binary_looks_one_level_down() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        // A tarball built with a top-level directory unpacks to
+        // `kargo-<triple>/kargo`, which is the common shape.
+        let nested = tmp.path().join("kargo-x86_64-unknown-linux-gnu");
+        fs::create_dir_all(&nested).expect("the temp dir is writable");
+        let expected = nested.join(binary_name());
+        fs::write(&expected, b"binary").expect("the temp file is writable");
+
+        let found = find_kargo_binary(tmp.path()).expect("a one-level-deep binary is found");
+
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn find_kargo_binary_lists_what_it_did_find() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        fs::write(tmp.path().join("README.md"), b"docs").expect("the temp file is writable");
+
+        let err = find_kargo_binary(tmp.path())
+            .expect_err("an archive with no binary cannot be installed");
+
+        assert!(
+            err.to_string().contains("README.md"),
+            "the error lists the contents so a renamed asset is diagnosable: {err}"
+        );
+    }
+
+    #[test]
+    fn ls_dir_on_an_unreadable_path_is_empty() {
+        assert_eq!(
+            ls_dir(Path::new("no-such-directory-for-self-update")),
+            "",
+            "the listing is only for an error message, so it must not itself fail"
+        );
+    }
+
+    // -- extract_binary ----------------------------------------------------
+
+    /// Build a zip at `path` from `(name, contents)` entries.
+    fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
+        use std::io::Write;
+        let file = fs::File::create(path).expect("the temp file is writable");
+        let mut zip = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, contents) in entries {
+            zip.start_file(*name, options)
+                .expect("a zip entry can be started");
+            zip.write_all(contents).expect("a zip entry can be written");
+        }
+        zip.finish().expect("the zip can be finalised");
+    }
+
+    #[test]
+    fn extract_binary_unpacks_a_zip_and_returns_the_binary() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let archive = tmp.path().join("kargo-x86_64-pc-windows-msvc.zip");
+        write_zip(
+            &archive,
+            &[
+                ("README.md", b"docs"),
+                (binary_name(), b"the new kargo"),
+                ("nested/extra.txt", b"extra"),
+            ],
+        );
+        let dest = tmp.path().join("unpacked");
+        fs::create_dir_all(&dest).expect("the temp dir is writable");
+
+        let binary = extract_binary(&archive, &dest).expect("the zip contains the binary");
+
+        assert_eq!(binary, dest.join(binary_name()));
+        assert_eq!(
+            fs::read(&binary).ok().as_deref(),
+            Some(b"the new kargo".as_slice()),
+            "the extracted bytes are the ones from the archive"
+        );
+        assert!(
+            dest.join("nested").join("extra.txt").is_file(),
+            "entries in subdirectories are written to their own paths"
+        );
+    }
+
+    #[test]
+    fn extract_binary_from_a_zip_without_the_binary_fails() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let archive = tmp.path().join("kargo-x86_64-pc-windows-msvc.zip");
+        write_zip(&archive, &[("CHANGELOG.md", b"notes")]);
+        let dest = tmp.path().join("unpacked");
+        fs::create_dir_all(&dest).expect("the temp dir is writable");
+
+        assert!(
+            extract_binary(&archive, &dest).is_err(),
+            "an archive with no kargo binary must not report success"
+        );
+    }
+
+    #[test]
+    fn extract_binary_from_a_zip_that_is_not_one_fails() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let archive = tmp.path().join("kargo-x86_64-pc-windows-msvc.zip");
+        fs::write(&archive, b"not a zip at all").expect("the temp file is writable");
+
+        let err = extract_binary(&archive, tmp.path())
+            .expect_err("a truncated download is not installable");
+
+        assert!(
+            err.to_string().contains("zip"),
+            "the message names the archive format that failed to open: {err}"
+        );
+    }
+
+    #[test]
+    fn extract_binary_from_a_missing_archive_fails() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        assert!(
+            extract_binary(&tmp.path().join("absent.zip"), tmp.path()).is_err(),
+            "there is nothing to extract"
+        );
+    }
+
+    // -- replace_binary ----------------------------------------------------
+
+    #[test]
+    fn replace_binary_installs_the_new_bytes_and_leaves_no_backup() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let current = tmp.path().join("kargo-current");
+        let new = tmp.path().join("kargo-new");
+        fs::write(&current, b"old version").expect("the temp file is writable");
+        fs::write(&new, b"new version").expect("the temp file is writable");
+
+        replace_binary(&new, &current).expect("replacing a plain file succeeds");
+
+        assert_eq!(
+            fs::read(&current).ok().as_deref(),
+            Some(b"new version".as_slice()),
+            "the installed binary is the downloaded one"
+        );
+        assert!(
+            !current.with_extension("old").exists(),
+            "the backup is removed once the install succeeded, so it cannot be \
+             mistaken for a rollback that is still needed"
+        );
+    }
+
+    #[test]
+    fn replace_binary_fails_when_there_is_nothing_to_replace() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let new = tmp.path().join("kargo-new");
+        fs::write(&new, b"new version").expect("the temp file is writable");
+
+        let err = replace_binary(&new, &tmp.path().join("kargo-absent"))
+            .expect_err("the running binary has to exist to be moved aside");
+
+        assert!(
+            err.to_string().contains("rename"),
+            "the message names the step that failed: {err}"
+        );
+    }
 }

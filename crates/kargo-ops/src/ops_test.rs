@@ -358,17 +358,24 @@ fn detect_test_main_classes(test_sources: &[PathBuf], project_dir: &Path) -> Vec
     classes
 }
 
+/// Whether the locked dependencies imply a JUnit-based test runner.
+///
+/// The console launcher is only worth fetching for a project that actually
+/// declares one of these, so this is what decides between the JUnit path and
+/// the `fun main()` fallback below.
+fn lockfile_needs_junit(lockfile: &kargo_core::lockfile::Lockfile) -> bool {
+    lockfile.package.iter().any(|pkg| {
+        pkg.name.starts_with("kotlin-test")
+            || pkg.name.contains("junit")
+            || pkg.name.contains("jupiter")
+    })
+}
+
 async fn ensure_junit_platform(
     project_dir: &Path,
     lockfile: &kargo_core::lockfile::Lockfile,
 ) -> miette::Result<Option<PathBuf>> {
-    let needs_junit = lockfile.package.iter().any(|pkg| {
-        pkg.name.starts_with("kotlin-test")
-            || pkg.name.contains("junit")
-            || pkg.name.contains("jupiter")
-    });
-
-    if !needs_junit {
+    if !lockfile_needs_junit(lockfile) {
         return Ok(None);
     }
 
@@ -425,4 +432,198 @@ fn derive_test_class_name(file: &Path, content: &str, project_dir: &Path) -> Opt
     }
 
     Some(format!("{stem}Kt"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kargo_core::lockfile::{LockedPackage, Lockfile};
+
+    fn test_kotlin(project: &Path) -> PathBuf {
+        project.join("src").join("test").join("kotlin")
+    }
+
+    fn write(path: &Path, content: &str) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("the temp parent directory is writable");
+        }
+        std::fs::write(path, content).expect("the temp file is writable");
+    }
+
+    fn locked(name: &str) -> LockedPackage {
+        LockedPackage {
+            name: name.into(),
+            group: "com.example".into(),
+            version: "1.0.0".into(),
+            checksum: None,
+            source: None,
+            scope: None,
+            targets: vec![],
+            dependencies: vec![],
+        }
+    }
+
+    // -- lockfile_needs_junit ---------------------------------------------
+
+    #[test]
+    fn lockfile_needs_junit_recognises_every_test_framework_spelling() {
+        for name in [
+            "kotlin-test",
+            "kotlin-test-junit5",
+            "junit",
+            "junit-jupiter-api",
+        ] {
+            assert!(
+                lockfile_needs_junit(&Lockfile {
+                    package: vec![locked(name)]
+                }),
+                "`{name}` means the project runs tests through the JUnit platform"
+            );
+        }
+    }
+
+    #[test]
+    fn lockfile_needs_junit_is_false_for_a_project_without_a_test_framework() {
+        let lockfile = Lockfile {
+            package: vec![locked("kotlinx-coroutines-core")],
+        };
+
+        assert!(
+            !lockfile_needs_junit(&lockfile),
+            "nothing should be downloaded for a project that runs `fun main()` tests"
+        );
+    }
+
+    #[test]
+    fn lockfile_needs_junit_is_false_for_an_empty_lockfile() {
+        assert!(!lockfile_needs_junit(&Lockfile { package: vec![] }));
+    }
+
+    #[tokio::test]
+    async fn ensure_junit_platform_fetches_nothing_without_a_test_framework() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let lockfile = Lockfile {
+            package: vec![locked("kotlinx-serialization-json")],
+        };
+
+        let jar = ensure_junit_platform(tmp.path(), &lockfile)
+            .await
+            .expect("declining to fetch is not a failure");
+
+        assert!(
+            jar.is_none(),
+            "the console launcher is not downloaded for a project that cannot use it"
+        );
+    }
+
+    #[test]
+    fn the_pinned_junit_platform_coordinate_is_complete() {
+        // These three constants are joined into a Maven path, so an empty one
+        // would produce a URL that 404s only at run time.
+        assert_eq!(JUNIT_PLATFORM_GROUP, "org.junit.platform");
+        assert_eq!(
+            JUNIT_PLATFORM_STANDALONE,
+            "junit-platform-console-standalone"
+        );
+        assert!(
+            JUNIT_PLATFORM_VERSION
+                .split('.')
+                .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit())),
+            "the pinned version has to be a plain release version, got \
+             `{JUNIT_PLATFORM_VERSION}`"
+        );
+    }
+
+    // -- derive_test_class_name ------------------------------------------
+
+    #[test]
+    fn derive_test_class_name_prefers_the_declared_package() {
+        let project = Path::new("/project");
+        let file = test_kotlin(project).join("AppTest.kt");
+
+        assert_eq!(
+            derive_test_class_name(&file, "package com.example\n\nfun main() {}", project),
+            Some("com.example.AppTestKt".to_string()),
+            "the package declaration names the class the JVM will load"
+        );
+    }
+
+    #[test]
+    fn derive_test_class_name_falls_back_to_the_path_under_a_test_root() {
+        let project = Path::new("/project");
+        let file = test_kotlin(project)
+            .join("com")
+            .join("example")
+            .join("AppTest.kt");
+
+        assert_eq!(
+            derive_test_class_name(&file, "fun main() {}", project),
+            Some("com.example.AppTestKt".to_string()),
+            "with no package declaration the directories under the test root name the class"
+        );
+    }
+
+    #[test]
+    fn derive_test_class_name_handles_each_test_root_layout() {
+        let project = Path::new("/project");
+        for root in ["commonTest", "jvmTest"] {
+            let file = project
+                .join("src")
+                .join(root)
+                .join("kotlin")
+                .join("SpecTest.kt");
+            assert_eq!(
+                derive_test_class_name(&file, "fun main() {}", project),
+                Some("SpecTestKt".to_string()),
+                "src/{root}/kotlin is a recognised test root"
+            );
+        }
+    }
+
+    #[test]
+    fn derive_test_class_name_falls_back_to_the_bare_stem_outside_every_root() {
+        let project = Path::new("/project");
+        let file = project.join("scratch").join("AdHocTest.kt");
+
+        assert_eq!(
+            derive_test_class_name(&file, "fun main() {}", project),
+            Some("AdHocTestKt".to_string()),
+            "a test outside the known roots is assumed to be in the default package"
+        );
+    }
+
+    // -- detect_test_main_classes -----------------------------------------
+
+    #[test]
+    fn detect_test_main_classes_collects_only_files_with_an_entry_point() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let project = tmp.path();
+        let runnable = test_kotlin(project).join("RunnableTest.kt");
+        let plain = test_kotlin(project).join("HelperTest.kt");
+        write(
+            &runnable,
+            "package com.example\n\nfun main() {\n    check(true)\n}\n",
+        );
+        write(&plain, "package com.example\n\nfun helper() {}\n");
+
+        let classes = detect_test_main_classes(&[runnable, plain], project);
+
+        assert_eq!(
+            classes,
+            vec!["com.example.RunnableTestKt".to_string()],
+            "only a test with its own `fun main(` can be launched directly"
+        );
+    }
+
+    #[test]
+    fn detect_test_main_classes_skips_sources_it_cannot_read() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        let classes = detect_test_main_classes(&[tmp.path().join("Missing.kt")], tmp.path());
+
+        assert!(
+            classes.is_empty(),
+            "an unreadable source contributes nothing rather than failing the run"
+        );
+    }
 }

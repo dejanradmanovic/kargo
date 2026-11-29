@@ -106,14 +106,28 @@ pub async fn outdated(project_root: &Path, opts: &OutdatedOptions) -> miette::Re
         return Ok(());
     }
 
-    ui::data(&format!(
-        "{:<50} {:<15} {:<15} Section",
-        "Dependency", "Current", "Latest"
-    ));
-    ui::data(&"-".repeat(90));
+    for line in render_report(&entries, opts.major) {
+        ui::data(&line);
+    }
 
-    for entry in &entries {
-        if !opts.major && entry.is_major {
+    Ok(())
+}
+
+/// Render the report table, header included.
+///
+/// `include_major` mirrors `--major`: a major bump is listed only when it is
+/// asked for, because applying one is not a routine update.
+fn render_report(entries: &[OutdatedEntry], include_major: bool) -> Vec<String> {
+    let mut lines = vec![
+        format!(
+            "{:<50} {:<15} {:<15} Section",
+            "Dependency", "Current", "Latest"
+        ),
+        "-".repeat(90),
+    ];
+
+    for entry in entries {
+        if !include_major && entry.is_major {
             continue;
         }
         let name = if entry.section == "package.kotlin" {
@@ -122,13 +136,13 @@ pub async fn outdated(project_root: &Path, opts: &OutdatedOptions) -> miette::Re
             format!("{}:{}", entry.group, entry.artifact)
         };
         let marker = if entry.is_major { " (major)" } else { "" };
-        ui::data(&format!(
+        lines.push(format!(
             "{:<50} {:<15} {:<15} {}{}",
             name, entry.current, entry.latest, entry.section, marker
         ));
     }
 
-    Ok(())
+    lines
 }
 
 /// Collect direct dependencies with their section label for display.
@@ -193,5 +207,199 @@ fn is_major_bump(current: &str, latest: &str) -> bool {
     match (c_major, l_major) {
         (Some(c), Some(l)) => c != l,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest(body: &str) -> Manifest {
+        Manifest::parse_toml(&format!(
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n{body}"
+        ))
+        .expect("the test manifest is valid TOML")
+    }
+
+    fn entry(section: &str, is_major: bool) -> OutdatedEntry {
+        OutdatedEntry {
+            group: "com.example".into(),
+            artifact: "lib".into(),
+            current: "1.0.0".into(),
+            latest: if is_major {
+                "2.0.0".into()
+            } else {
+                "1.1.0".into()
+            },
+            is_major,
+            section: section.into(),
+        }
+    }
+
+    // -- is_major_bump -----------------------------------------------------
+
+    #[test]
+    fn is_major_bump_compares_only_the_first_segment() {
+        assert!(
+            is_major_bump("1.9.0", "2.0.0"),
+            "1.x to 2.x is a major bump"
+        );
+        assert!(
+            !is_major_bump("1.9.0", "1.10.0"),
+            "a minor bump within the same major is not"
+        );
+        assert!(
+            !is_major_bump("1.0.0", "1.0.0"),
+            "the same version is not a bump at all"
+        );
+    }
+
+    #[test]
+    fn is_major_bump_is_false_when_a_version_has_no_numeric_major() {
+        // Maven versions are not all semver — `RELEASE` and dated versions turn
+        // up — and guessing on those would hide ordinary updates behind --major.
+        assert!(!is_major_bump("RELEASE", "2.0.0"));
+        assert!(!is_major_bump("1.0.0", "SNAPSHOT"));
+    }
+
+    // -- collect_declared_deps_with_section --------------------------------
+
+    #[test]
+    fn collect_declared_deps_labels_each_section_it_came_from() {
+        let manifest = manifest(
+            "
+[dependencies]
+coroutines = \"org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0\"
+
+[dev-dependencies]
+junit = \"junit:junit:4.13.2\"
+
+[target.jvm.dependencies]
+jvm-only = \"com.example:jvm-lib:1.0\"
+
+[ksp]
+room = \"androidx.room:room-compiler:2.6.1\"
+
+[kapt]
+dagger = \"com.google.dagger:dagger-compiler:2.51\"
+",
+        );
+
+        let declared = collect_declared_deps_with_section(&manifest);
+        let mut labelled: Vec<(String, String)> = declared
+            .iter()
+            .map(|(_, artifact, _, section)| (artifact.clone(), section.clone()))
+            .collect();
+        labelled.sort();
+
+        assert_eq!(
+            labelled,
+            vec![
+                ("dagger-compiler".to_string(), "kapt".to_string()),
+                ("junit".to_string(), "dev-dependencies".to_string()),
+                ("jvm-lib".to_string(), "target.jvm".to_string()),
+                (
+                    "kotlinx-coroutines-core".to_string(),
+                    "dependencies".to_string()
+                ),
+                ("room-compiler".to_string(), "ksp".to_string()),
+            ],
+            "every section a version can be declared in has to be reported, \
+             and named, or `kargo outdated` silently skips it"
+        );
+    }
+
+    #[test]
+    fn collect_declared_deps_reads_both_short_and_detailed_forms() {
+        let manifest = manifest(
+            "
+[dependencies]
+short = \"com.example:short-form:1.0.0\"
+detailed = { group = \"com.example\", artifact = \"detailed-form\", version = \"2.0.0\" }
+",
+        );
+
+        let mut declared: Vec<(String, String)> = collect_declared_deps_with_section(&manifest)
+            .into_iter()
+            .map(|(_, artifact, version, _)| (artifact, version))
+            .collect();
+        declared.sort();
+
+        assert_eq!(
+            declared,
+            vec![
+                ("detailed-form".to_string(), "2.0.0".to_string()),
+                ("short-form".to_string(), "1.0.0".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn collect_declared_deps_skips_catalog_references() {
+        // A catalog entry carries no version of its own, so there is nothing
+        // here to compare against Maven Central.
+        let manifest = manifest(
+            "
+[dependencies]
+from-catalog = { catalog = \"coroutines\" }
+",
+        );
+
+        assert!(
+            collect_declared_deps_with_section(&manifest).is_empty(),
+            "a catalog reference has no version at this layer"
+        );
+    }
+
+    #[test]
+    fn collect_declared_deps_skips_a_malformed_short_form() {
+        let manifest = manifest("\n[dependencies]\nbroken = \"not-a-coordinate\"\n");
+
+        assert!(
+            collect_declared_deps_with_section(&manifest).is_empty(),
+            "an unparseable coordinate is skipped rather than failing the command"
+        );
+    }
+
+    // -- render_report -----------------------------------------------------
+
+    #[test]
+    fn render_report_hides_major_bumps_unless_they_are_asked_for() {
+        let entries = vec![entry("dependencies", false), entry("dependencies", true)];
+
+        let without = render_report(&entries, false);
+        let with = render_report(&entries, true);
+
+        assert_eq!(
+            without.len(),
+            3,
+            "header, rule, and the one non-major row: {without:?}"
+        );
+        assert_eq!(with.len(), 4, "--major adds the major row: {with:?}");
+        assert!(
+            with.last().is_some_and(|row| row.ends_with("(major)")),
+            "a major bump is marked so it is not applied by accident: {with:?}"
+        );
+    }
+
+    #[test]
+    fn render_report_names_the_kotlin_version_rather_than_its_coordinate() {
+        let rows = render_report(&[entry("package.kotlin", false)], false);
+
+        let row = rows.last().expect("one entry renders one row");
+        assert!(
+            row.starts_with("kotlin "),
+            "the Kotlin version is declared as `kotlin` in [package], so that is \
+             what the report has to call it: {row}"
+        );
+    }
+
+    #[test]
+    fn render_report_with_no_entries_is_just_the_header() {
+        assert_eq!(
+            render_report(&[], true).len(),
+            2,
+            "the header and the rule are all there is to print"
+        );
     }
 }

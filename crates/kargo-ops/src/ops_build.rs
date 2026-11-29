@@ -1188,3 +1188,783 @@ fn dir_is_empty(dir: &Path) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kargo_maven::cache::LocalCache;
+
+    /// Write `content` to `path`, creating the parent directories.
+    fn write(path: &Path, content: &str) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("the temp parent directory is writable");
+        }
+        std::fs::write(path, content).expect("the temp file is writable");
+    }
+
+    fn ksp_processor() -> plugins::ProcessorInfo {
+        plugins::ProcessorInfo {
+            name: "codegen".into(),
+            group: "com.example".into(),
+            artifact: "codegen-ksp".into(),
+            version: "1.0.0".into(),
+            kind: plugins::ProcessorKind::Ksp,
+        }
+    }
+
+    fn kapt_processor() -> plugins::ProcessorInfo {
+        plugins::ProcessorInfo {
+            name: "dagger".into(),
+            group: "com.google.dagger".into(),
+            artifact: "dagger-compiler".into(),
+            version: "2.51".into(),
+            kind: plugins::ProcessorKind::Kapt,
+        }
+    }
+
+    /// Place a processor JAR where `LocalCache` looks for it, so the cache
+    /// lookups inside the fingerprint helpers resolve to a real file.
+    fn cache_processor_jar(project_dir: &Path, p: &plugins::ProcessorInfo) -> PathBuf {
+        let jar = project_dir
+            .join(".kargo")
+            .join("dependencies")
+            .join(p.group.replace('.', "/"))
+            .join(&p.artifact)
+            .join(&p.version)
+            .join(format!("{}-{}.jar", p.artifact, p.version));
+        write(&jar, "not really a jar");
+        jar
+    }
+
+    // -- copy_resources / copy_dir_contents -------------------------------
+
+    #[test]
+    fn copy_resources_mirrors_nested_directories() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let src = tmp.path().join("res");
+        write(&src.join("top.txt"), "top");
+        write(&src.join("nested").join("deep").join("inner.txt"), "inner");
+        let dst = tmp.path().join("out");
+        std::fs::create_dir_all(&dst).expect("the temp dir is writable");
+
+        copy_resources(&[src], &dst);
+
+        assert_eq!(
+            std::fs::read_to_string(dst.join("top.txt")).ok(),
+            Some("top".to_string()),
+            "a top-level resource has to land directly in the target"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dst.join("nested").join("deep").join("inner.txt")).ok(),
+            Some("inner".to_string()),
+            "the directory layout under a resource root has to be preserved"
+        );
+    }
+
+    #[test]
+    fn copy_resources_merges_several_roots_and_skips_missing_ones() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let first = tmp.path().join("a");
+        let second = tmp.path().join("b");
+        write(&first.join("one.txt"), "one");
+        write(&second.join("two.txt"), "two");
+        let dst = tmp.path().join("out");
+        std::fs::create_dir_all(&dst).expect("the temp dir is writable");
+
+        // A root that does not exist is a normal case: a source set may declare
+        // a resource directory the project never created.
+        copy_resources(&[first, tmp.path().join("absent"), second], &dst);
+
+        assert!(dst.join("one.txt").is_file(), "the first root was copied");
+        assert!(dst.join("two.txt").is_file(), "the second root was copied");
+    }
+
+    // -- collect_java_files ------------------------------------------------
+
+    #[test]
+    fn collect_java_files_recurses_and_ignores_other_extensions() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let root = tmp.path();
+        write(&root.join("A.java"), "");
+        write(&root.join("pkg").join("B.java"), "");
+        write(&root.join("pkg").join("C.kt"), "");
+        write(&root.join("notes.txt"), "");
+
+        let mut found = Vec::new();
+        collect_java_files(root, &mut found);
+        let mut names: Vec<String> = found
+            .iter()
+            .map(|p| p.file_name().unwrap_or_default().to_string_lossy().into())
+            .collect();
+        names.sort();
+
+        assert_eq!(
+            names,
+            vec!["A.java".to_string(), "B.java".to_string()],
+            "only .java files, at any depth, are javac inputs"
+        );
+    }
+
+    #[test]
+    fn collect_java_files_on_a_missing_directory_yields_nothing() {
+        let mut found = Vec::new();
+        collect_java_files(Path::new("no-such-directory-for-ops-build"), &mut found);
+        assert!(found.is_empty(), "an unreadable directory is not an error");
+    }
+
+    // -- collect_generated_sources ----------------------------------------
+
+    #[test]
+    fn collect_generated_sources_picks_the_known_output_dirs_and_top_level_files() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let generated = tmp.path().join("generated");
+        write(&generated.join("ksp").join("kotlin").join("Gen.kt"), "");
+        write(&generated.join("ksp").join("java").join("Gen.java"), "");
+        write(&generated.join("kapt").join("sources").join("Dag.java"), "");
+        // KSP2 keeps internal state next to its output; recursing into it would
+        // feed the compiler duplicate declarations.
+        write(&generated.join("ksp").join("caches").join("state.bin"), "");
+        write(&generated.join("BuildConfig.kt"), "");
+        write(&generated.join("README.md"), "");
+
+        let (dirs, files) = collect_generated_sources(&generated);
+
+        assert_eq!(
+            dirs,
+            vec![
+                generated.join("ksp").join("kotlin"),
+                generated.join("ksp").join("java"),
+                generated.join("kapt").join("sources"),
+            ],
+            "only the three known output roots are passed to the compiler"
+        );
+        assert_eq!(
+            files,
+            vec![generated.join("BuildConfig.kt")],
+            "a top-level generated source is added as a file, and README.md is not a source"
+        );
+    }
+
+    #[test]
+    fn collect_generated_sources_falls_back_to_the_whole_dir_when_empty() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let generated = tmp.path().join("generated");
+        std::fs::create_dir_all(&generated).expect("the temp dir is writable");
+
+        let (dirs, files) = collect_generated_sources(&generated);
+
+        assert_eq!(
+            dirs,
+            vec![generated],
+            "with nothing recognised the directory itself is the input"
+        );
+        assert!(files.is_empty(), "no individual files were found");
+    }
+
+    // -- dir_is_empty ------------------------------------------------------
+
+    #[test]
+    fn dir_is_empty_sees_through_empty_subdirectories() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let root = tmp.path().join("root");
+        std::fs::create_dir_all(root.join("a").join("b")).expect("the temp dir is writable");
+
+        assert!(
+            dir_is_empty(&root),
+            "a tree of empty directories holds no generated sources"
+        );
+
+        write(&root.join("a").join("b").join("Gen.kt"), "");
+        assert!(
+            !dir_is_empty(&root),
+            "one file at any depth makes the tree non-empty"
+        );
+    }
+
+    #[test]
+    fn dir_is_empty_treats_an_unreadable_path_as_empty() {
+        assert!(
+            dir_is_empty(Path::new("no-such-directory-for-ops-build")),
+            "a missing AP output directory means there is nothing to reuse"
+        );
+    }
+
+    // -- AP file hashes ----------------------------------------------------
+
+    #[test]
+    fn ap_file_hashes_round_trip_through_the_marker_file() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let fp_dir = tmp.path();
+        let mut hashes = HashMap::new();
+        hashes.insert("b.kt".to_string(), "hash-b".to_string());
+        hashes.insert("a.kt".to_string(), "hash-a".to_string());
+
+        save_ap_file_hashes(fp_dir, &hashes);
+        assert_eq!(
+            load_ap_file_hashes(fp_dir),
+            hashes,
+            "what was saved has to read back identically"
+        );
+
+        let raw = std::fs::read_to_string(fp_dir.join("ap.file_hashes"))
+            .expect("save_ap_file_hashes wrote the marker");
+        assert_eq!(
+            raw.lines().next(),
+            Some("a.kt\thash-a"),
+            "entries are written in sorted order so the marker is reproducible"
+        );
+    }
+
+    #[test]
+    fn load_ap_file_hashes_ignores_lines_without_a_separator() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        write(
+            &tmp.path().join("ap.file_hashes"),
+            "good.kt\thash\ntruncated-line\n",
+        );
+
+        let loaded = load_ap_file_hashes(tmp.path());
+
+        assert_eq!(loaded.len(), 1, "the malformed line is dropped, not fatal");
+        assert_eq!(loaded.get("good.kt").map(String::as_str), Some("hash"));
+    }
+
+    #[test]
+    fn load_ap_file_hashes_without_a_marker_is_empty() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        assert!(
+            load_ap_file_hashes(tmp.path()).is_empty(),
+            "a clean build has no stored hashes"
+        );
+    }
+
+    // -- compute_changed_sources -------------------------------------------
+
+    #[test]
+    fn compute_changed_sources_is_none_on_a_first_build() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let mut current = HashMap::new();
+        current.insert("a.kt".to_string(), "hash-a".to_string());
+
+        assert!(
+            compute_changed_sources(&[PathBuf::from("a.kt")], &current, tmp.path()).is_none(),
+            "with no stored hashes there is no diff to compute, only a full run"
+        );
+    }
+
+    #[test]
+    fn compute_changed_sources_reports_changed_added_and_removed_files() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let fp_dir = tmp.path();
+        let mut stored = HashMap::new();
+        stored.insert("same.kt".to_string(), "hash-1".to_string());
+        stored.insert("edited.kt".to_string(), "hash-2".to_string());
+        stored.insert("deleted.kt".to_string(), "hash-3".to_string());
+        save_ap_file_hashes(fp_dir, &stored);
+
+        let mut current = HashMap::new();
+        current.insert("same.kt".to_string(), "hash-1".to_string());
+        current.insert("edited.kt".to_string(), "hash-2-changed".to_string());
+        current.insert("added.kt".to_string(), "hash-4".to_string());
+        let sources = vec![
+            PathBuf::from("same.kt"),
+            PathBuf::from("edited.kt"),
+            PathBuf::from("added.kt"),
+        ];
+
+        let changed = compute_changed_sources(&sources, &current, fp_dir)
+            .expect("stored hashes exist, so a diff is available");
+        let mut names: Vec<String> = changed.iter().map(|p| p.to_string_lossy().into()).collect();
+        names.sort();
+
+        assert_eq!(
+            names,
+            vec![
+                "added.kt".to_string(),
+                "deleted.kt".to_string(),
+                "edited.kt".to_string()
+            ],
+            "a removed file has to reach the processor too, or its output is never withdrawn"
+        );
+    }
+
+    // -- fingerprints ------------------------------------------------------
+
+    #[test]
+    fn ap_inputs_fingerprint_is_stable_and_tracks_source_content() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let project = tmp.path();
+        write(&project.join("Kargo.toml"), "[package]\nname = \"x\"\n");
+        let src = project.join("src").join("Main.kt");
+        write(&src, "fun main() {}");
+        let cache = LocalCache::new(project);
+        let sources = vec![src.clone()];
+
+        let first = ap_inputs_fingerprint(&sources, &[], &cache, project);
+        let again = ap_inputs_fingerprint(&sources, &[], &cache, project);
+        assert_eq!(
+            first.composite, again.composite,
+            "the same inputs have to hash the same, or every build reruns AP"
+        );
+        assert_eq!(
+            first.file_hashes.len(),
+            1,
+            "each readable source contributes one per-file hash"
+        );
+
+        write(&src, "fun main() { println(1) }");
+        let edited = ap_inputs_fingerprint(&sources, &[], &cache, project);
+        assert_ne!(
+            first.composite, edited.composite,
+            "editing a source has to change the composite fingerprint"
+        );
+    }
+
+    #[test]
+    fn ap_inputs_fingerprint_changes_when_the_manifest_changes() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let project = tmp.path();
+        let manifest = project.join("Kargo.toml");
+        write(&manifest, "[package]\nname = \"x\"\n");
+        let cache = LocalCache::new(project);
+
+        let before = ap_inputs_fingerprint(&[], &[], &cache, project).composite;
+        write(&manifest, "[package]\nname = \"x\"\nversion = \"0.2.0\"\n");
+        let after = ap_inputs_fingerprint(&[], &[], &cache, project).composite;
+
+        assert_ne!(
+            before, after,
+            "a processor option can live in Kargo.toml, so the manifest is an AP input"
+        );
+    }
+
+    #[test]
+    fn ap_inputs_fingerprint_skips_unreadable_sources() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let project = tmp.path();
+        let cache = LocalCache::new(project);
+
+        let fp = ap_inputs_fingerprint(&[project.join("gone.kt")], &[], &cache, project);
+
+        assert!(
+            fp.file_hashes.is_empty(),
+            "a source that cannot be read contributes no hash rather than failing the build"
+        );
+    }
+
+    #[test]
+    fn ap_inputs_fingerprint_includes_cached_processor_jars() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let project = tmp.path();
+        write(&project.join("Kargo.toml"), "[package]\nname = \"x\"\n");
+        let cache = LocalCache::new(project);
+        let processor = ksp_processor();
+
+        let without_jar =
+            ap_inputs_fingerprint(&[], std::slice::from_ref(&processor), &cache, project);
+        cache_processor_jar(project, &processor);
+        let with_jar = ap_inputs_fingerprint(&[], &[processor], &cache, project);
+
+        assert_ne!(
+            without_jar.composite, with_jar.composite,
+            "a processor whose JAR is now cached is a different input set"
+        );
+    }
+
+    #[test]
+    fn ap_inputs_max_mtime_covers_sources_jars_and_the_manifest() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let project = tmp.path();
+        write(&project.join("Kargo.toml"), "[package]\nname = \"x\"\n");
+        let cache = LocalCache::new(project);
+
+        let manifest_only = ap_inputs_max_mtime(&[], &[], &cache, project);
+        assert!(
+            manifest_only > 0,
+            "Kargo.toml alone gives a non-zero high-water mark"
+        );
+
+        let processor = ksp_processor();
+        cache_processor_jar(project, &processor);
+        let src = project.join("src").join("Main.kt");
+        write(&src, "fun main() {}");
+        let with_inputs = ap_inputs_max_mtime(&[src], &[processor], &cache, project);
+        assert!(
+            with_inputs >= manifest_only,
+            "the mark is a maximum, so adding newer inputs cannot lower it"
+        );
+    }
+
+    #[test]
+    fn ap_inputs_max_mtime_ignores_inputs_it_cannot_stat() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let project = tmp.path();
+        let cache = LocalCache::new(project);
+
+        // No Kargo.toml, no sources, no cached JARs: nothing is stattable.
+        assert_eq!(
+            ap_inputs_max_mtime(
+                &[project.join("gone.kt")],
+                &[ksp_processor()],
+                &cache,
+                project
+            ),
+            0,
+            "an input with no metadata contributes 0 rather than panicking"
+        );
+    }
+
+    // -- annotation_processing_decision ------------------------------------
+
+    /// A project with one source, one cached KSP processor, and KSP output
+    /// already on disk — the shape every decision test starts from.
+    struct ApProject {
+        _tmp: tempfile::TempDir,
+        project: PathBuf,
+        generated: PathBuf,
+        fp_dir: PathBuf,
+        source: PathBuf,
+        processors: Vec<plugins::ProcessorInfo>,
+    }
+
+    impl ApProject {
+        fn new(kind: plugins::ProcessorKind) -> Self {
+            let tmp = tempfile::tempdir().expect("a temp dir is available");
+            let project = tmp.path().to_path_buf();
+            write(&project.join("Kargo.toml"), "[package]\nname = \"x\"\n");
+            let source = project.join("src").join("Main.kt");
+            write(&source, "fun main() {}");
+
+            let processor = match kind {
+                plugins::ProcessorKind::Ksp => ksp_processor(),
+                plugins::ProcessorKind::Kapt => kapt_processor(),
+            };
+            cache_processor_jar(&project, &processor);
+
+            let generated = project.join("generated");
+            let output = match kind {
+                plugins::ProcessorKind::Ksp => generated.join("ksp").join("kotlin"),
+                plugins::ProcessorKind::Kapt => generated.join("kapt").join("sources"),
+            };
+            write(&output.join("Gen.kt"), "// generated");
+
+            let fp_dir = project.join(".kargo").join("fingerprints");
+            Self {
+                _tmp: tmp,
+                project,
+                generated,
+                fp_dir,
+                source,
+                processors: vec![processor],
+            }
+        }
+
+        fn cache(&self) -> LocalCache {
+            LocalCache::new(&self.project)
+        }
+
+        fn decide(&self) -> ApDecision {
+            annotation_processing_decision(
+                std::slice::from_ref(&self.source),
+                &self.processors,
+                &self.cache(),
+                &self.project,
+                &self.generated,
+                &self.fp_dir,
+            )
+        }
+
+        fn mark_done(&self) {
+            mark_annotation_processing_done(
+                std::slice::from_ref(&self.source),
+                &self.processors,
+                &self.cache(),
+                &self.project,
+                &self.fp_dir,
+            );
+        }
+    }
+
+    #[test]
+    fn ap_decision_is_a_full_run_when_no_output_exists() {
+        let p = ApProject::new(plugins::ProcessorKind::Ksp);
+        std::fs::remove_dir_all(p.generated.join("ksp").join("kotlin"))
+            .expect("the output dir was created by the fixture");
+        p.mark_done();
+
+        assert!(
+            matches!(p.decide(), ApDecision::FullRun),
+            "with no generated output there is nothing to reuse, markers or not"
+        );
+    }
+
+    #[test]
+    fn ap_decision_is_a_full_run_when_output_exists_but_markers_do_not() {
+        let p = ApProject::new(plugins::ProcessorKind::Kapt);
+
+        assert!(
+            matches!(p.decide(), ApDecision::FullRun),
+            "output with no stored mtime cannot be shown to be current"
+        );
+    }
+
+    #[test]
+    fn ap_decision_is_up_to_date_right_after_being_marked_done() {
+        let p = ApProject::new(plugins::ProcessorKind::Ksp);
+        p.mark_done();
+
+        assert!(
+            matches!(p.decide(), ApDecision::UpToDate),
+            "unchanged inputs plus a stored marker is the skip case"
+        );
+    }
+
+    #[test]
+    fn ap_decision_is_up_to_date_when_an_mtime_moved_but_content_did_not() {
+        let p = ApProject::new(plugins::ProcessorKind::Ksp);
+        p.mark_done();
+        // Rewind the stored mtime so the fast path fails and the content
+        // fingerprint is what decides.
+        write(&p.fp_dir.join("ap.mtime"), "1");
+
+        assert!(
+            matches!(p.decide(), ApDecision::UpToDate),
+            "a touched file with identical content must not rerun the processor"
+        );
+        assert_ne!(
+            std::fs::read_to_string(p.fp_dir.join("ap.mtime")).ok(),
+            Some("1".to_string()),
+            "the fast path is re-primed so the next build skips the hashing"
+        );
+    }
+
+    #[test]
+    fn ap_decision_is_incremental_when_a_source_changed() {
+        let p = ApProject::new(plugins::ProcessorKind::Ksp);
+        p.mark_done();
+        write(&p.source, "fun main() { println(1) }");
+        write(&p.fp_dir.join("ap.mtime"), "1");
+
+        match p.decide() {
+            ApDecision::Incremental(changed) => assert_eq!(
+                changed,
+                vec![p.source.clone()],
+                "only the edited source is handed to the processor"
+            ),
+            other => panic!(
+                "an edited source is an incremental run, got {}",
+                match other {
+                    ApDecision::UpToDate => "UpToDate",
+                    ApDecision::FullRun => "FullRun",
+                    ApDecision::Incremental(_) => unreachable!(),
+                }
+            ),
+        }
+    }
+
+    #[test]
+    fn ap_decision_is_a_full_run_when_the_content_fingerprint_is_missing() {
+        let p = ApProject::new(plugins::ProcessorKind::Ksp);
+        p.mark_done();
+        write(&p.fp_dir.join("ap.mtime"), "1");
+        write(&p.fp_dir.join("ap.fingerprint"), "");
+
+        assert!(
+            matches!(p.decide(), ApDecision::FullRun),
+            "without a stored fingerprint the slow path cannot prove anything"
+        );
+    }
+
+    #[test]
+    fn ap_decision_is_a_full_run_when_a_source_was_added() {
+        let p = ApProject::new(plugins::ProcessorKind::Ksp);
+        p.mark_done();
+        let extra = p.project.join("src").join("Extra.kt");
+        write(&extra, "class Extra");
+
+        // The source count no longer matches the stored hash count, so the
+        // mtime fast path cannot report UpToDate.
+        let decision = annotation_processing_decision(
+            &[p.source.clone(), extra],
+            &p.processors,
+            &p.cache(),
+            &p.project,
+            &p.generated,
+            &p.fp_dir,
+        );
+
+        assert!(
+            matches!(decision, ApDecision::Incremental(_)),
+            "a new source reaches the processor rather than being skipped"
+        );
+    }
+
+    #[test]
+    fn mark_annotation_processing_done_writes_all_three_markers() {
+        let p = ApProject::new(plugins::ProcessorKind::Ksp);
+        p.mark_done();
+
+        for marker in ["ap.mtime", "ap.fingerprint", "ap.file_hashes"] {
+            assert!(
+                p.fp_dir.join(marker).is_file(),
+                "{marker} has to exist, or the next build cannot skip"
+            );
+        }
+    }
+
+    // -- detect_compiler_plugins -------------------------------------------
+
+    fn locked(group: &str, name: &str) -> kargo_core::lockfile::LockedPackage {
+        kargo_core::lockfile::LockedPackage {
+            name: name.into(),
+            group: group.into(),
+            version: "1.0.0".into(),
+            checksum: None,
+            source: None,
+            scope: None,
+            targets: vec![],
+            dependencies: vec![],
+        }
+    }
+
+    #[test]
+    fn detect_compiler_plugins_adds_serialization_once() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let kotlin_home = tmp.path();
+        let plugin_jar = kotlin_home
+            .join("lib")
+            .join("kotlinx-serialization-compiler-plugin.jar");
+        write(&plugin_jar, "jar");
+
+        let lockfile = Lockfile {
+            package: vec![locked(
+                "org.jetbrains.kotlinx",
+                "kotlinx-serialization-json",
+            )],
+        };
+        let mut args = Vec::new();
+        detect_compiler_plugins(&lockfile, kotlin_home, &mut args);
+        detect_compiler_plugins(&lockfile, kotlin_home, &mut args);
+
+        assert_eq!(
+            args,
+            vec![format!("-Xplugin={}", plugin_jar.to_string_lossy())],
+            "the plugin is added once; a duplicate -Xplugin is a compiler error"
+        );
+    }
+
+    #[test]
+    fn detect_compiler_plugins_is_quiet_without_a_serialization_dependency() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        write(
+            &tmp.path()
+                .join("lib")
+                .join("kotlinx-serialization-compiler-plugin.jar"),
+            "jar",
+        );
+        let lockfile = Lockfile {
+            package: vec![locked("org.jetbrains.kotlinx", "kotlinx-coroutines-core")],
+        };
+
+        let mut args = Vec::new();
+        detect_compiler_plugins(&lockfile, tmp.path(), &mut args);
+
+        assert!(
+            args.is_empty(),
+            "the plugin is only enabled for projects that use serialization"
+        );
+    }
+
+    #[test]
+    fn detect_compiler_plugins_is_quiet_when_the_plugin_jar_is_absent() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let lockfile = Lockfile {
+            package: vec![locked(
+                "org.jetbrains.kotlinx",
+                "kotlinx-serialization-core",
+            )],
+        };
+
+        let mut args = Vec::new();
+        detect_compiler_plugins(&lockfile, tmp.path(), &mut args);
+
+        assert!(
+            args.is_empty(),
+            "an older Kotlin distribution ships no plugin jar, which is not an error"
+        );
+    }
+
+    // -- package_jar -------------------------------------------------------
+
+    #[test]
+    fn package_jar_declines_when_the_jdk_has_no_jar_tool() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let classes = tmp.path().join("classes");
+        write(&classes.join("Main.class"), "");
+
+        let packaged = package_jar(
+            &tmp.path().join("fake-jdk"),
+            &classes,
+            &tmp.path().join("resources"),
+            &tmp.path().join("out.jar"),
+            None,
+        )
+        .expect("a missing jar tool is reported as `no jar`, not an error");
+
+        assert!(
+            packaged.is_none(),
+            "without the JDK's jar tool there is nothing to package with"
+        );
+    }
+
+    #[test]
+    fn package_jar_declines_when_there_are_no_classes() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let classes = tmp.path().join("classes");
+        std::fs::create_dir_all(&classes).expect("the temp dir is writable");
+
+        let packaged = package_jar(
+            &tmp.path().join("fake-jdk"),
+            &classes,
+            &tmp.path().join("resources"),
+            &tmp.path().join("out.jar"),
+            Some("com.example.MainKt"),
+        )
+        .expect("an empty classes dir is reported as `no jar`, not an error");
+
+        assert!(
+            packaged.is_none(),
+            "an empty classes directory produces no artifact"
+        );
+    }
+
+    // -- print_diagnostics -------------------------------------------------
+
+    #[test]
+    fn print_diagnostics_accepts_every_severity_and_location_shape() {
+        use kargo_compiler::unit::{Diagnostic, DiagnosticSeverity};
+
+        // `ui::diagnostic` writes to stderr, so this asserts only that each
+        // shape is formatted without panicking.
+        print_diagnostics(&[
+            Diagnostic {
+                severity: DiagnosticSeverity::Error,
+                message: "unresolved reference".into(),
+                file: Some("Main.kt".into()),
+                line: Some(7),
+            },
+            Diagnostic {
+                severity: DiagnosticSeverity::Warning,
+                message: "unused variable".into(),
+                file: Some("Main.kt".into()),
+                line: None,
+            },
+            Diagnostic {
+                severity: DiagnosticSeverity::Info,
+                message: "note".into(),
+                file: None,
+                line: None,
+            },
+        ]);
+    }
+}
