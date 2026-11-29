@@ -401,3 +401,100 @@ fn a_parallel_test_run_still_builds_into_the_dev_variant() {
         "`--parallel` changes how the tests are run, not what is built"
     );
 }
+
+// -- build failures and undeclared targets ---------------------------------
+//
+// `e2e_sample_projects` covers the successful build. These cover what the
+// build does when it cannot finish, which is the half a user meets more often.
+
+#[test]
+fn a_build_failure_names_the_file_and_leaves_no_jar() {
+    require_e2e!("a_build_failure_names_the_file_and_leaves_no_jar");
+
+    let project = copy_sample("jvm-sample");
+    let main = project
+        .path()
+        .join("src")
+        .join("main")
+        .join("kotlin")
+        .join("com")
+        .join("example")
+        .join("Main.kt");
+    let original = support::read(&main);
+    support::write(
+        &main,
+        &format!("{original}\nval broken: Int = \"not an int\"\n"),
+    );
+
+    let run = kargo_err(project.path(), &["build"]);
+
+    assert!(
+        run.combined().contains("Main.kt"),
+        "the diagnostic names the file:\n{}",
+        run.combined()
+    );
+    assert!(
+        !variant_dir(project.path(), "dev")
+            .join("output")
+            .join("jvm-sample-0.1.0.jar")
+            .exists(),
+        "a failed compile must not leave a jar behind for `run` to execute"
+    );
+}
+
+#[test]
+fn an_unknown_target_name_is_rejected_and_lists_the_declared_ones() {
+    require_e2e!("an_unknown_target_name_is_rejected_and_lists_the_declared_ones");
+
+    let project = copy_sample("jvm-sample");
+    let run = kargo_err(project.path(), &["build", "--target", "not-a-target"]);
+
+    let out = run.combined();
+    assert!(
+        out.contains("not-a-target"),
+        "the message names the unknown target:\n{out}"
+    );
+    assert!(
+        out.contains("jvm"),
+        "and lists what the project does declare, so the fix is visible:\n{out}"
+    );
+}
+
+/// A target name Kargo knows but the project has no sources for is a warning,
+/// not an error: the build has nothing to do and says so. Pinned because the
+/// opposite is the intuitive guess, and `--target js` on a JVM project
+/// succeeding with no output surprises people.
+#[test]
+fn a_known_target_with_no_sources_warns_and_produces_nothing() {
+    require_e2e!("a_known_target_with_no_sources_warns_and_produces_nothing");
+
+    let project = copy_sample("jvm-sample");
+    let run = kargo_ok(project.path(), &["build", "--target", "js"]);
+
+    assert!(
+        run.combined().contains("no Kotlin source"),
+        "the warning is the only sign anything was skipped:\n{}",
+        run.combined()
+    );
+    assert!(
+        !variant_dir(project.path(), "js")
+            .join("output")
+            .join("jvm-sample-0.1.0.jar")
+            .exists(),
+        "nothing was compiled, so nothing should have been packaged"
+    );
+}
+
+#[test]
+fn run_accepts_trailing_arguments_for_the_program() {
+    require_e2e!("run_accepts_trailing_arguments_for_the_program");
+
+    let project = copy_sample("jvm-sample");
+    let run = kargo_ok(project.path(), &["run", "--", "first", "second"]);
+
+    assert!(
+        run.combined().contains("Hello, jvm-sample!"),
+        "the sample's own output has to reach the terminal, arguments or not:\n{}",
+        run.combined()
+    );
+}
