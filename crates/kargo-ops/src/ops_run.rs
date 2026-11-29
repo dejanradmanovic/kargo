@@ -7,6 +7,7 @@ use std::path::Path;
 
 use kargo_compiler::classpath;
 use kargo_util::errors::KargoError;
+use kargo_util::ui;
 
 use crate::ops_build::{self, BuildOptions};
 
@@ -72,10 +73,8 @@ pub async fn run(
     let classpath_str = cp_parts.join(if cfg!(windows) { ";" } else { ":" });
     let java_bin = preflight.jdk.home.join("bin").join("java");
 
-    kargo_util::progress::status("Running", &main_class);
-    if verbose {
-        eprintln!("  java: {}", java_bin.display());
-    }
+    ui::status("Running", &main_class);
+    ui::detail(&format!("java: {}", java_bin.display()));
 
     let mut cmd = kargo_util::process::CommandBuilder::new(java_bin.to_string_lossy().to_string())
         .arg("-cp")
@@ -94,12 +93,8 @@ pub async fn run(
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    if !stdout.is_empty() {
-        print!("{stdout}");
-    }
-    if !stderr.is_empty() {
-        eprint!("{stderr}");
-    }
+    ui::relay_stdout(&stdout);
+    ui::relay_stderr(&stderr);
 
     if !output.status.success() {
         let code = output.status.code().unwrap_or(1);

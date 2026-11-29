@@ -36,8 +36,8 @@ fn env_empty_project_shows_no_entries() {
         .args(["env"])
         .assert()
         .success()
-        .stdout(predicate::str::contains(
-            "No environment variables configured.",
+        .stderr(predicate::str::contains(
+            "no environment variables configured",
         ));
 }
 

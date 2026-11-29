@@ -3,6 +3,7 @@
 use kargo_compiler::build_cache::BuildCache;
 use kargo_util::errors::KargoError;
 use kargo_util::fs::dir_size;
+use kargo_util::ui;
 
 /// Print cache statistics.
 pub fn stats() -> miette::Result<()> {
@@ -10,9 +11,12 @@ pub fn stats() -> miette::Result<()> {
     let size = cache.size();
     let entries = cache.entry_count();
 
-    println!("Build cache: {}", BuildCache::default_path().display());
-    println!("  Entries: {entries}");
-    println!("  Size:    {}", format_size(size));
+    ui::data(&format!(
+        "Build cache: {}",
+        BuildCache::default_path().display()
+    ));
+    ui::data(&format!("  Entries: {entries}"));
+    ui::data(&format!("  Size:    {}", format_size(size)));
 
     // Project-level metadata
     if let Ok(cwd) = std::env::current_dir() {
@@ -21,14 +25,20 @@ pub fn stats() -> miette::Result<()> {
         let deps_dir = kargo_dir.join("dependencies");
 
         if fp_dir.is_dir() || deps_dir.is_dir() {
-            println!();
-            println!("Project metadata (.kargo/):");
+            ui::data("");
+            ui::data("Project metadata (.kargo/):");
         }
         if deps_dir.is_dir() {
-            println!("  Dependencies: {}", format_size(dir_size(&deps_dir)));
+            ui::data(&format!(
+                "  Dependencies: {}",
+                format_size(dir_size(&deps_dir))
+            ));
         }
         if fp_dir.is_dir() {
-            println!("  Fingerprints: {}", format_size(dir_size(&fp_dir)));
+            ui::data(&format!(
+                "  Fingerprints: {}",
+                format_size(dir_size(&fp_dir))
+            ));
         }
     }
 
@@ -39,7 +49,10 @@ pub fn stats() -> miette::Result<()> {
 pub fn clean() -> miette::Result<()> {
     let cache = BuildCache::new(BuildCache::default_path(), None);
     let freed = cache.clean()?;
-    println!("Cleared build cache ({} freed)", format_size(freed));
+    ui::status(
+        "Removed",
+        &format!("build cache ({} freed)", format_size(freed)),
+    );
 
     if let Ok(cwd) = std::env::current_dir() {
         let kargo_dir = cwd.join(".kargo");
@@ -55,7 +68,10 @@ pub fn clean() -> miette::Result<()> {
                 );
             }
             if freed > 0 {
-                println!("Cleared cached dependencies ({} freed)", format_size(freed));
+                ui::status(
+                    "Removed",
+                    &format!("cached dependencies ({} freed)", format_size(freed)),
+                );
             }
         }
 
@@ -70,7 +86,10 @@ pub fn clean() -> miette::Result<()> {
                 );
             }
             if freed > 0 {
-                println!("Cleared compiler metadata ({} freed)", format_size(freed));
+                ui::status(
+                    "Removed",
+                    &format!("compiler metadata ({} freed)", format_size(freed)),
+                );
             }
         }
     }
@@ -110,14 +129,14 @@ pub async fn stop_daemon() -> miette::Result<()> {
                 .arg("--shutdown");
         match cmd.exec() {
             Ok(output) if output.status.success() => {
-                println!("Kotlin daemon stopped.");
+                ui::status_success("Stopped", "Kotlin daemon");
                 return Ok(());
             }
             _ => {}
         }
     }
 
-    println!("No Kotlin daemon was running (or it has already stopped).");
+    ui::status_info("Daemon", "not running (or already stopped)");
     Ok(())
 }
 

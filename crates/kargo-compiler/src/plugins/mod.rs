@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use kargo_core::dependency::Dependency;
 use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
+use kargo_util::ui;
 
 /// Shared context for annotation processing invocations (KSP2, KSP1, KAPT).
 #[derive(Clone, Copy)]
@@ -130,7 +131,10 @@ pub async fn ensure_maven_jar(
             Ok(Some(path))
         }
         None => {
-            eprintln!("  Warning: JAR not found: {group}:{artifact}:{version}");
+            ui::status_warn(
+                "Warning",
+                &format!("JAR not found: {group}:{artifact}:{version}"),
+            );
             Ok(None)
         }
     }

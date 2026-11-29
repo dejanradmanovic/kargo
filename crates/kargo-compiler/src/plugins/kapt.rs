@@ -148,12 +148,9 @@ pub fn run_kapt_pass(
     let stderr_text = String::from_utf8_lossy(&output.stderr);
 
     if !output.status.success() {
-        if !stdout_text.is_empty() {
-            eprintln!("{stdout_text}");
-        }
-        if !stderr_text.is_empty() {
-            eprintln!("{stderr_text}");
-        }
+        // kapt's own output, relayed so its diagnostics reach the user intact.
+        ui::relay_stderr(&stdout_text);
+        ui::relay_stderr(&stderr_text);
 
         let has_real_errors =
             stderr_text.contains("e: ") && !stderr_text.contains("unresolved reference");
@@ -188,6 +185,7 @@ pub fn run_kapt_pass(
 // ---------------------------------------------------------------------------
 
 use crate::classpath::classpath_string_with_stdlib;
+use kargo_util::ui;
 
 /// Discover annotation processor classes from JAR service files.
 fn discover_processor_classes(jars: &[PathBuf]) -> Vec<String> {

@@ -8,12 +8,13 @@ use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
 use kargo_maven::download;
 use kargo_resolver::resolver;
+use kargo_util::ui;
 
 use crate::ops_fetch::resolution_to_lockfile_packages;
 
 /// Force re-resolve all dependencies and regenerate `Kargo.lock`.
 pub async fn lock(project_root: &Path, verbose: bool) -> miette::Result<()> {
-    use kargo_util::progress::{spinner, status};
+    use kargo_util::ui::{spinner, status};
 
     let manifest_path = project_root.join("Kargo.toml");
     let manifest = Manifest::from_path(&manifest_path)?;
@@ -28,7 +29,7 @@ pub async fn lock(project_root: &Path, verbose: bool) -> miette::Result<()> {
     sp.finish_and_clear();
 
     if !result.conflicts.is_empty() && verbose {
-        eprintln!("{}", result.conflicts);
+        ui::diagnostic(result.conflicts.to_string().trim_end());
     }
 
     // Compute checksums from cached JARs in parallel

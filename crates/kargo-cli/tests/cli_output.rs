@@ -116,3 +116,34 @@ fn glyphs_fall_back_to_ascii_when_piped() {
         .success()
         .stderr(predicate::str::contains("+ ").and(predicate::str::contains("✓").not()));
 }
+
+/// `-q` governs status chatter, not the report a command exists to produce.
+#[test]
+fn quiet_keeps_pipeable_output() {
+    kargo_cmd()
+        .args(["self", "info", "--quiet"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Kargo"))
+        .stdout(predicate::str::contains("Toolchains"));
+}
+
+#[test]
+fn reports_go_to_stdout_not_stderr() {
+    kargo_cmd()
+        .args(["self", "info"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Toolchains"))
+        .stderr(predicate::str::contains("Toolchains").not());
+}
+
+#[test]
+fn quiet_still_shows_warnings() {
+    kargo_cmd()
+        .args(["cache", "push", "--quiet"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("Warning"))
+        .stderr(predicate::str::contains("not yet implemented"));
+}

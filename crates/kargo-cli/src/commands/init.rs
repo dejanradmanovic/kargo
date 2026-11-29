@@ -32,7 +32,8 @@ pub async fn exec(template: &str) -> Result<()> {
     let ctx = TemplateContext::new(name, DEFAULT_KOTLIN_VERSION);
     tmpl.render_core_only(&cwd, &ctx)?;
 
-    println!("Initialized Kargo project in {}", cwd.display());
+    // Not the success line: post_scaffold runs after this and closes the command.
+    kargo_util::ui::status("Initialized", &format!("project in {}", cwd.display()));
 
     kargo_ops::ops_setup::post_scaffold(&cwd).await;
 

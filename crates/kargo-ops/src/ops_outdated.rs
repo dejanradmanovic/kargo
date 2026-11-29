@@ -11,6 +11,7 @@ use kargo_maven::download;
 use kargo_maven::metadata;
 use kargo_resolver::resolver;
 use kargo_resolver::version::MavenVersion;
+use kargo_util::ui;
 
 /// Options for `kargo outdated`.
 #[derive(Default)]
@@ -34,7 +35,7 @@ pub async fn outdated(project_root: &Path, opts: &OutdatedOptions) -> miette::Re
     let manifest_path = project_root.join("Kargo.toml");
     let manifest = Manifest::from_path(&manifest_path)?;
     let repos = resolver::build_repos(&manifest);
-    let sp = kargo_util::progress::spinner("Checking for outdated dependencies...");
+    let sp = ui::spinner("Checking for outdated dependencies...");
     let client = download::build_client()?;
 
     let mut declared = collect_declared_deps_with_section(&manifest);
@@ -101,15 +102,15 @@ pub async fn outdated(project_root: &Path, opts: &OutdatedOptions) -> miette::Re
     sp.finish_and_clear();
 
     if entries.is_empty() {
-        kargo_util::progress::status("Outdated", "all dependencies are up to date");
+        ui::status("Outdated", "all dependencies are up to date");
         return Ok(());
     }
 
-    println!(
+    ui::data(&format!(
         "{:<50} {:<15} {:<15} Section",
         "Dependency", "Current", "Latest"
-    );
-    println!("{}", "-".repeat(90));
+    ));
+    ui::data(&"-".repeat(90));
 
     for entry in &entries {
         if !opts.major && entry.is_major {
@@ -121,10 +122,10 @@ pub async fn outdated(project_root: &Path, opts: &OutdatedOptions) -> miette::Re
             format!("{}:{}", entry.group, entry.artifact)
         };
         let marker = if entry.is_major { " (major)" } else { "" };
-        println!(
+        ui::data(&format!(
             "{:<50} {:<15} {:<15} {}{}",
             name, entry.current, entry.latest, entry.section, marker
-        );
+        ));
     }
 
     Ok(())

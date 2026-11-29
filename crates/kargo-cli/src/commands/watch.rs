@@ -53,10 +53,10 @@ pub async fn exec(build_only: bool, verbose: bool) -> Result<()> {
         }
     }
 
-    kargo_util::progress::status("Watching", &format!("for changes (mode: {mode})"));
+    kargo_util::ui::status("Watching", &format!("for changes (mode: {mode})"));
     if verbose {
         for p in &watch_paths {
-            eprintln!("  watching: {}", p.display());
+            kargo_util::ui::detail(&format!("watching: {}", p.display()));
         }
     }
 
@@ -74,8 +74,9 @@ pub async fn exec(build_only: bool, verbose: bool) -> Result<()> {
         tokio::time::sleep(Duration::from_millis(DEBOUNCE_MS)).await;
         while rx.try_recv().is_ok() {}
 
-        eprint!("\x1B[2J\x1B[H");
-        kargo_util::progress::status("Detected", "change, rebuilding...");
+        // A no-op when stderr is not a terminal, so piped logs keep their history.
+        let _ = console::Term::stderr().clear_screen();
+        kargo_util::ui::status("Detected", "change, rebuilding...");
         run_cycle(&cwd, build_only, verbose).await;
     }
 
@@ -95,16 +96,16 @@ async fn run_cycle(cwd: &Path, build_only: bool, verbose: bool) {
     match build_result {
         Ok(result) if result.success && !build_only => {
             if let Err(e) = kargo_ops::ops_run::run(cwd, None, &[], verbose).await {
-                kargo_util::progress::status_warn("Error", &format!("{e}"));
+                kargo_util::ui::status_warn("Error", &format!("{e}"));
             }
-            kargo_util::progress::status("Watching", "for changes...");
+            kargo_util::ui::status("Watching", "for changes...");
         }
         Ok(_) => {
-            kargo_util::progress::status("Watching", "for changes...");
+            kargo_util::ui::status("Watching", "for changes...");
         }
         Err(e) => {
-            kargo_util::progress::status_warn("Error", &format!("{e}"));
-            kargo_util::progress::status("Watching", "for changes...");
+            kargo_util::ui::status_warn("Error", &format!("{e}"));
+            kargo_util::ui::status("Watching", "for changes...");
         }
     }
 }

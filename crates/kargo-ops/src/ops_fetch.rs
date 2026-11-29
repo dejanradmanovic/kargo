@@ -10,6 +10,7 @@ use kargo_maven::cache::LocalCache;
 use kargo_maven::download;
 use kargo_resolver::resolver::{self, ResolutionResult};
 use kargo_util::hash::sha256_bytes;
+use kargo_util::ui;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
@@ -18,7 +19,7 @@ const MAX_CONCURRENT_DOWNLOADS: usize = 8;
 /// Fetch all dependencies: resolve, download artifacts to the project cache,
 /// and update the lockfile.
 pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
-    use kargo_util::progress::{spinner, status};
+    use kargo_util::ui::{spinner, status};
 
     let manifest_path = project_root.join("Kargo.toml");
     let manifest = Manifest::from_path(&manifest_path)?;
@@ -39,7 +40,7 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
     sp.finish_and_clear();
 
     if !result.conflicts.is_empty() && verbose {
-        eprintln!("{}", result.conflicts);
+        ui::diagnostic(result.conflicts.to_string().trim_end());
     }
 
     let artifact_count = result.artifacts.len();
@@ -182,7 +183,7 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
             let downloaded_keys: std::collections::HashSet<_> = checksums.keys().collect();
             for (artifact, coord_key) in &to_download {
                 if !downloaded_keys.contains(coord_key) {
-                    kargo_util::progress::status_warn(
+                    ui::status_warn(
                         "Warning",
                         &format!(
                             "JAR not found for {}:{}:{}",
@@ -325,7 +326,7 @@ pub fn verify_checksums(project_root: &Path) -> miette::Result<()> {
     }
 
     if mismatches.is_empty() {
-        kargo_util::progress::status(
+        ui::status(
             "Verified",
             &format!("{verified} checksums ({skipped} skipped, no cached JAR or no checksum)"),
         );

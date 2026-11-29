@@ -8,6 +8,7 @@ use kargo_util::errors::KargoError;
 
 use crate::download;
 use crate::version::KotlinVersion;
+use kargo_util::ui;
 
 /// Root directory for managed toolchains: `~/.kargo/toolchains/`.
 pub fn toolchains_dir() -> PathBuf {
@@ -36,11 +37,11 @@ pub async fn install_kotlin(
 ) -> miette::Result<PathBuf> {
     let dest = toolchain_dir(version);
     if dest.is_dir() {
-        println!("  Kotlin {version} is already installed.");
+        ui::note(&format!("Kotlin {version} is already installed"));
         return Ok(dest);
     }
 
-    println!("  Downloading Kotlin {version}...");
+    ui::status("Downloading", &format!("Kotlin {version}"));
 
     let tmp_dir = tempfile::tempdir().map_err(KargoError::Io)?;
     let zip_path = tmp_dir
@@ -52,9 +53,8 @@ pub async fn install_kotlin(
 
     match download::fetch_checksum(version, mirror).await {
         Ok(expected) if !expected.is_empty() => {
-            print!("  Verifying checksum... ");
+            ui::status("Verifying", "checksum");
             download::verify_checksum(&zip_path, &expected)?;
-            println!("ok");
         }
         _ => {
             tracing::warn!("Checksum not available for Kotlin {version}, skipping verification");
@@ -62,16 +62,18 @@ pub async fn install_kotlin(
     }
 
     // Extract
-    print!("  Extracting... ");
+    ui::status("Extracting", "archive");
     kargo_util::fs::ensure_dir(&toolchains_dir()).map_err(KargoError::Io)?;
     extract_zip(&zip_path, &dest)?;
-    println!("done");
 
     // The zip often contains a top-level `kotlinc/` directory.
     // If that's the only entry, move its contents up.
     flatten_single_child(&dest)?;
 
-    println!("  Kotlin {version} installed to {}", dest.display());
+    ui::status(
+        "Installed",
+        &format!("Kotlin {version} to {}", dest.display()),
+    );
     Ok(dest)
 }
 

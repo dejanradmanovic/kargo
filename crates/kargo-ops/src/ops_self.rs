@@ -8,15 +8,17 @@ use kargo_core::config::GlobalConfig;
 use kargo_toolchain::install;
 use kargo_toolchain::sdk;
 use kargo_util::fs::dir_size;
+use kargo_util::ui;
 
 use crate::ops_self_update::{self, UpdateCheck};
 
+/// `self info` is a report in full, so every line is stdout.
 pub fn cmd_info(pkg_version: &str) -> Result<()> {
-    println!("Kargo {pkg_version}");
-    println!();
+    ui::data(&format!("Kargo {pkg_version}"));
+    ui::data("");
 
     let config_path = GlobalConfig::default_path();
-    println!(
+    ui::data(&format!(
         "  Config:         {} {}",
         config_path.display(),
         if config_path.is_file() {
@@ -24,21 +26,21 @@ pub fn cmd_info(pkg_version: &str) -> Result<()> {
         } else {
             "(not created)"
         }
-    );
+    ));
 
     let cache_dir = kargo_util::dirs_path().join("cache");
     let cache_size = dir_size(&cache_dir);
-    println!(
+    ui::data(&format!(
         "  Cache:          {} ({})",
         cache_dir.display(),
         format_bytes(cache_size)
-    );
+    ));
 
     let toolchains = install::list_installed();
     let default = install::get_default();
-    println!("  Toolchains:     {} installed", toolchains.len());
+    ui::data(&format!("  Toolchains:     {} installed", toolchains.len()));
     if let Some(ref d) = default {
-        println!("  Default Kotlin: {d}");
+        ui::data(&format!("  Default Kotlin: {d}"));
     }
     for v in &toolchains {
         let marker = if Some(v) == default.as_ref() {
@@ -46,14 +48,18 @@ pub fn cmd_info(pkg_version: &str) -> Result<()> {
         } else {
             ""
         };
-        println!("    - {v}{marker}");
+        ui::data(&format!("    - {v}{marker}"));
     }
 
     let jdks = sdk::list_installed_jdks();
     if !jdks.is_empty() {
-        println!("  Managed JDKs:   {} installed", jdks.len());
+        ui::data(&format!("  Managed JDKs:   {} installed", jdks.len()));
         for jdk in &jdks {
-            println!("    - JDK {} at {}", jdk.version, jdk.home.display());
+            ui::data(&format!(
+                "    - JDK {} at {}",
+                jdk.version,
+                jdk.home.display()
+            ));
         }
     }
 
@@ -65,11 +71,11 @@ pub fn cmd_info(pkg_version: &str) -> Result<()> {
         }
     };
     if let Some(jdk) = sdk::discover_jdk(config.toolchain.jdk.as_deref()) {
-        println!(
+        ui::data(&format!(
             "  System JDK:     {} at {}",
             jdk.version,
             jdk.home.display()
-        );
+        ));
     }
 
     if let Some(android) = sdk::discover_android_sdk() {
@@ -78,21 +84,25 @@ pub fn cmd_info(pkg_version: &str) -> Result<()> {
             .iter()
             .map(|p| format!("android-{p}"))
             .collect();
-        println!("  Android SDK:    {}", android.home.display());
+        ui::data(&format!("  Android SDK:    {}", android.home.display()));
         if !platforms.is_empty() {
-            println!("    Platforms:    {}", platforms.join(", "));
+            ui::data(&format!("    Platforms:    {}", platforms.join(", ")));
         }
         if !android.installed_build_tools.is_empty() {
-            println!(
+            ui::data(&format!(
                 "    Build tools: {}",
                 android.installed_build_tools.join(", ")
-            );
+            ));
         }
     }
 
     if let Some(xcode) = sdk::discover_xcode() {
         let ver = xcode.version.as_deref().unwrap_or("unknown");
-        println!("  Xcode:          {} ({})", xcode.sdk_path.display(), ver);
+        ui::data(&format!(
+            "  Xcode:          {} ({})",
+            xcode.sdk_path.display(),
+            ver
+        ));
     }
 
     Ok(())
@@ -105,7 +115,10 @@ pub fn cmd_clean() -> Result<()> {
     if cache_dir.is_dir() {
         let size = dir_size(&cache_dir);
         fs::remove_dir_all(&cache_dir).map_err(kargo_util::errors::KargoError::Io)?;
-        println!("  Removed dependency cache ({}).", format_bytes(size));
+        ui::status(
+            "Removed",
+            &format!("dependency cache ({})", format_bytes(size)),
+        );
         total_freed += size;
     }
 
@@ -113,39 +126,38 @@ pub fn cmd_clean() -> Result<()> {
     if build_cache.is_dir() {
         let size = dir_size(&build_cache);
         fs::remove_dir_all(&build_cache).map_err(kargo_util::errors::KargoError::Io)?;
-        println!("  Removed build cache ({}).", format_bytes(size));
+        ui::status("Removed", &format!("build cache ({})", format_bytes(size)));
         total_freed += size;
     }
 
     if total_freed == 0 {
-        println!("  Nothing to clean.");
+        ui::status_success("Finished", "nothing to clean");
     } else {
-        println!("  Total freed: {}.", format_bytes(total_freed));
+        ui::status_success("Finished", &format!("freed {}", format_bytes(total_freed)));
     }
 
     Ok(())
 }
 
 pub async fn cmd_update(pkg_version: &str, check_only: bool) -> Result<()> {
-    println!("  Kargo {pkg_version} (current)");
-    println!("  Checking for updates...");
+    ui::status_info("Current", &format!("Kargo {pkg_version}"));
+    ui::status("Checking", "for updates");
 
     match ops_self_update::check_for_update(pkg_version).await? {
         UpdateCheck::UpToDate(v) => {
-            println!("  Already up to date (v{v}).");
+            ui::status_success("Finished", &format!("already up to date (v{v})"));
         }
         UpdateCheck::Available(info) => {
-            println!("  Update available: {} -> {}", info.current, info.latest);
+            ui::status_info("Available", &format!("{} -> {}", info.current, info.latest));
 
             if check_only {
-                println!();
-                println!("  Run `kargo self update` to install.");
+                ui::note("run `kargo self update` to install");
                 return Ok(());
             }
 
             ops_self_update::apply_update(&info).await?;
-            println!();
-            println!("  Restart your shell or run `kargo --version` to verify.");
+            ui::status_success("Updated", &format!("Kargo {}", info.latest));
+            ui::note("restart your shell, or run `kargo --version` to verify");
         }
     }
 

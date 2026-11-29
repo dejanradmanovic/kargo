@@ -24,6 +24,7 @@ use kargo_core::lockfile::Lockfile;
 use kargo_core::manifest::Manifest;
 use kargo_core::target::KotlinTarget;
 use kargo_util::errors::KargoError;
+use kargo_util::ui;
 
 use crate::ops_setup;
 
@@ -70,7 +71,7 @@ struct CompilationOutput {
 /// Run the full build pipeline.
 pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<BuildResult> {
     let start = Instant::now();
-    use kargo_util::progress::status;
+    use kargo_util::ui::status;
 
     let ctx = crate::BuildContext::load(
         project_dir,
@@ -82,7 +83,7 @@ pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<Bu
 
     if opts.verbose {
         ops_setup::print_preflight_summary(&ctx.preflight);
-        println!();
+        ui::blank();
     }
 
     let target = ctx.target;
@@ -106,7 +107,7 @@ pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<Bu
     let main_sources = collect_kotlin_files(&all_kotlin_dirs);
 
     if main_sources.is_empty() {
-        println!("No Kotlin source files found to compile.");
+        ui::status_warn("Warning", "no Kotlin source files to compile");
         return Ok(BuildResult {
             target,
             profile_name,
@@ -176,12 +177,12 @@ pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<Bu
         }
 
         if let Some(ref jar) = output_jar {
-            kargo_util::progress::status_info("Output", &jar.display().to_string());
+            ui::status_info("Output", &jar.display().to_string());
         }
 
         if opts.timings {
-            eprintln!("  Timing breakdown:");
-            eprintln!("    total: {:.2}s", elapsed.as_secs_f64());
+            ui::note("timing breakdown:");
+            ui::note(&format!("  total: {:.2}s", elapsed.as_secs_f64()));
         }
     }
 
@@ -212,7 +213,7 @@ async fn run_annotation_processing(
     cache: &kargo_maven::cache::LocalCache,
     opts: &BuildOptions,
 ) -> miette::Result<()> {
-    use kargo_util::progress::status;
+    use kargo_util::ui::status;
 
     if processors.is_empty() {
         return Ok(());
@@ -231,9 +232,7 @@ async fn run_annotation_processing(
 
     let changed_files = match decision {
         ApDecision::UpToDate => {
-            if opts.verbose {
-                println!("  annotation processing: up-to-date (skipped)");
-            }
+            ui::detail("annotation processing: up-to-date (skipped)");
             return Ok(());
         }
         ApDecision::FullRun => None,
@@ -403,16 +402,12 @@ fn run_main_compilation(
 
     match decision {
         IncrementalDecision::UpToDate => {
-            if opts.verbose {
-                println!("  main: up-to-date (skipped)");
-            }
+            ui::detail("main: up-to-date (skipped)");
         }
         IncrementalDecision::NeedsRebuild(fp) => {
             let build_cache = BuildCache::new(BuildCache::default_path(), None);
             if build_cache.restore(&fp, &ctx.classes_dir)? {
-                if opts.verbose {
-                    println!("  main: restored from cache");
-                }
+                ui::detail("main: restored from cache");
                 incremental::mark_complete(&fp_dir, "main", &fp, &main_unit)?;
                 compiled = true;
             } else {
@@ -634,7 +629,7 @@ fn package_jar(
         Ok(Some(jar_path.to_path_buf()))
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        eprintln!("Warning: JAR packaging failed: {stderr}");
+        ui::status_warn("Warning", &format!("JAR packaging failed: {stderr}"));
         Ok(None)
     }
 }
@@ -828,7 +823,7 @@ fn print_diagnostics(diagnostics: &[kargo_compiler::unit::Diagnostic]) {
             (Some(f), None) => format!("{f}: "),
             _ => String::new(),
         };
-        eprintln!("{location}{prefix}: {}", d.message);
+        ui::diagnostic(&format!("{location}{prefix}: {}", d.message));
     }
 }
 

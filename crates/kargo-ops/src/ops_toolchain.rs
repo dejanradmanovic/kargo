@@ -9,6 +9,7 @@ use kargo_core::manifest::Manifest;
 use kargo_toolchain::install;
 use kargo_toolchain::sdk;
 use kargo_toolchain::version::KotlinVersion;
+use kargo_util::ui;
 
 fn try_load_project_manifest() -> Option<Manifest> {
     let cwd = std::env::current_dir().ok()?;
@@ -64,15 +65,15 @@ pub async fn cmd_install(
         let mirror = config.toolchain.kotlin_mirror.as_deref();
 
         if install::is_installed(&version) {
-            println!("  Kotlin {version} already installed (from {from}).");
+            ui::note(&format!("Kotlin {version} already installed (from {from})"));
         } else {
-            println!("  Installing Kotlin {version} (from {from})...");
+            ui::status("Installing", &format!("Kotlin {version} (from {from})"));
             install::install_kotlin(&version, mirror).await?;
         }
 
         if install::get_default().is_none() {
             install::set_default(&version)?;
-            println!("  Set as default Kotlin version.");
+            ui::note("set as the default Kotlin version");
         }
     }
 
@@ -94,14 +95,14 @@ pub async fn cmd_install(
 
         match sdk::discover_jdk_for_target(None, required) {
             Some(existing) => {
-                println!(
-                    "  JDK {} already available at {} (satisfies >= {required}, from {from})",
+                ui::note(&format!(
+                    "JDK {} already available at {} (satisfies >= {required}, from {from})",
                     existing.version,
                     existing.home.display()
-                );
+                ));
             }
             None => {
-                println!("  JDK >= {required} required (from {from}).");
+                ui::note(&format!("JDK >= {required} required (from {from})"));
                 sdk::prompt_and_install_jdk(&java_ver).await?;
             }
         }
@@ -125,17 +126,23 @@ pub async fn cmd_install(
 
         match sdk::discover_android_sdk() {
             Some(info) => {
-                println!("  Android SDK found at {}", info.home.display());
+                ui::note(&format!("Android SDK at {}", info.home.display()));
                 if sdk::has_platform(&info, compile_sdk) {
-                    println!("  android-{compile_sdk} already installed (from {from}).");
+                    ui::note(&format!(
+                        "android-{compile_sdk} already installed (from {from})"
+                    ));
                 } else {
-                    println!("  android-{compile_sdk} missing (from {from}), installing...");
+                    ui::status(
+                        "Installing",
+                        &format!("android-{compile_sdk} (from {from})"),
+                    );
                     sdk::ensure_android_components(&info, compile_sdk)?;
                 }
             }
             None => {
-                println!(
-                    "  Android SDK not found. Installing with compile-sdk {compile_sdk} (from {from})..."
+                ui::status(
+                    "Installing",
+                    &format!("Android SDK with compile-sdk {compile_sdk} (from {from})"),
                 );
                 sdk::prompt_and_install_android_sdk(compile_sdk).await?;
             }
@@ -149,13 +156,15 @@ pub fn cmd_list() -> Result<()> {
     let versions = install::list_installed();
     let default = install::get_default();
 
+    // The listing itself is stdout: it is the output a caller would pipe. The
+    // empty-case advice is stderr, so it never lands in a parsed listing.
     if versions.is_empty() {
-        println!("No Kotlin toolchains installed.");
-        println!("  Install one with: kargo toolchain install <version>");
+        ui::status_info("Toolchains", "none installed");
+        ui::note("install one with `kargo toolchain install <version>`");
         return Ok(());
     }
 
-    println!("Installed Kotlin toolchains:");
+    ui::data("Installed Kotlin toolchains:");
     for v in &versions {
         let marker = if Some(v) == default.as_ref() {
             " (default)"
@@ -163,34 +172,34 @@ pub fn cmd_list() -> Result<()> {
             ""
         };
         let path = install::toolchain_dir(v);
-        println!("  {v}{marker}  {}", path.display());
+        ui::data(&format!("  {v}{marker}  {}", path.display()));
     }
 
     let jdks = sdk::list_installed_jdks();
     if !jdks.is_empty() {
-        println!();
-        println!("Managed JDKs:");
+        ui::data("");
+        ui::data("Managed JDKs:");
         for jdk in &jdks {
-            println!("  JDK {} at {}", jdk.version, jdk.home.display());
+            ui::data(&format!("  JDK {} at {}", jdk.version, jdk.home.display()));
         }
     }
 
     if let Some(android) = sdk::discover_android_sdk() {
-        println!();
-        println!("Android SDK at {}:", android.home.display());
+        ui::data("");
+        ui::data(&format!("Android SDK at {}:", android.home.display()));
         if !android.installed_platforms.is_empty() {
             let platforms: Vec<String> = android
                 .installed_platforms
                 .iter()
                 .map(|p| format!("android-{p}"))
                 .collect();
-            println!("  Platforms: {}", platforms.join(", "));
+            ui::data(&format!("  Platforms: {}", platforms.join(", ")));
         }
         if !android.installed_build_tools.is_empty() {
-            println!(
+            ui::data(&format!(
                 "  Build tools: {}",
                 android.installed_build_tools.join(", ")
-            );
+            ));
         }
     }
 
@@ -223,10 +232,10 @@ pub fn cmd_remove(
 
         let is_default = install::get_default().as_ref() == Some(&version);
         install::uninstall_kotlin(&version)?;
-        println!("  Removed Kotlin {version}.");
+        ui::status("Removed", &format!("Kotlin {version}"));
 
         if is_default {
-            println!("  Note: this was the default version. Set a new default with: kargo toolchain use <version>");
+            ui::note("this was the default; set a new one with `kargo toolchain use <version>`");
         }
     }
 
@@ -238,12 +247,17 @@ pub fn cmd_remove(
         let dir = sdk::managed_android_sdk_dir();
         if dir.is_dir() {
             std::fs::remove_dir_all(&dir).map_err(kargo_util::errors::KargoError::Io)?;
-            println!("  Removed managed Android SDK at {}", dir.display());
+            ui::status(
+                "Removed",
+                &format!("managed Android SDK at {}", dir.display()),
+            );
         } else {
-            println!(
-                "  No managed Android SDK found at {}. \
-                 Only Kargo-managed SDKs can be removed.",
-                dir.display()
+            ui::status_warn(
+                "Warning",
+                &format!(
+                    "no managed Android SDK at {}; only Kargo-managed SDKs can be removed",
+                    dir.display()
+                ),
             );
         }
     }
@@ -260,14 +274,14 @@ pub async fn cmd_use(version_str: &str) -> Result<()> {
             })?;
 
     if !install::is_installed(&version) {
-        println!("  Kotlin {version} is not installed. Installing...");
+        ui::status("Installing", &format!("Kotlin {version}"));
         let config = GlobalConfig::load()?;
         let mirror = config.toolchain.kotlin_mirror.as_deref();
         install::install_kotlin(&version, mirror).await?;
     }
 
     install::set_default(&version)?;
-    println!("  Default Kotlin version set to {version}.");
+    ui::status_success("Set", &format!("default to Kotlin {version}"));
     Ok(())
 }
 

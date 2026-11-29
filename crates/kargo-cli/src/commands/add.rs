@@ -25,15 +25,16 @@ pub async fn exec(dep: &str, dev: bool, target: Option<&str>, flavor: Option<&st
         },
     )?;
 
-    if dev {
-        eprintln!("Added {dep} to [dev-dependencies]");
+    let section = if dev {
+        "[dev-dependencies]".to_string()
     } else if let Some(t) = target {
-        eprintln!("Added {dep} to [target.{t}.dependencies]");
+        format!("[target.{t}.dependencies]")
     } else if let Some(f) = flavor {
-        eprintln!("Added {dep} to [flavor.{f}.dependencies]");
+        format!("[flavor.{f}.dependencies]")
     } else {
-        eprintln!("Added {dep} to [dependencies]");
-    }
+        "[dependencies]".to_string()
+    };
+    kargo_util::ui::status("Added", &format!("{dep} to {section}"));
 
     kargo_ops::ops_fetch::fetch(&project_root, false).await?;
 

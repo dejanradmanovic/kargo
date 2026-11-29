@@ -1,5 +1,6 @@
 //! Xcode / Apple SDK detection.
 
+use kargo_util::ui;
 use std::path::PathBuf;
 
 /// Information about a discovered Xcode installation.
@@ -53,11 +54,11 @@ pub fn discover_xcode() -> Option<XcodeInfo> {
 
 /// Print instructions for installing Xcode.
 pub fn print_xcode_instructions() {
-    println!();
-    println!("  Xcode is required for iOS/macOS targets.");
-    println!("  Install options:");
-    println!("    - Full Xcode: Download from the Mac App Store");
-    println!("    - Command-line tools only: xcode-select --install");
-    println!("    - Downloads: https://developer.apple.com/download/all/");
-    println!();
+    ui::blank();
+    ui::note("Xcode is required for iOS/macOS targets.");
+    ui::note("Install options:");
+    ui::note("  - Full Xcode: download from the Mac App Store");
+    ui::note("  - Command-line tools only: xcode-select --install");
+    ui::note("  - Downloads: https://developer.apple.com/download/all/");
+    ui::blank();
 }

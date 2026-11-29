@@ -14,6 +14,7 @@ use kargo_toolchain::install;
 use kargo_toolchain::sdk;
 use kargo_toolchain::version::KotlinVersion;
 use kargo_util::errors::KargoError;
+use kargo_util::ui;
 
 // ---------------------------------------------------------------------------
 // Pre-build preflight (strict)
@@ -143,36 +144,36 @@ pub async fn preflight(project_dir: &Path) -> miette::Result<PreflightResult> {
 
 /// Print a summary of the preflight result.
 pub fn print_preflight_summary(result: &PreflightResult) {
-    println!(
-        "  Kotlin {} at {}",
+    ui::note(&format!(
+        "Kotlin {} at {}",
         result.toolchain.version,
         result.toolchain.home.display()
-    );
-    println!(
-        "  JDK {} at {} (java-target: {})",
+    ));
+    ui::note(&format!(
+        "JDK {} at {} (java-target: {})",
         result.jdk.version,
         result.jdk.home.display(),
         result.java_target,
-    );
+    ));
     if let Some(ref android) = result.android_sdk {
         let platforms: Vec<String> = android
             .installed_platforms
             .iter()
             .map(|p| p.to_string())
             .collect();
-        println!(
-            "  Android SDK at {} (platforms: {})",
+        ui::note(&format!(
+            "Android SDK at {} (platforms: {})",
             android.home.display(),
             if platforms.is_empty() {
                 "none".to_string()
             } else {
                 platforms.join(", ")
             }
-        );
+        ));
     }
     if let Some(ref xcode) = result.xcode {
         let ver = xcode.version.as_deref().unwrap_or("unknown");
-        println!("  Xcode {ver} at {}", xcode.sdk_path.display());
+        ui::note(&format!("Xcode {ver} at {}", xcode.sdk_path.display()));
     }
 }
 
@@ -185,8 +186,8 @@ pub fn print_preflight_summary(result: &PreflightResult) {
 /// Called after `kargo new` and `kargo init`. All errors are non-fatal
 /// (printed as warnings) — the project is always created regardless.
 pub async fn post_scaffold(project_dir: &Path) {
-    println!();
-    println!("  Setting up toolchain...");
+    ui::blank();
+    ui::status("Setting up", "toolchain and dependencies");
 
     let manifest_path = project_dir.join("Kargo.toml");
     if !manifest_path.is_file() {
@@ -218,8 +219,8 @@ pub async fn post_scaffold(project_dir: &Path) {
 
     resolve_lockfile(project_dir).await;
 
-    println!();
-    println!("  Ready to build!");
+    ui::blank();
+    ui::status_success("Ready", "run `kargo build` to compile");
 }
 
 // ---------------------------------------------------------------------------
@@ -240,25 +241,26 @@ async fn setup_kotlin(manifest_path: &Path, config: &GlobalConfig, mirror: Optio
     let version = match KotlinVersion::from_manifest(manifest_path) {
         Ok(v) => v,
         Err(e) => {
-            println!("  Warning: could not read Kotlin version: {e}");
+            ui::status_warn("Warning", &format!("could not read Kotlin version: {e}"));
             return;
         }
     };
 
     if install::is_installed(&version) {
-        println!("  Kotlin {} already installed.", version);
+        ui::note(&format!("Kotlin {version} already installed"));
     } else if config.toolchain.auto_download {
         match install::install_kotlin(&version, mirror).await {
             Ok(_) => {}
             Err(e) => {
-                println!("  Warning: failed to install Kotlin {version}: {e}");
+                ui::status_warn(
+                    "Warning",
+                    &format!("failed to install Kotlin {version}: {e}"),
+                );
             }
         }
     } else {
-        println!(
-            "  Kotlin {} is not installed. Run: kargo toolchain install {}",
-            version, version
-        );
+        ui::status_warn("Warning", &format!("Kotlin {version} is not installed"));
+        ui::note(&format!("run `kargo toolchain install {version}`"));
     }
 
     if install::get_default().is_none() {
@@ -276,29 +278,32 @@ async fn setup_jdk(config: &GlobalConfig, manifest: &Manifest) {
 
     match sdk::discover_jdk_for_target(config.toolchain.jdk.as_deref(), required_major) {
         Some(jdk) => {
-            println!(
-                "  JDK {} found at {} (satisfies >= {java_target})",
+            ui::note(&format!(
+                "JDK {} at {} (satisfies >= {java_target})",
                 jdk.version,
                 jdk.home.display()
-            );
+            ));
         }
         None => {
             // Check if there's a JDK but wrong version
             if let Some(found) = sdk::discover_jdk(config.toolchain.jdk.as_deref()) {
-                println!(
-                    "  JDK {} found but java-target requires >= {java_target}.",
-                    found.version
+                ui::status_warn(
+                    "Warning",
+                    &format!(
+                        "JDK {} found, but java-target requires >= {java_target}",
+                        found.version
+                    ),
                 );
             }
             match sdk::prompt_and_install_jdk(java_target).await {
                 Ok(jdk) => {
-                    println!("  JDK {} ready.", jdk.version);
+                    ui::note(&format!("JDK {} ready", jdk.version));
                 }
                 Err(e) => {
-                    println!("  Warning: JDK not available: {e}");
-                    println!(
-                        "  Set JAVA_HOME or install with: kargo toolchain install --jdk {java_target}"
-                    );
+                    ui::status_warn("Warning", &format!("JDK not available: {e}"));
+                    ui::note(&format!(
+                        "set JAVA_HOME, or run `kargo toolchain install --jdk {java_target}`"
+                    ));
                 }
             }
         }
@@ -321,25 +326,26 @@ async fn setup_target_sdks(manifest: &Manifest) {
 
         match sdk::discover_android_sdk() {
             Some(android) => {
-                println!("  Android SDK found at {}", android.home.display());
+                ui::note(&format!("Android SDK at {}", android.home.display()));
                 if sdk::has_platform(&android, compile_sdk) {
-                    println!("  android-{compile_sdk} platform installed.");
+                    ui::note(&format!("android-{compile_sdk} platform installed"));
                 } else {
-                    println!("  android-{compile_sdk} platform missing, installing...");
+                    ui::status("Installing", &format!("android-{compile_sdk} platform"));
                     if let Err(e) = sdk::ensure_android_components(&android, compile_sdk) {
-                        println!("  Warning: could not install android-{compile_sdk}: {e}");
+                        ui::status_warn(
+                            "Warning",
+                            &format!("could not install android-{compile_sdk}: {e}"),
+                        );
                     }
                 }
             }
             None => match sdk::prompt_and_install_android_sdk(compile_sdk).await {
                 Ok(android) => {
-                    println!("  Android SDK ready at {}", android.home.display());
+                    ui::note(&format!("Android SDK ready at {}", android.home.display()));
                 }
                 Err(_) => {
-                    println!("  Warning: Android SDK not configured.");
-                    println!(
-                        "  Set ANDROID_HOME or install with: kargo toolchain install --android"
-                    );
+                    ui::status_warn("Warning", "Android SDK not configured");
+                    ui::note("set ANDROID_HOME, or run `kargo toolchain install --android`");
                 }
             },
         }
@@ -349,10 +355,13 @@ async fn setup_target_sdks(manifest: &Manifest) {
         match sdk::discover_xcode() {
             Some(xcode) => {
                 let ver = xcode.version.as_deref().unwrap_or("unknown");
-                println!("  Xcode {} found at {}", ver, xcode.sdk_path.display());
+                ui::note(&format!("Xcode {} at {}", ver, xcode.sdk_path.display()));
             }
             None => {
-                println!("  Warning: Xcode not found (required for iOS/macOS targets).");
+                ui::status_warn(
+                    "Warning",
+                    "Xcode not found (required for iOS/macOS targets)",
+                );
                 sdk::print_xcode_instructions();
             }
         }
@@ -373,10 +382,10 @@ async fn resolve_lockfile(project_dir: &Path) {
         return;
     }
 
-    println!("  Resolving dependencies...");
+    ui::status("Resolving", "dependencies");
 
     if let Err(e) = crate::ops_fetch::fetch(project_dir, false).await {
-        println!("  Warning: failed to resolve dependencies: {e}");
+        ui::status_warn("Warning", &format!("failed to resolve dependencies: {e}"));
     }
 }
 
