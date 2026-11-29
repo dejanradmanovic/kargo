@@ -19,10 +19,12 @@ KARGO_E2E=1 cargo test -p kargo-cli --test e2e_sample_projects          # end-to
 KARGO_E2E=1 cargo test -p kargo-cli --test e2e_annotation_processing    # end-to-end KSP/KAPT
 ```
 
-CI runs `test` (ubuntu/macos/windows), `e2e` (ubuntu only), `fmt`, `clippy`, and `coverage`
+CI runs `test` (macos/windows), `e2e` (ubuntu only), `fmt`, `clippy`, and `coverage`
 with `RUSTFLAGS: -Dwarnings` on `dtolnay/rust-toolchain@stable`. There is no separate `check`
 job: `cargo clippy --all-targets` performs the same type-check, so a compile error fails
-Clippy. Clippy and fmt are hard gates — run both before pushing. So is coverage: the
+Clippy. There is no ubuntu `test` leg either: `coverage` runs `cargo llvm-cov --workspace`
+there, which executes the same tests, and the workspace has no doc tests for an instrumented
+run to miss. Clippy and fmt are hard gates — run both before pushing. So is coverage: the
 `coverage` job fails below 90% line coverage across the workspace, measured with test targets
 under `tests/` excluded.
 
