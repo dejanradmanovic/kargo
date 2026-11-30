@@ -225,6 +225,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_unit_already_marked_complete_is_not_recompiled() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+        let phase = Phase {
+            ctx: &ctx,
+            processors: &[],
+            main_sources: &[],
+            cache: &cache,
+            opts: &opts,
+        };
+        let unit = assemble_unit(phase);
+
+        let fp_dir = fingerprint::storage_dir(&ctx.project_dir, "jvm", "dev");
+        let kotlin_version = ctx.preflight.toolchain.version.to_string();
+        write(&ctx.classes_dir.join("Marker.class"), "");
+        if let IncrementalDecision::NeedsRebuild(fp) = incremental::check(&unit, &fp_dir, &kotlin_version) {
+            incremental::mark_complete(&fp_dir, "main", &fp, &unit, &kotlin_version)
+                .expect("the fingerprint directory is writable");
+        }
+
+        // No compiler exists under the temp dir, so reaching one would fail.
+        let compiled = compile_if_stale(phase, &unit).expect("an up-to-date unit is not recompiled");
+
+        assert!(
+            !compiled,
+            "a unit the fingerprint says is current produces nothing, which is what makes the              build report `up-to-date` instead of a file count"
+        );
+    }
+
+    #[test]
     fn the_unit_names_the_main_source_set_and_its_output() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));

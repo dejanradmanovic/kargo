@@ -145,6 +145,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn packaging_a_compiled_build_declines_without_the_jdks_jar_tool() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        write(&ctx.classes_dir.join("Main.class"), "");
+
+        let jar = package_output(&ctx, true).expect("a missing jar tool is reported as `no jar`, not an error");
+
+        assert!(
+            jar.is_none(),
+            "there is no JDK under the temp dir, so there is nothing to package with"
+        );
+        assert!(
+            ctx.build_dir.join("output").is_dir(),
+            "the output directory is created before packaging is attempted"
+        );
+    }
+
+    #[test]
+    fn packaging_names_the_jar_after_the_package_and_version() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        let expected = ctx.build_dir.join("output").join("demo-0.1.0.jar");
+        write(&expected, "jar");
+
+        assert_eq!(
+            package_output(&ctx, false).expect("nothing to package is not a failure"),
+            Some(expected),
+            "the name is what `kargo run` looks for, so it has to follow the manifest"
+        );
+    }
+
+    #[test]
     fn packaging_an_uncompiled_build_reports_no_jar_rather_than_failing() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
