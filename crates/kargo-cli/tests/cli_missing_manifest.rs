@@ -112,3 +112,30 @@ fn the_error_points_at_the_manifest_reference() {
         .stderr(predicate::str::contains("kargo::manifest"))
         .stderr(predicate::str::contains("reference/manifest"));
 }
+
+/// `build` is missing from [`project_commands`] because it does not reach the
+/// same guard: its missing manifest surfaces from the toolchain resolver,
+/// which raises `KargoError::Toolchain` and so exits 6 with toolchain help
+/// text rather than 3 with the manifest's. What matters is asserted here --
+/// it refuses, it says why, and it writes nothing -- and the misclassified
+/// code is left to the change that fixes the classification.
+#[test]
+fn building_outside_a_project_refuses_before_writing_anything() {
+    let tmp = TempDir::new().unwrap();
+
+    kargo_cmd()
+        .current_dir(tmp.path())
+        .arg("build")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("No Kargo.toml found"));
+
+    assert!(
+        !tmp.path().join("build").exists(),
+        "`kargo build` created build/ before noticing there was no project"
+    );
+    assert!(
+        !tmp.path().join(".kargo").exists(),
+        "`kargo build` created .kargo/ before noticing there was no project"
+    );
+}

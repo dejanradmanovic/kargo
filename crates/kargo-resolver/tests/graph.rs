@@ -464,3 +464,35 @@ fn find_path_through_a_cycle_terminates() {
     );
     assert!(graph.find_path("com.example:absent").is_none());
 }
+
+#[test]
+fn a_chain_renders_one_branch_per_level() {
+    let tree = chain().print_tree(None);
+
+    assert_eq!(
+        tree,
+        "com.example:app:1.0.0\n\
+         └── com.example:mid:2.0.0\n\
+         \x20   └── com.example:leaf:3.0.0\n",
+        "the glyphs and the four-space continuation are the rendering, so they are pinned here"
+    );
+}
+
+#[test]
+fn a_node_with_a_sibling_below_it_keeps_the_vertical_line() {
+    let mut graph = chain();
+    let root = graph.find("com.example:app").expect("the chain is rooted at app");
+    let other = graph.add_node(node("com.example", "other", "4.0.0"));
+    graph.add_edge(root, other, edge());
+
+    let tree = graph.print_tree(None);
+
+    assert_eq!(
+        tree,
+        "com.example:app:1.0.0\n\
+         ├── com.example:other:4.0.0\n\
+         └── com.example:mid:2.0.0\n\
+         \x20   └── com.example:leaf:3.0.0\n",
+        "a child that is not the last keeps `|` under it so its own children stay attached"
+    );
+}
