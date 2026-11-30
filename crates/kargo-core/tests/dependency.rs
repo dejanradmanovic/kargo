@@ -1,6 +1,6 @@
 //! Maven coordinate parsing and the default dependency scope.
 
-use kargo_core::dependency::{DependencyScope, MavenCoordinate};
+use kargo_core::dependency::{self, MavenCoordinate};
 
 #[test]
 fn maven_coordinate_parse_valid() {
@@ -34,5 +34,5 @@ fn maven_coordinate_display_roundtrip() {
 
 #[test]
 fn dependency_scope_default_is_compile() {
-    assert_eq!(DependencyScope::default(), DependencyScope::Compile);
+    assert_eq!(dependency::Scope::default(), dependency::Scope::Compile);
 }

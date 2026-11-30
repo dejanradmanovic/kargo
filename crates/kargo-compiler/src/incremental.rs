@@ -16,7 +16,7 @@ use crate::unit::CompilationUnit;
 
 /// Result of an incremental check.
 #[derive(Debug)]
-pub enum IncrementalDecision {
+pub enum Decision {
     /// Inputs haven't changed; skip compilation.
     UpToDate,
     /// Inputs have changed; recompile. The new fingerprint should be saved after success.
@@ -27,13 +27,13 @@ pub enum IncrementalDecision {
 ///
 /// `fp_dir` is the fingerprint storage directory
 /// (typically `.kargo/fingerprints/<target>/<profile>/`).
-pub fn check(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> IncrementalDecision {
+pub fn check(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> Decision {
     // If output directory doesn't exist or is empty, definitely rebuild.
     // The directory may have been re-created (e.g. by BuildContext) after
     // a clean, so an empty dir must also trigger a rebuild.
     if !unit.output_dir.is_dir() || dir_is_empty(&unit.output_dir) {
         let fp = fingerprint::compute(unit, kotlin_version);
-        return IncrementalDecision::NeedsRebuild(fp);
+        return Decision::NeedsRebuild(fp);
     }
 
     // Fast path: mtime + source count + settings comparison.
@@ -56,7 +56,7 @@ pub fn check(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> Inc
             && settings_match
             && fingerprint::load(fp_dir, &unit.name).is_some()
         {
-            return IncrementalDecision::UpToDate;
+            return Decision::UpToDate;
         }
     }
 
@@ -71,9 +71,9 @@ pub fn check(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> Inc
             // gets one written here.
             let _ = fingerprint::save_mtime(fp_dir, &unit.name, current_mtime, current_count);
             let _ = fingerprint::save_settings(fp_dir, &unit.name, &current_settings);
-            IncrementalDecision::UpToDate
+            Decision::UpToDate
         }
-        _ => IncrementalDecision::NeedsRebuild(current),
+        _ => Decision::NeedsRebuild(current),
     }
 }
 

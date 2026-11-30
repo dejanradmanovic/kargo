@@ -215,7 +215,7 @@ pub async fn install_android_sdk_from(cmdline_url: &str, compile_sdk: u32) -> mi
 async fn unpack_cmdline_tools(cmdline_url: &str, sdk_home: &Path) -> miette::Result<()> {
     let tmp_dir = tempfile::tempdir().map_err(KargoError::Io)?;
     let zip_path = tmp_dir.path().join("cmdline-tools.zip");
-    download::download_file(cmdline_url, &zip_path).await?;
+    download::file(cmdline_url, &zip_path).await?;
 
     let dest = sdk_home.join("cmdline-tools").join("latest");
     kargo_util::fs::ensure_dir(&dest).map_err(KargoError::Io)?;

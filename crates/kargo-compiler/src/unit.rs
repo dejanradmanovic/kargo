@@ -6,6 +6,12 @@ use kargo_core::target::KotlinTarget;
 
 /// A single compilation unit representing one `kotlinc` invocation.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "a compilation unit is the term of art, and both clippy-legal spellings are worse: \
+              `unit::Unit` reads as Rust's unit type, and `unit::Compilation` names the act rather \
+              than the thing the act is performed on."
+)]
 pub struct CompilationUnit {
     /// Human-readable name (e.g. "main", "test", "ksp").
     pub name: String,

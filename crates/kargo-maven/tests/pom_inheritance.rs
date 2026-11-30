@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use kargo_maven::pom::{ParentRef, Pom, PomDependency};
+use kargo_maven::pom::{self, ParentRef, Pom};
 
 fn pom(group: Option<&str>, artifact: &str, version: Option<&str>) -> Pom {
     Pom {
@@ -17,8 +17,8 @@ fn pom(group: Option<&str>, artifact: &str, version: Option<&str>) -> Pom {
     }
 }
 
-fn dep(group: &str, artifact: &str, version: Option<&str>) -> PomDependency {
-    PomDependency {
+fn dep(group: &str, artifact: &str, version: Option<&str>) -> pom::Dependency {
+    pom::Dependency {
         group_id: group.to_string(),
         artifact_id: artifact.to_string(),
         version: version.map(str::to_string),

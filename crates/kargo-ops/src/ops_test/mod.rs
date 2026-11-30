@@ -125,11 +125,11 @@ fn test_kotlin_dirs(build: &BuildResult) -> Vec<PathBuf> {
 /// The configured job count, falling back to the default when the global
 /// config cannot be read -- a broken config must not stop a test run.
 fn configured_jobs() -> u32 {
-    match kargo_core::config::GlobalConfig::load() {
+    match kargo_core::config::Global::load() {
         Ok(config) => config.build.jobs,
         Err(e) => {
             tracing::warn!("Failed to load global config, using defaults: {e}");
-            kargo_core::config::GlobalConfig::default().build.jobs
+            kargo_core::config::Global::default().build.jobs
         }
     }
 }

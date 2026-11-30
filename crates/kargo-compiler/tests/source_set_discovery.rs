@@ -10,7 +10,7 @@ fn minimal_manifest(targets: &[&str]) -> Manifest {
     for t in targets {
         target_map.insert(
             t.to_string(),
-            kargo_core::target::TargetConfig {
+            kargo_core::target::Config {
                 java_target: None,
                 module_kind: None,
                 cinterop: None,

@@ -10,6 +10,12 @@ use serde::{Deserialize, Serialize};
 /// A parsed Kotlin compiler version backed by semver.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "the clippy-legal `version::Version` would shadow the `semver::Version` this type \
+              wraps, inside the module that wraps it -- and at a call site the name has to say which \
+              version it is: the compiler's, not an artifact's."
+)]
 pub struct KotlinVersion(Version);
 
 impl KotlinVersion {

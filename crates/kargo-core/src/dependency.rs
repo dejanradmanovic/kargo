@@ -13,14 +13,14 @@ pub enum Dependency {
     Short(String),
     /// A table, for anything the short form cannot say: a scope, an
     /// exclusion, a classifier.
-    Detailed(DetailedDependency),
+    Detailed(Detailed),
     /// `{ catalog = "name" }`, which takes its version from `[catalog]`.
-    Catalog(CatalogDependency),
+    Catalog(Catalog),
 }
 
 /// A dependency with explicit group, artifact, version, and optional metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DetailedDependency {
+pub struct Detailed {
     /// Maven group id.
     pub group: String,
     /// Maven artifact id.
@@ -30,7 +30,7 @@ pub struct DetailedDependency {
     pub version: String,
     /// When the dependency is needed. Absent means `compile`.
     #[serde(default)]
-    pub scope: Option<DependencyScope>,
+    pub scope: Option<Scope>,
     /// Declared optional, so consumers of this project do not inherit it.
     #[serde(default)]
     pub optional: bool,
@@ -45,7 +45,7 @@ pub struct DetailedDependency {
 
 /// A reference to a version catalog entry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CatalogDependency {
+pub struct Catalog {
     /// The name of the `[catalog]` entry to use.
     pub catalog: String,
     /// Whether the name refers to a bundle rather than a single library, in
@@ -67,7 +67,7 @@ pub struct Exclusion {
 /// Maven-compatible dependency scope.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum DependencyScope {
+pub enum Scope {
     /// Needed to compile and to run. The default.
     #[default]
     Compile,

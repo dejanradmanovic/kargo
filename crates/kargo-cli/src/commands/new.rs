@@ -2,7 +2,7 @@ use miette::Result;
 use std::path::Path;
 
 use kargo_core::defaults::DEFAULT_KOTLIN_VERSION;
-use kargo_core::template::{TemplateContext, TemplateRegistry};
+use kargo_core::template;
 use kargo_util::errors::KargoError;
 
 pub async fn exec(name: &str, template: &str) -> Result<()> {
@@ -14,7 +14,7 @@ pub async fn exec(name: &str, template: &str) -> Result<()> {
         .into());
     }
 
-    let registry = TemplateRegistry::new()?;
+    let registry = template::Registry::new()?;
     let tmpl = registry.get(template).ok_or_else(|| KargoError::UnknownTemplate {
         name: template.to_string(),
         available: registry.names().join(", "),
@@ -22,7 +22,7 @@ pub async fn exec(name: &str, template: &str) -> Result<()> {
 
     std::fs::create_dir_all(project_dir).map_err(KargoError::Io)?;
 
-    let ctx = TemplateContext::new(name, DEFAULT_KOTLIN_VERSION);
+    let ctx = template::Context::new(name, DEFAULT_KOTLIN_VERSION);
     tmpl.render(project_dir, &ctx)?;
 
     // Not the success line: post_scaffold runs after this and closes the command.

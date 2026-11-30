@@ -6,17 +6,17 @@
 //! request. None of it was reachable without an HTTP server.
 
 use kargo_core::manifest::RepositoryEntry;
-use kargo_maven::download::{build_client, download_artifact, download_bytes, download_text};
-use kargo_maven::repository::MavenRepository;
+use kargo_maven::download::{self, build_client};
+use kargo_maven::repository::Repository;
 use wiremock::matchers::{basic_auth, bearer_token, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-fn anonymous(url: &str) -> MavenRepository {
-    MavenRepository::from_entry("mock", &RepositoryEntry::Url(url.to_string()))
+fn anonymous(url: &str) -> Repository {
+    Repository::from_entry("mock", &RepositoryEntry::Url(url.to_string()))
 }
 
-fn with_credentials(url: &str, username: Option<&str>, password: Option<&str>) -> MavenRepository {
-    MavenRepository::from_entry(
+fn with_credentials(url: &str, username: Option<&str>, password: Option<&str>) -> Repository {
+    Repository::from_entry(
         "mock",
         &RepositoryEntry::Detailed {
             url: url.to_string(),
@@ -42,7 +42,7 @@ async fn a_successful_response_returns_its_body() {
         .await;
 
     let url = format!("{}/lib.jar", server.uri());
-    let bytes = download_bytes(&build_client().unwrap(), &anonymous(&server.uri()), &url)
+    let bytes = download::bytes(&build_client().unwrap(), &anonymous(&server.uri()), &url)
         .await
         .expect("a 200 is a successful download");
 
@@ -58,7 +58,7 @@ async fn a_404_is_absence_rather_than_failure() {
         .await;
 
     let url = format!("{}/missing.jar", server.uri());
-    let result = download_bytes(&build_client().unwrap(), &anonymous(&server.uri()), &url).await;
+    let result = download::bytes(&build_client().unwrap(), &anonymous(&server.uri()), &url).await;
 
     assert_eq!(
         result.expect("a 404 must not be an error").as_deref(),
@@ -79,7 +79,7 @@ async fn a_client_error_other_than_404_fails_immediately() {
         .await;
 
     let url = format!("{}/forbidden.jar", server.uri());
-    let err = download_bytes(&build_client().unwrap(), &anonymous(&server.uri()), &url)
+    let err = download::bytes(&build_client().unwrap(), &anonymous(&server.uri()), &url)
         .await
         .expect_err("a 403 is a failure");
 
@@ -100,7 +100,7 @@ async fn a_server_error_is_retried_and_then_reported() {
         .await;
 
     let url = format!("{}/flaky.jar", server.uri());
-    let err = download_bytes(&build_client().unwrap(), &anonymous(&server.uri()), &url)
+    let err = download::bytes(&build_client().unwrap(), &anonymous(&server.uri()), &url)
         .await
         .expect_err("three 503s in a row is a failure");
 
@@ -129,7 +129,7 @@ async fn a_server_error_that_recovers_returns_the_body() {
         .await;
 
     let url = format!("{}/recovers.jar", server.uri());
-    let bytes = download_bytes(&build_client().unwrap(), &anonymous(&server.uri()), &url)
+    let bytes = download::bytes(&build_client().unwrap(), &anonymous(&server.uri()), &url)
         .await
         .expect("the retry should have succeeded");
 
@@ -153,7 +153,7 @@ async fn a_username_and_password_are_sent_as_basic_auth() {
     let repo = with_credentials(&server.uri(), Some("ci"), Some("s3cret"));
     let url = format!("{}/private.jar", server.uri());
 
-    download_bytes(&build_client().unwrap(), &repo, &url)
+    download::bytes(&build_client().unwrap(), &repo, &url)
         .await
         .expect("the mock only answers a correctly authenticated request");
 }
@@ -171,7 +171,7 @@ async fn a_password_on_its_own_is_sent_as_a_bearer_token() {
     let repo = with_credentials(&server.uri(), None, Some("tok3n"));
     let url = format!("{}/private.jar", server.uri());
 
-    download_bytes(&build_client().unwrap(), &repo, &url)
+    download::bytes(&build_client().unwrap(), &repo, &url)
         .await
         .expect("a token-only repository authenticates with Bearer");
 }
@@ -189,7 +189,7 @@ async fn an_unreachable_host_is_reported_after_the_retries() {
     let uri = format!("http://127.0.0.1:{port}");
 
     let url = format!("{uri}/gone.jar");
-    let err = download_bytes(&build_client().unwrap(), &anonymous(&uri), &url)
+    let err = download::bytes(&build_client().unwrap(), &anonymous(&uri), &url)
         .await
         .expect_err("there is nothing listening");
 
@@ -209,7 +209,7 @@ async fn text_is_returned_as_a_string() {
         .await;
 
     let url = format!("{}/maven-metadata.xml", server.uri());
-    let text = download_text(&build_client().unwrap(), &anonymous(&server.uri()), &url)
+    let text = download::text(&build_client().unwrap(), &anonymous(&server.uri()), &url)
         .await
         .expect("a 200 is a successful fetch");
 
@@ -225,7 +225,7 @@ async fn missing_text_is_absence_rather_than_failure() {
         .await;
 
     let url = format!("{}/maven-metadata.xml", server.uri());
-    let text = download_text(&build_client().unwrap(), &anonymous(&server.uri()), &url)
+    let text = download::text(&build_client().unwrap(), &anonymous(&server.uri()), &url)
         .await
         .expect("a repository without metadata is not an error");
 
@@ -241,7 +241,7 @@ async fn an_artifact_small_enough_to_need_no_progress_bar_downloads() {
         .await;
 
     let url = format!("{}/small.jar", server.uri());
-    let bytes = download_artifact(&build_client().unwrap(), &anonymous(&server.uri()), &url, "small.jar")
+    let bytes = download::artifact(&build_client().unwrap(), &anonymous(&server.uri()), &url, "small.jar")
         .await
         .expect("a 200 is a successful download");
 
@@ -259,7 +259,7 @@ async fn an_artifact_large_enough_for_a_progress_bar_downloads() {
         .await;
 
     let url = format!("{}/big.jar", server.uri());
-    let bytes = download_artifact(&build_client().unwrap(), &anonymous(&server.uri()), &url, "big.jar")
+    let bytes = download::artifact(&build_client().unwrap(), &anonymous(&server.uri()), &url, "big.jar")
         .await
         .expect("a 200 is a successful download");
 
@@ -275,7 +275,7 @@ async fn a_missing_artifact_is_absence_rather_than_failure() {
         .await;
 
     let url = format!("{}/missing.jar", server.uri());
-    let bytes = download_artifact(&build_client().unwrap(), &anonymous(&server.uri()), &url, "missing.jar")
+    let bytes = download::artifact(&build_client().unwrap(), &anonymous(&server.uri()), &url, "missing.jar")
         .await
         .expect("a 404 must not be an error");
 
@@ -292,7 +292,7 @@ async fn an_artifact_error_status_fails_without_retrying() {
         .await;
 
     let url = format!("{}/broken.jar", server.uri());
-    let err = download_artifact(&build_client().unwrap(), &anonymous(&server.uri()), &url, "broken.jar")
+    let err = download::artifact(&build_client().unwrap(), &anonymous(&server.uri()), &url, "broken.jar")
         .await
         .expect_err("a 500 on an artifact fetch is a failure");
 
@@ -315,7 +315,7 @@ async fn an_artifact_download_sends_credentials_too() {
     let repo = with_credentials(&server.uri(), Some("ci"), Some("s3cret"));
     let url = format!("{}/private.jar", server.uri());
 
-    download_artifact(&build_client().unwrap(), &repo, &url, "private.jar")
+    download::artifact(&build_client().unwrap(), &repo, &url, "private.jar")
         .await
         .expect("the mock only answers a correctly authenticated request");
 }

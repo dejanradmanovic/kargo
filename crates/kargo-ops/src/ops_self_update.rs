@@ -136,7 +136,7 @@ pub async fn apply_update(info: &UpdateInfo) -> miette::Result<()> {
     let archive_path = tmp_dir.path().join(&info.asset_name);
 
     ui::status("Downloading", &format!("Kargo {}", info.latest));
-    kargo_toolchain::download::download_file(&info.asset_url, &archive_path).await?;
+    kargo_toolchain::download::file(&info.asset_url, &archive_path).await?;
 
     ui::status("Verifying", &info.asset_name);
     verify_download(info, &archive_path).await?;

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 /// Per-target configuration from `[targets.<name>]`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TargetConfig {
+pub struct Config {
     /// The Java release the bytecode targets, e.g. `"17"`. Also decides which
     /// JDK preflight insists on. Absent means 21.
     #[serde(default, rename = "java-target")]
@@ -56,6 +56,13 @@ pub struct CInteropConfig {
 
 /// All supported Kotlin compilation targets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "`Kotlin` is not the module name repeated but the word that separates this \
+              from the two other targets in the tree: the `java-target` bytecode level, and the \
+              `[targets.<name>]` table, whose shape is `target::Config`. It is also the term \
+              Kotlin Multiplatform itself uses."
+)]
 pub enum KotlinTarget {
     /// The JVM, which is also what a bare manifest builds for.
     Jvm,

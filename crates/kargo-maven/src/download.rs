@@ -7,7 +7,7 @@ use kargo_util::ui;
 use reqwest::Client;
 
 use crate::auth;
-use crate::repository::MavenRepository;
+use crate::repository::Repository;
 
 const MAX_RETRIES: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_secs(2);
@@ -31,7 +31,7 @@ pub fn build_client() -> miette::Result<Client> {
 ///
 /// Returns `Ok(bytes)` on success, or an error after exhausting retries.
 /// Returns `Ok(None)` for 404 (artifact not found in this repo).
-pub async fn download_bytes(client: &Client, repo: &MavenRepository, url: &str) -> miette::Result<Option<Vec<u8>>> {
+pub async fn bytes(client: &Client, repo: &Repository, url: &str) -> miette::Result<Option<Vec<u8>>> {
     let mut last_err = String::new();
 
     for attempt in 0..MAX_RETRIES {
@@ -40,7 +40,7 @@ pub async fn download_bytes(client: &Client, repo: &MavenRepository, url: &str) 
         }
 
         let mut req = client.get(url);
-        req = auth::apply_auth(req, repo);
+        req = auth::apply(req, repo);
 
         match req.send().await {
             Ok(resp) => {
@@ -87,14 +87,9 @@ pub async fn download_bytes(client: &Client, repo: &MavenRepository, url: &str) 
 }
 
 /// Download an artifact (JAR, POM, etc.) with a progress bar.
-pub async fn download_artifact(
-    client: &Client,
-    repo: &MavenRepository,
-    url: &str,
-    label: &str,
-) -> miette::Result<Option<Vec<u8>>> {
+pub async fn artifact(client: &Client, repo: &Repository, url: &str, label: &str) -> miette::Result<Option<Vec<u8>>> {
     let mut req = client.get(url);
-    req = auth::apply_auth(req, repo);
+    req = auth::apply(req, repo);
 
     let resp = req.send().await.map_err(|e| kargo_util::errors::KargoError::Network {
         message: format!("Request to {url} failed: {e}"),
@@ -136,8 +131,8 @@ pub async fn download_artifact(
 }
 
 /// Download a text file (POM, metadata, checksum sidecar).
-pub async fn download_text(client: &Client, repo: &MavenRepository, url: &str) -> miette::Result<Option<String>> {
-    match download_bytes(client, repo, url).await? {
+pub async fn text(client: &Client, repo: &Repository, url: &str) -> miette::Result<Option<String>> {
+    match bytes(client, repo, url).await? {
         Some(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).to_string())),
         None => Ok(None),
     }

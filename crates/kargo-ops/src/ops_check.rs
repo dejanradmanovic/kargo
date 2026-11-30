@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use kargo_compiler::dispatch::CompilerDispatch;
+use kargo_compiler::dispatch;
 use kargo_compiler::source_set_discovery::collect_kotlin_files;
 use kargo_compiler::unit::{CompilationOutput, CompilationUnit, Diagnostic, DiagnosticSeverity};
 use kargo_util::errors::KargoError;
@@ -88,7 +88,7 @@ pub async fn check(project_dir: &Path, verbose: bool) -> miette::Result<()> {
         processor_jars: vec![],
     };
 
-    let compiler = CompilerDispatch::resolve(
+    let compiler = dispatch::resolve(
         ctx.target,
         ctx.preflight.toolchain.clone(),
         ctx.preflight.jdk.home.clone(),

@@ -1,7 +1,7 @@
 //! Target-agnostic compiler dispatch.
 //!
 //! Defines the [`TargetCompiler`] trait that all backend compilers implement,
-//! and [`CompilerDispatch`] which resolves the correct backend for a given
+//! and [`resolve`] which picks the correct backend for a given
 //! [`KotlinTarget`]. Adding a new target backend requires implementing
 //! `TargetCompiler` and registering it here — zero changes to the build
 //! orchestration layer.
@@ -29,26 +29,21 @@ pub trait TargetCompiler {
     fn compiler_binary(&self, toolchain: &ToolchainPaths) -> PathBuf;
 }
 
-/// Resolves the correct [`TargetCompiler`] for a given target.
-pub struct CompilerDispatch;
-
-impl CompilerDispatch {
-    /// Get a compiler backend for the given target.
-    pub fn resolve(
-        target: KotlinTarget,
-        toolchain: ToolchainPaths,
-        jdk_home: PathBuf,
-        java_target: String,
-    ) -> Box<dyn TargetCompiler> {
-        match target {
-            KotlinTarget::Jvm | KotlinTarget::Android => {
-                let c = crate::kotlinc::JvmCompiler::new(target, toolchain, jdk_home, java_target);
-                Box::new(c)
-            }
-            KotlinTarget::Js => Box::new(crate::kotlinc_js::JsCompiler::new(target)),
-            _ if target.is_native() => Box::new(crate::kotlinc_native::NativeCompiler::new(target)),
-            _ => Box::new(UnsupportedCompiler(target)),
+/// The [`TargetCompiler`] backend for a given target.
+pub fn resolve(
+    target: KotlinTarget,
+    toolchain: ToolchainPaths,
+    jdk_home: PathBuf,
+    java_target: String,
+) -> Box<dyn TargetCompiler> {
+    match target {
+        KotlinTarget::Jvm | KotlinTarget::Android => {
+            let c = crate::kotlinc::JvmCompiler::new(target, toolchain, jdk_home, java_target);
+            Box::new(c)
         }
+        KotlinTarget::Js => Box::new(crate::kotlinc_js::JsCompiler::new(target)),
+        _ if target.is_native() => Box::new(crate::kotlinc_native::NativeCompiler::new(target)),
+        _ => Box::new(UnsupportedCompiler(target)),
     }
 }
 

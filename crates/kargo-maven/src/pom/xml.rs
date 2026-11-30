@@ -12,10 +12,10 @@
 use quick_xml::events::Event;
 use quick_xml::Reader;
 
-use super::{ParentRef, Pom, PomDependency, PomExclusion, PomLicense};
+use super::{Dependency, Exclusion, License, ParentRef, Pom};
 
 /// Parse a POM XML string into a [`Pom`].
-pub fn parse_pom(xml: &str) -> miette::Result<Pom> {
+pub fn parse(xml: &str) -> miette::Result<Pom> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
 
@@ -52,10 +52,10 @@ struct Parse {
     path: Vec<String>,
     /// Text of the innermost element, which its closing tag consumes.
     text: String,
-    dependency: Option<PomDependency>,
-    exclusion: Option<PomExclusion>,
+    dependency: Option<Dependency>,
+    exclusion: Option<Exclusion>,
     parent: Option<ParentRef>,
-    license: Option<PomLicense>,
+    license: Option<License>,
     /// Whether the open dependency came from `<dependencyManagement>`, which
     /// decides which list it is committed to.
     managed: bool,
@@ -82,15 +82,15 @@ impl Parse {
         self.text.clear();
 
         match self.at().as_str() {
-            "project>dependencies>dependency" => self.dependency = Some(PomDependency::default()),
+            "project>dependencies>dependency" => self.dependency = Some(Dependency::default()),
             "project>dependencyManagement>dependencies>dependency" => {
                 self.managed = true;
-                self.dependency = Some(PomDependency::default());
+                self.dependency = Some(Dependency::default());
             }
             "project>parent" => self.parent = Some(ParentRef::default()),
-            "project>licenses>license" => self.license = Some(PomLicense::default()),
+            "project>licenses>license" => self.license = Some(License::default()),
             path if path.ends_with(">exclusion") && self.dependency.is_some() => {
-                self.exclusion = Some(PomExclusion::default());
+                self.exclusion = Some(Exclusion::default());
             }
             _ => {}
         }

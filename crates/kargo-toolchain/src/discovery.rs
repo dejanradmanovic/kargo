@@ -78,7 +78,7 @@ pub async fn resolve_toolchain(
     }
 
     if auto_download {
-        let installed_home = install::install_kotlin(version, mirror).await?;
+        let installed_home = install::kotlin(version, mirror).await?;
         return Ok(ToolchainPaths::from_home(installed_home, version.clone()));
     }
 

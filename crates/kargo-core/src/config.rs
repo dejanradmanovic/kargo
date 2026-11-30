@@ -7,10 +7,10 @@ use std::path::PathBuf;
 
 /// Global user configuration loaded from `~/.kargo/config.toml`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct GlobalConfig {
+pub struct Global {
     /// How builds run: job count, and the target to build when none is named.
     #[serde(default)]
-    pub build: BuildConfig,
+    pub build: Build,
 
     /// Extra Maven repositories by name, added to every project's own.
     #[serde(default)]
@@ -23,24 +23,24 @@ pub struct GlobalConfig {
 
     /// Where downloaded artifacts live and how large that is allowed to get.
     #[serde(default)]
-    pub cache: CacheConfig,
+    pub cache: Cache,
 
     /// Which toolchains to use, and whether to fetch a missing one.
     #[serde(default)]
-    pub toolchain: ToolchainGlobalConfig,
+    pub toolchain: Toolchain,
 
     /// Lint defaults for projects that declare none.
     #[serde(default)]
-    pub lint: Option<GlobalLintConfig>,
+    pub lint: Option<Lint>,
 
     /// Format defaults for projects that declare none.
     #[serde(default)]
-    pub format: Option<GlobalFormatConfig>,
+    pub format: Option<Format>,
 }
 
 /// Build settings from `[build]` in global config.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BuildConfig {
+pub struct Build {
     /// How many compilations may run at once. Defaults to the machine's
     /// available parallelism, or 4 where that cannot be read.
     #[serde(default = "default_jobs")]
@@ -51,7 +51,7 @@ pub struct BuildConfig {
     pub default_target: Option<String>,
 }
 
-impl Default for BuildConfig {
+impl Default for Build {
     fn default() -> Self {
         Self {
             jobs: default_jobs(),
@@ -83,7 +83,7 @@ pub struct CredentialEntry {
 
 /// Build cache configuration from `[cache]`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CacheConfig {
+pub struct Cache {
     /// Where downloaded artifacts are kept. `~` is expanded.
     #[serde(default = "default_cache_dir")]
     pub dir: String,
@@ -103,7 +103,7 @@ pub struct CacheConfig {
     pub remote_push: Option<bool>,
 }
 
-impl Default for CacheConfig {
+impl Default for Cache {
     fn default() -> Self {
         Self {
             dir: default_cache_dir(),
@@ -121,7 +121,7 @@ fn default_cache_dir() -> String {
 
 /// Global toolchain settings from `[toolchain]`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ToolchainGlobalConfig {
+pub struct Toolchain {
     /// A mirror to download Kotlin releases from instead of GitHub, for a
     /// machine that cannot reach it.
     #[serde(default, rename = "kotlin-mirror")]
@@ -135,7 +135,7 @@ pub struct ToolchainGlobalConfig {
     pub jdk: Option<String>,
 }
 
-impl Default for ToolchainGlobalConfig {
+impl Default for Toolchain {
     fn default() -> Self {
         Self {
             kotlin_mirror: None,
@@ -151,7 +151,7 @@ fn default_auto_download() -> bool {
 
 /// Global lint defaults from `[lint]`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GlobalLintConfig {
+pub struct Lint {
     /// The rules to run in a project that declares no `[lint]` of its own.
     #[serde(default, rename = "default-rules")]
     pub default_rules: Vec<String>,
@@ -159,13 +159,13 @@ pub struct GlobalLintConfig {
 
 /// Global format defaults from `[format]`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GlobalFormatConfig {
+pub struct Format {
     /// The style to format with in a project that declares no `[format]`.
     #[serde(default)]
     pub style: Option<String>,
 }
 
-impl GlobalConfig {
+impl Global {
     /// Load the global configuration from `~/.kargo/config.toml`, or return defaults if the file doesn't exist.
     pub fn load() -> miette::Result<Self> {
         let path = Self::default_path();

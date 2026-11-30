@@ -255,25 +255,25 @@ pub fn save_settings(fp_dir: &Path, unit_name: &str, hash: &str) -> miette::Resu
 }
 
 /// Path where a fingerprint is stored for a given unit.
-pub fn fingerprint_path(fp_dir: &Path, unit_name: &str) -> PathBuf {
+pub fn path(fp_dir: &Path, unit_name: &str) -> PathBuf {
     fp_dir.join(format!("{unit_name}.txt"))
 }
 
 /// Load a previously stored fingerprint, if it exists.
 pub fn load(fp_dir: &Path, unit_name: &str) -> Option<Fingerprint> {
-    let path = fingerprint_path(fp_dir, unit_name);
-    std::fs::read_to_string(path).ok().map(|hash| Fingerprint {
+    let file = path(fp_dir, unit_name);
+    std::fs::read_to_string(file).ok().map(|hash| Fingerprint {
         hash: hash.trim().to_string(),
     })
 }
 
 /// Save a fingerprint to disk.
 pub fn save(fp_dir: &Path, unit_name: &str, fp: &Fingerprint) -> miette::Result<()> {
-    let path = fingerprint_path(fp_dir, unit_name);
-    if let Some(parent) = path.parent() {
+    let file = path(fp_dir, unit_name);
+    if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent).map_err(kargo_util::errors::KargoError::Io)?;
     }
-    std::fs::write(&path, &fp.hash).map_err(|e| {
+    std::fs::write(&file, &fp.hash).map_err(|e| {
         kargo_util::errors::KargoError::Fs {
             message: format!("Failed to write fingerprint: {e}"),
         }

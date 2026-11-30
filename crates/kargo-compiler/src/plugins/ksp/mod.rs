@@ -37,6 +37,13 @@ pub use standalone::{run_ksp2_standalone, Invocation as KspInvocation};
 
 /// Resolved KSP tooling JARs ready for invocation.
 #[derive(Debug)]
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "`plugins` re-exports `kapt` and `ksp` with a glob, so these names share one \
+              namespace with each other and with `plugins`' own processor types: `plugins::Paths` and \
+              `plugins::Toolchain` would not say which processor they belong to. Dropping those two \
+              globs is what would make the module path carry the word, and is its own change."
+)]
 pub enum KspToolchain {
     /// KSP1: compiler plugin JARs used with `-Xplugin` in `kotlinc`.
     Ksp1 {

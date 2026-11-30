@@ -11,13 +11,13 @@ use std::sync::Arc;
 use kargo_core::dependency::MavenCoordinate;
 use kargo_maven::cache::LocalCache;
 use kargo_maven::pom::Pom;
-use kargo_maven::repository::MavenRepository;
+use kargo_maven::repository::Repository;
 use reqwest::Client;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
-use crate::conflict::{ConflictReport, VersionConflict};
-use crate::graph::{DepEdge, DependencyGraph, ResolvedNode};
+use crate::conflict::{Conflict, Report};
+use crate::graph::{DepEdge, Graph, ResolvedNode};
 
 use super::{fetch_pom_from_repos, propagate_scope};
 
@@ -50,14 +50,14 @@ impl QueueEntry {
 /// Where POMs come from, and the limit on asking for them at once.
 pub(super) struct Repos<'a> {
     pub(super) client: &'a Client,
-    pub(super) repos: &'a [MavenRepository],
+    pub(super) repos: &'a [Repository],
     pub(super) cache: &'a LocalCache,
 }
 
 /// The walk's state: the graph being built and everything decided so far.
 pub(super) struct Walk<'a> {
-    graph: DependencyGraph,
-    conflicts: ConflictReport,
+    graph: Graph,
+    conflicts: Report,
     root: petgraph::graph::NodeIndex,
     queue: VecDeque<QueueEntry>,
     /// `group:artifact` -> the version chosen and the depth that chose it.
@@ -75,20 +75,20 @@ pub(super) struct Walk<'a> {
 
 /// What a finished walk produced.
 pub(super) struct Resolved {
-    pub(super) graph: DependencyGraph,
-    pub(super) conflicts: ConflictReport,
+    pub(super) graph: Graph,
+    pub(super) conflicts: Report,
     pub(super) version_requests: HashMap<String, HashSet<String>>,
 }
 
 impl<'a> Walk<'a> {
     pub(super) fn new(root: ResolvedNode, locked: HashMap<String, String>, repos: Repos<'a>) -> Self {
-        let mut graph = DependencyGraph::new();
+        let mut graph = Graph::new();
         let root = graph.add_node(root);
         graph.set_root(root);
 
         Self {
             graph,
-            conflicts: ConflictReport::new(),
+            conflicts: Report::new(),
             root,
             queue: VecDeque::new(),
             resolved: HashMap::new(),
@@ -223,7 +223,7 @@ impl<'a> Walk<'a> {
         }
 
         if *chosen != entry.version {
-            self.conflicts.add(VersionConflict {
+            self.conflicts.add(Conflict {
                 group: entry.group.clone(),
                 artifact: entry.artifact.clone(),
                 requested: entry.version.clone(),
@@ -287,7 +287,7 @@ impl<'a> Walk<'a> {
     /// The POM's own version, or its `dependencyManagement` entry. A transitive
     /// dependency then defers to the lockfile so a build stays reproducible;
     /// one the manifest declares does not, because the manifest is newer.
-    fn version_for(&self, dep: &kargo_maven::pom::PomDependency, pom: &Pom, dep_key: &str) -> Option<String> {
+    fn version_for(&self, dep: &kargo_maven::pom::Dependency, pom: &Pom, dep_key: &str) -> Option<String> {
         let declared = dep.version.clone().or_else(|| {
             pom.managed_version(&dep.group_id, &dep.artifact_id)
                 .map(ToString::to_string)
@@ -305,7 +305,7 @@ impl<'a> Walk<'a> {
 
 /// This entry's exclusions plus the ones the dependency declares, which apply
 /// to everything below it.
-fn inherited_exclusions(entry: &QueueEntry, dep: &kargo_maven::pom::PomDependency) -> HashSet<String> {
+fn inherited_exclusions(entry: &QueueEntry, dep: &kargo_maven::pom::Dependency) -> HashSet<String> {
     let mut exclusions = entry.exclusions.clone();
     for excl in &dep.exclusions {
         match excl.artifact_id.as_ref() {

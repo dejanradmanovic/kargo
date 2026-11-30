@@ -12,9 +12,9 @@ use kargo_core::dependency::{Dependency, MavenCoordinate};
 use kargo_core::manifest::Manifest;
 use kargo_maven::download;
 use kargo_maven::metadata;
-use kargo_maven::repository::MavenRepository;
+use kargo_maven::repository::Repository;
 use kargo_resolver::resolver;
-use kargo_resolver::version::MavenVersion;
+use kargo_resolver::version;
 use kargo_util::ui;
 
 /// Options for `kargo outdated`.
@@ -45,7 +45,7 @@ struct Declared {
 impl Declared {
     /// The entry to report, if `latest` is newer than what is declared.
     fn outdated_by(&self, latest: &str) -> Option<OutdatedEntry> {
-        let newer = MavenVersion::parse(latest) > MavenVersion::parse(&self.version);
+        let newer = version::Version::parse(latest) > version::Version::parse(&self.version);
         if !newer {
             return None;
         }
@@ -123,12 +123,12 @@ async fn check_all(manifest: &Manifest) -> miette::Result<Vec<OutdatedEntry>> {
 /// repository, so a later one's metadata describes a different artifact.
 async fn newer_release(
     client: &Client,
-    repos: &[MavenRepository],
+    repos: &[Repository],
     dependency: &Declared,
 ) -> miette::Result<Option<OutdatedEntry>> {
     for repo in repos {
         let url = repo.metadata_url(&dependency.group, &dependency.artifact);
-        let Some(xml) = download::download_text(client, repo, &url).await? else {
+        let Some(xml) = download::text(client, repo, &url).await? else {
             continue;
         };
         return Ok(advertised_release(&xml).and_then(|latest| dependency.outdated_by(&latest)));
@@ -142,7 +142,7 @@ async fn newer_release(
 /// `release` over `latest`, because `latest` can name a snapshot that nobody
 /// should be told to upgrade to.
 fn advertised_release(xml: &str) -> Option<String> {
-    let meta = metadata::parse_metadata(xml).ok()?;
+    let meta = metadata::parse(xml).ok()?;
     meta.release.or(meta.latest)
 }
 

@@ -4,9 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use kargo_compiler::build_cache::BuildCache;
-use kargo_compiler::dispatch::CompilerDispatch;
+use kargo_compiler::dispatch;
 use kargo_compiler::fingerprint;
-use kargo_compiler::incremental::{self, IncrementalDecision};
+use kargo_compiler::incremental::{self, Decision};
 use kargo_compiler::plugins;
 use kargo_compiler::unit::CompilationUnit;
 use kargo_core::lockfile::Lockfile;
@@ -79,11 +79,11 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
     let fp_dir = fingerprint::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name);
 
     let fingerprint = match incremental::check(unit, &fp_dir, &kotlin_version) {
-        IncrementalDecision::UpToDate => {
+        Decision::UpToDate => {
             ui::detail("main: up-to-date (skipped)");
             return Ok(false);
         }
-        IncrementalDecision::NeedsRebuild(fp) => fp,
+        Decision::NeedsRebuild(fp) => fp,
     };
 
     let build_cache = BuildCache::new(BuildCache::default_path(), None);
@@ -102,7 +102,7 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
 /// Run the target's compiler, then javac over anything KAPT generated.
 fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<()> {
     let ctx = phase.ctx;
-    let compiler = CompilerDispatch::resolve(
+    let compiler = dispatch::resolve(
         ctx.target,
         ctx.preflight.toolchain.clone(),
         ctx.preflight.jdk.home.clone(),
@@ -250,7 +250,7 @@ mod tests {
         let fp_dir = fingerprint::storage_dir(&ctx.project_dir, "jvm", "dev");
         let kotlin_version = ctx.preflight.toolchain.version.to_string();
         write(&ctx.classes_dir.join("Marker.class"), "");
-        if let IncrementalDecision::NeedsRebuild(fp) = incremental::check(&unit, &fp_dir, &kotlin_version) {
+        if let Decision::NeedsRebuild(fp) = incremental::check(&unit, &fp_dir, &kotlin_version) {
             incremental::mark_complete(&fp_dir, "main", &fp, &unit, &kotlin_version)
                 .expect("the fingerprint directory is writable");
         }

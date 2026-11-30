@@ -305,7 +305,7 @@ pub async fn install_jdk_from(url: &str, java_version: &str, distribution: JdkDi
     let archive_name = if cfg!(windows) { "jdk.zip" } else { "jdk.tar.gz" };
     let archive_path = tmp_dir.path().join(archive_name);
 
-    download::download_file(url, &archive_path).await?;
+    download::file(url, &archive_path).await?;
 
     kargo_util::fs::ensure_dir(&jdks_dir()).map_err(KargoError::Io)?;
 

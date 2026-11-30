@@ -29,7 +29,7 @@ pub fn checksum_url(version: &KotlinVersion, mirror: Option<&str>) -> String {
 
 /// Download a file from `url` to `dest`, showing a progress bar.
 /// Returns the path written.
-pub async fn download_file(url: &str, dest: &Path) -> miette::Result<PathBuf> {
+pub async fn file(url: &str, dest: &Path) -> miette::Result<PathBuf> {
     tracing::info!("Downloading {}", url);
 
     let client = reqwest::Client::builder().user_agent("kargo").build().map_err(|e| {

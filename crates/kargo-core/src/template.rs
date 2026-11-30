@@ -17,7 +17,7 @@ use crate::defaults::{
 
 /// Metadata about a project template (name, description).
 #[derive(Debug, Clone, Deserialize)]
-pub struct TemplateMeta {
+pub struct Meta {
     /// The name `--template` takes, e.g. `kmp`.
     pub name: String,
     /// The one-line summary `kargo new --help` lists.
@@ -26,7 +26,7 @@ pub struct TemplateMeta {
 
 /// The manifest section — raw `Kargo.toml` content with `{{variable}}` placeholders.
 #[derive(Debug, Clone, Deserialize)]
-pub struct ManifestTemplate {
+pub struct ManifestSource {
     /// The `Kargo.toml` to write, with `{{variable}}` placeholders still in
     /// it. Interpolation happens during scaffolding.
     pub content: String,
@@ -53,11 +53,11 @@ pub struct FileEntry {
 
 /// A complete project template parsed from a TOML descriptor.
 #[derive(Debug, Clone, Deserialize)]
-pub struct ProjectTemplate {
+pub struct Project {
     /// What the template is called and what it is for.
-    pub template: TemplateMeta,
+    pub template: Meta,
     /// The manifest it writes.
-    pub manifest: ManifestTemplate,
+    pub manifest: ManifestSource,
     /// Directories to create, in order.
     #[serde(default)]
     pub directories: Vec<DirectoryEntry>,
@@ -67,16 +67,16 @@ pub struct ProjectTemplate {
 }
 
 /// Variables available for `{{variable}}` interpolation in template content.
-pub struct TemplateContext {
+pub struct Context {
     vars: BTreeMap<String, String>,
 }
 
-impl TemplateContext {
+impl Context {
     /// Create a context with the standard project variables.
     ///
     /// Every version other than `kotlin_version` is seeded from
     /// [`crate::defaults`]; override any of them with
-    /// [`TemplateContext::set`] if a project needs different values.
+    /// [`Context::set`] if a project needs different values.
     pub fn new(project_name: &str, kotlin_version: &str) -> Self {
         let mut vars = BTreeMap::new();
         vars.insert("project_name".to_string(), project_name.to_string());
@@ -99,7 +99,7 @@ impl TemplateContext {
 
 /// Replace all `{{key}}` placeholders in `input` with values from `ctx`.
 /// Unknown keys are replaced with an empty string.
-pub fn interpolate(input: &str, ctx: &TemplateContext) -> String {
+pub fn interpolate(input: &str, ctx: &Context) -> String {
     let mut result = input.to_string();
     for (key, value) in &ctx.vars {
         let placeholder = format!("{{{{{}}}}}", key);
@@ -108,7 +108,7 @@ pub fn interpolate(input: &str, ctx: &TemplateContext) -> String {
     result
 }
 
-impl ProjectTemplate {
+impl Project {
     /// Parse a template from a TOML string.
     pub fn parse_toml(toml_str: &str) -> miette::Result<Self> {
         toml::from_str(toml_str).map_err(|e| {
@@ -121,7 +121,7 @@ impl ProjectTemplate {
 
     /// Render the full template (directories, source files, and core files)
     /// into a directory. Used by `kargo new`.
-    pub fn render(&self, root: &Path, ctx: &TemplateContext) -> miette::Result<()> {
+    pub fn render(&self, root: &Path, ctx: &Context) -> miette::Result<()> {
         for dir in &self.directories {
             let path = root.join(&dir.path);
             std::fs::create_dir_all(&path).map_err(KargoError::Io)?;
@@ -147,12 +147,12 @@ impl ProjectTemplate {
     /// `kargo init` on an existing project.
     ///
     /// Existing files are never overwritten.
-    pub fn render_core_only(&self, root: &Path, ctx: &TemplateContext) -> miette::Result<()> {
+    pub fn render_core_only(&self, root: &Path, ctx: &Context) -> miette::Result<()> {
         self.write_core_files(root, ctx, true)?;
         self.write_non_source_files(root, ctx, true)
     }
 
-    fn write_core_files(&self, root: &Path, ctx: &TemplateContext, skip_existing: bool) -> miette::Result<()> {
+    fn write_core_files(&self, root: &Path, ctx: &Context, skip_existing: bool) -> miette::Result<()> {
         let write = |path: std::path::PathBuf, content: &str| -> miette::Result<()> {
             if skip_existing && path.exists() {
                 return Ok(());
@@ -184,7 +184,7 @@ impl ProjectTemplate {
     }
 
     /// Write template `[[files]]` entries whose paths do not start with `src/`.
-    fn write_non_source_files(&self, root: &Path, ctx: &TemplateContext, skip_existing: bool) -> miette::Result<()> {
+    fn write_non_source_files(&self, root: &Path, ctx: &Context, skip_existing: bool) -> miette::Result<()> {
         for file in &self.files {
             if file.path.starts_with("src/") {
                 continue;
@@ -204,11 +204,11 @@ impl ProjectTemplate {
 }
 
 /// Registry of all built-in project templates.
-pub struct TemplateRegistry {
-    templates: BTreeMap<String, ProjectTemplate>,
+pub struct Registry {
+    templates: BTreeMap<String, Project>,
 }
 
-impl TemplateRegistry {
+impl Registry {
     /// Build the registry from all embedded template TOML files.
     pub fn new() -> miette::Result<Self> {
         let raw_templates: Vec<(&str, &str)> = vec![
@@ -221,7 +221,7 @@ impl TemplateRegistry {
 
         let mut templates = BTreeMap::new();
         for (name, src) in raw_templates {
-            let tmpl = ProjectTemplate::parse_toml(src).map_err(|_| KargoError::Template {
+            let tmpl = Project::parse_toml(src).map_err(|_| KargoError::Template {
                 message: format!("built-in template `{name}` is malformed"),
             })?;
             templates.insert(name.to_string(), tmpl);
@@ -231,7 +231,7 @@ impl TemplateRegistry {
     }
 
     /// Look up a template by name.
-    pub fn get(&self, name: &str) -> Option<&ProjectTemplate> {
+    pub fn get(&self, name: &str) -> Option<&Project> {
         self.templates.get(name)
     }
 

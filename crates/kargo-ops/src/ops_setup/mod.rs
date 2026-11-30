@@ -19,7 +19,7 @@ pub use preflight::{preflight, preflight_summary_lines, print_preflight_summary,
 
 use std::path::Path;
 
-use kargo_core::config::GlobalConfig;
+use kargo_core::config;
 use kargo_core::defaults::DEFAULT_ANDROID_COMPILE_SDK;
 use kargo_core::manifest::Manifest;
 use kargo_toolchain::install;
@@ -67,14 +67,14 @@ pub async fn post_scaffold(project_dir: &Path) {
 ///
 /// A config that will not parse must not stop a build that needs nothing
 /// from it.
-pub(super) fn load_config() -> GlobalConfig {
-    GlobalConfig::load().unwrap_or_else(|e| {
+pub(super) fn load_config() -> config::Global {
+    config::Global::load().unwrap_or_else(|e| {
         tracing::warn!("Failed to load global config, using defaults: {e}");
-        GlobalConfig::default()
+        config::Global::default()
     })
 }
 
-async fn setup_kotlin(manifest_path: &Path, config: &GlobalConfig, mirror: Option<&str>) {
+async fn setup_kotlin(manifest_path: &Path, config: &config::Global, mirror: Option<&str>) {
     let version = match KotlinVersion::from_manifest(manifest_path) {
         Ok(v) => v,
         Err(e) => {
@@ -86,7 +86,7 @@ async fn setup_kotlin(manifest_path: &Path, config: &GlobalConfig, mirror: Optio
     if install::is_installed(&version) {
         ui::note(&format!("Kotlin {version} already installed"));
     } else if config.toolchain.auto_download {
-        match install::install_kotlin(&version, mirror).await {
+        match install::kotlin(&version, mirror).await {
             Ok(_) => {}
             Err(e) => {
                 ui::status_warn("Warning", &format!("failed to install Kotlin {version}: {e}"));
@@ -102,7 +102,7 @@ async fn setup_kotlin(manifest_path: &Path, config: &GlobalConfig, mirror: Optio
     }
 }
 
-async fn setup_jdk(config: &GlobalConfig, manifest: &Manifest) {
+async fn setup_jdk(config: &config::Global, manifest: &Manifest) {
     let java_target = manifest
         .targets
         .values()

@@ -107,7 +107,7 @@ pub fn with_stdlib(jars: &[PathBuf], kotlin_home: &Path) -> Vec<PathBuf> {
 }
 
 /// Build a classpath string that includes the Kotlin stdlib JARs.
-pub fn classpath_string_with_stdlib(jars: &[PathBuf], kotlin_home: &Path) -> String {
+pub fn string_with_stdlib(jars: &[PathBuf], kotlin_home: &Path) -> String {
     to_classpath_string(&with_stdlib(jars, kotlin_home))
 }
 

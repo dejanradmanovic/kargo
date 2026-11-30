@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use kargo_maven::cache::LocalCache;
 use kargo_maven::download;
-use kargo_maven::repository::MavenRepository;
+use kargo_maven::repository::Repository;
 use kargo_resolver::resolver::ResolvedArtifact;
 use kargo_util::hash::sha256_bytes;
 use kargo_util::ui;
@@ -21,7 +21,7 @@ const MAX_CONCURRENT_DOWNLOADS: usize = 8;
 /// What to fetch, and where from.
 pub(super) struct Request<'a> {
     pub(super) artifacts: Vec<&'a ResolvedArtifact>,
-    pub(super) repos: &'a [MavenRepository],
+    pub(super) repos: &'a [Repository],
     pub(super) cache: &'a LocalCache,
     pub(super) client: &'a Client,
 }
@@ -85,14 +85,14 @@ pub(super) async fn download_all(request: &Request<'_>, verbose: bool) -> miette
 /// Try each repository in turn, caching the first jar that is found.
 async fn fetch_one(
     client: &Client,
-    repos: &[MavenRepository],
+    repos: &[Repository],
     cache: &LocalCache,
     coord: (&str, &str, &str),
 ) -> miette::Result<Option<String>> {
     let (group, name, version) = coord;
     for repo in repos {
         let url = repo.jar_url(group, name, version, None);
-        match download::download_artifact(client, repo, &url, &format!("{name}:{version}")).await {
+        match download::artifact(client, repo, &url, &format!("{name}:{version}")).await {
             Ok(Some(data)) => {
                 kargo_maven::checksum::verify(client, repo, &url, &data).await?;
                 cache.put_jar(group, name, version, None, &data)?;

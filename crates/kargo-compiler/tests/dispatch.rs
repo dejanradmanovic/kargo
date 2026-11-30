@@ -5,7 +5,7 @@ mod support;
 
 use std::path::{Path, PathBuf};
 
-use kargo_compiler::dispatch::CompilerDispatch;
+use kargo_compiler::dispatch;
 use kargo_compiler::env::{BuildEnv, BuildFacts};
 use kargo_core::manifest::Manifest;
 use kargo_core::target::KotlinTarget;
@@ -22,7 +22,7 @@ fn toolchain() -> ToolchainPaths {
 }
 
 fn resolve(target: KotlinTarget) -> Box<dyn kargo_compiler::dispatch::TargetCompiler> {
-    CompilerDispatch::resolve(target, toolchain(), PathBuf::from("/jdk/21"), "21".to_string())
+    dispatch::resolve(target, toolchain(), PathBuf::from("/jdk/21"), "21".to_string())
 }
 
 fn env() -> BuildEnv {
