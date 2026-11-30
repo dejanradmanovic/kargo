@@ -53,6 +53,7 @@ toml_edit = "0.25"
 
 # CLI
 clap = { version = "4", features = ["derive", "env", "string"] }
+clap_complete = "4"
 
 # Async
 tokio = { version = "1", features = ["full"] }

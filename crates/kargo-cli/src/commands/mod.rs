@@ -6,6 +6,7 @@ mod build;
 mod cache;
 mod check;
 mod clean;
+mod completions;
 mod env;
 mod fetch;
 mod init;
@@ -127,12 +128,13 @@ async fn dependencies(cli: &Cli) -> Option<Result<()>> {
     Some(result)
 }
 
-/// Managing what kargo itself runs on.
+/// Managing kargo itself rather than a project.
 async fn tooling(cli: &Cli) -> Option<Result<()>> {
     let result = match &cli.command {
         Command::Toolchain { action } => toolchain::exec(action).await,
         Command::SelfCmd { action } => self_::exec(action).await,
         Command::Cache { action } => cache::exec(action).await,
+        Command::Completions { shell } => completions::exec(*shell),
         _ => return None,
     };
 

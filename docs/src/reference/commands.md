@@ -61,7 +61,7 @@ These work on every command.
 | [`repl`](#kargo-repl) | ⚪ | Kotlin REPL |
 | [`script`](#kargo-script) | ⚪ | Run a Kotlin script |
 | [`metadata`](#kargo-metadata) | ⚪ | Emit the project model as JSON |
-| [`completions`](#kargo-completions) | ⚪ | Shell completions |
+| [`completions`](#kargo-completions) | 🟢 | Shell completions |
 | [`plugin`](#kargo-plugin) | ⚪ | Manage plugins |
 | [`target`](#kargo-target) | ⚪ | Manage targets |
 | [`variant`](#kargo-variant) | ⚪ | Inspect build variants |
@@ -460,13 +460,20 @@ arguments — for editors and plugins. See
 
 ## kargo completions
 
-> ⚪ Planned.
+> 🟢 Implemented.
 
 ```bash
-kargo completions <bash|zsh|fish|powershell>
+kargo completions <bash|zsh|fish|powershell|elvish>
 ```
 
-Writes a completion script to stdout.
+Writes a completion script to stdout, generated from the command surface this
+binary actually has — so the completions match the version installed rather
+than the version the docs were written for. Regenerate after an upgrade.
+
+An unrecognized shell is a usage error, exit `2`.
+
+Where each shell wants the file:
+[Shell completions](../getting-started/installation.md#shell-completions).
 
 ## kargo plugin
 

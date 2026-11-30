@@ -325,8 +325,8 @@ pub enum Command {
 
     /// Generate shell completions
     Completions {
-        /// Shell type: bash, zsh, fish, powershell
-        shell: String,
+        /// Shell to generate the script for
+        shell: clap_complete::Shell,
     },
 
     /// Manage plugins
