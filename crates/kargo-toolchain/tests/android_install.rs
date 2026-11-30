@@ -262,8 +262,10 @@ async fn an_archive_without_the_wrapper_directory_installs_as_it_is() {
     let server = MockServer::start().await;
     let url = serve_zip(
         &server,
+        // Not `sdkmanager`: naming it that would have the install try to run
+        // a file this test did not make executable.
         zip_of(&[Entry {
-            path: "bin/sdkmanager",
+            path: "bin/avdmanager",
             mode: 0o644,
             body: b"tool",
         }]),
@@ -277,7 +279,7 @@ async fn an_archive_without_the_wrapper_directory_installs_as_it_is() {
             .join("cmdline-tools")
             .join("latest")
             .join("bin")
-            .join("sdkmanager")
+            .join("avdmanager")
             .is_file(),
         "an archive that ships no wrapper directory has nothing to flatten, and must install as it is"
     );
