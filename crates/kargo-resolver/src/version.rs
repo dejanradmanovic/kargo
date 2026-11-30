@@ -7,15 +7,14 @@
 //!   `alpha` < `beta` < `milestone` < `rc` < `snapshot` < `""` (release) < `sp`
 //! - SNAPSHOT versions sort before their release equivalent
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use std::cmp::Ordering;
 use std::fmt;
 
 /// A parsed Maven version with comparable segments.
 #[derive(Debug, Clone)]
 pub struct MavenVersion {
+    /// The version exactly as it was written, which is what gets recorded in
+    /// a lockfile and sent to a repository.
     pub original: String,
     segments: Vec<Segment>,
 }
@@ -48,6 +47,11 @@ enum QualifierKind {
 }
 
 impl MavenVersion {
+    /// Parse a version into comparable segments.
+    ///
+    /// Never fails: a string Maven's scheme cannot explain still compares,
+    /// because refusing to resolve a dependency over an odd version string
+    /// would be worse than ordering it late.
     pub fn parse(version: &str) -> Self {
         let segments = parse_segments(version);
         Self {
@@ -56,6 +60,8 @@ impl MavenVersion {
         }
     }
 
+    /// Whether this names a snapshot, which resolves through a second
+    /// metadata document to a timestamped build.
     pub fn is_snapshot(&self) -> bool {
         self.original.ends_with("-SNAPSHOT")
     }
@@ -186,13 +192,19 @@ fn classify(token: &str) -> Segment {
 /// Supports: `[1.0,2.0)`, `[1.0,]`, `(,2.0)`, `[1.0]` (exact).
 #[derive(Debug, Clone)]
 pub struct VersionRange {
+    /// The lower end. `None` means unbounded below, as in `(,2.0)`.
     pub lower: Option<Bound>,
+    /// The upper end. `None` means unbounded above, as in `[1.0,]`.
     pub upper: Option<Bound>,
 }
 
+/// One end of a [`VersionRange`].
 #[derive(Debug, Clone)]
 pub struct Bound {
+    /// The version at this end.
     pub version: MavenVersion,
+    /// Whether that version itself satisfies the range: `[` and `]` include
+    /// it, `(` and `)` do not.
     pub inclusive: bool,
 }
 

@@ -1,8 +1,5 @@
 //! Maven repository abstraction: URL layout, source types, configuration.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use kargo_core::manifest::RepositoryEntry;
 
 /// Maven Central base URL.
@@ -14,9 +11,14 @@ pub const GOOGLE_MAVEN_URL: &str = "https://maven.google.com";
 /// A configured Maven repository with optional credentials.
 #[derive(Debug, Clone)]
 pub struct MavenRepository {
+    /// The name the manifest knows it by, which is also how a lockfile
+    /// records where a package came from.
     pub name: String,
+    /// The repository's base URL, without a trailing slash.
     pub url: String,
+    /// The user to authenticate as, for a repository that needs it.
     pub username: Option<String>,
+    /// The password or token to send.
     pub password: Option<String>,
 }
 
