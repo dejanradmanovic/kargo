@@ -4,6 +4,7 @@ use assert_cmd::Command;
 use kargo_core::defaults::{DEFAULT_JAVA_TARGET, DEFAULT_KOTLIN_VERSION};
 use predicates::prelude::*;
 use std::fs;
+use std::path::Path;
 use tempfile::TempDir;
 
 #[allow(deprecated)]
@@ -12,8 +13,6 @@ fn kargo_cmd() -> Command {
 }
 
 #[test]
-// #131 baseline, not a reviewed exception: delete with the refactor.
-#[allow(clippy::cognitive_complexity)]
 fn new_jvm_project() {
     let tmp = TempDir::new().unwrap();
     let project_name = "test-jvm-app";
@@ -25,30 +24,69 @@ fn new_jvm_project() {
         .success()
         .stderr(predicate::str::contains("Created jvm project `test-jvm-app`"));
 
+    // One scaffold, three claims about it: `kargo new` resolves a lockfile, so
+    // scaffolding once per claim would multiply the slowest part of the test.
     let project_dir = tmp.path().join(project_name);
-    assert!(project_dir.join("Kargo.toml").is_file());
-    assert!(project_dir.join("Kargo.lock").is_file());
-    assert!(project_dir.join(".gitignore").is_file());
-    assert!(project_dir.join(".kargo.env").is_file());
-    assert!(!project_dir.join("local.properties").exists());
-    assert!(project_dir.join("src/main/kotlin").is_dir());
-    assert!(project_dir.join("src/test/kotlin").is_dir());
-    assert!(project_dir.join("src/main/kotlin/com/example/Main.kt").is_file());
-    assert!(project_dir.join("src/test/kotlin/com/example/MainTest.kt").is_file());
+    assert_jvm_layout(&project_dir);
+    assert_jvm_manifest(&project_dir, project_name);
+    assert_main_is_runnable(&project_dir, project_name);
+}
 
+/// The files and directories a JVM project is expected to arrive with.
+fn assert_jvm_layout(project_dir: &Path) {
+    for path in [
+        "Kargo.toml",
+        "Kargo.lock",
+        ".gitignore",
+        ".kargo.env",
+        "src/main/kotlin/com/example/Main.kt",
+        "src/test/kotlin/com/example/MainTest.kt",
+    ] {
+        assert!(
+            project_dir.join(path).is_file(),
+            "a scaffolded project is expected to build and run as it is, so `{path}` has to be there"
+        );
+    }
+    for path in ["src/main/kotlin", "src/test/kotlin"] {
+        assert!(project_dir.join(path).is_dir(), "`{path}` is where sources go");
+    }
+    assert!(
+        !project_dir.join("local.properties").exists(),
+        "local.properties is an Android SDK pointer, and a JVM project has no SDK to point at"
+    );
+}
+
+/// The manifest keys a build reads, with the defaults the template applies.
+fn assert_jvm_manifest(project_dir: &Path, project_name: &str) {
     let manifest = fs::read_to_string(project_dir.join("Kargo.toml")).unwrap();
-    assert!(manifest.contains(&format!("name = \"{project_name}\"")));
-    assert!(manifest.contains("group = \"com.example\""));
-    assert!(manifest.contains(&format!("kotlin = \"{DEFAULT_KOTLIN_VERSION}\"")));
-    assert!(manifest.contains("[targets.jvm]"));
-    assert!(manifest.contains(&format!("java-target = \"{DEFAULT_JAVA_TARGET}\"")));
-    assert!(manifest.contains(&format!(
-        "kotlin-test = \"org.jetbrains.kotlin:kotlin-test:{DEFAULT_KOTLIN_VERSION}\""
-    )));
 
+    for expected in [
+        format!("name = \"{project_name}\""),
+        "group = \"com.example\"".to_string(),
+        format!("kotlin = \"{DEFAULT_KOTLIN_VERSION}\""),
+        "[targets.jvm]".to_string(),
+        format!("java-target = \"{DEFAULT_JAVA_TARGET}\""),
+        format!("kotlin-test = \"org.jetbrains.kotlin:kotlin-test:{DEFAULT_KOTLIN_VERSION}\""),
+    ] {
+        assert!(
+            manifest.contains(&expected),
+            "the template has to write `{expected}`, or the project does not build as scaffolded:\n{manifest}"
+        );
+    }
+}
+
+/// The entry point, which `kargo run` needs to find and name.
+fn assert_main_is_runnable(project_dir: &Path, project_name: &str) {
     let main_kt = fs::read_to_string(project_dir.join("src/main/kotlin/com/example/Main.kt")).unwrap();
-    assert!(main_kt.contains("fun main()"));
-    assert!(main_kt.contains(project_name));
+
+    assert!(
+        main_kt.contains("fun main()"),
+        "`kargo run` looks for a `fun main`, so the template has to write one: {main_kt}"
+    );
+    assert!(
+        main_kt.contains(project_name),
+        "the generated program names the project, which is what makes `kargo run` worth trying: {main_kt}"
+    );
 }
 
 #[test]
