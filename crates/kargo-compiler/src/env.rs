@@ -16,19 +16,47 @@ pub struct BuildEnv {
     build_dir: PathBuf,
 }
 
+/// What a build's environment is described from.
+///
+/// Three of these are `&str` that would otherwise sit adjacent in a call --
+/// the target, the profile and the Kotlin version -- which a caller can
+/// transpose without the compiler noticing.
+pub struct BuildFacts<'a> {
+    /// Supplies every `KARGO_PKG_*` variable.
+    pub manifest: &'a Manifest,
+    /// Becomes `KARGO_MANIFEST_DIR`, which is what a hook resolves relative
+    /// paths against.
+    pub project_root: &'a Path,
+    /// `build/<target>/<profile>`, which becomes `KARGO_BUILD_DIR`.
+    pub build_dir: &'a Path,
+    /// The target's kebab name, e.g. `jvm`.
+    pub target_name: &'a str,
+    /// The profile's name, e.g. `release`.
+    pub profile: &'a str,
+    /// The Kotlin version the resolved toolchain reports, which may differ
+    /// from the one the manifest asked for.
+    pub kotlin_version: &'a str,
+    /// The toolchain's root, so a hook can find `kotlinc` without searching.
+    pub toolchain_dir: &'a Path,
+    /// The build's parallelism, which a hook spawning its own work should
+    /// respect rather than pick for itself.
+    pub jobs: u32,
+}
+
 impl BuildEnv {
     /// Build the environment variable set for a compilation.
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        manifest: &Manifest,
-        project_root: &Path,
-        build_dir: &Path,
-        target_name: &str,
-        profile: &str,
-        kotlin_version: &str,
-        toolchain_dir: &Path,
-        jobs: u32,
-    ) -> Self {
+    pub fn new(facts: &BuildFacts<'_>) -> Self {
+        let BuildFacts {
+            manifest,
+            project_root,
+            build_dir,
+            target_name,
+            profile,
+            kotlin_version,
+            toolchain_dir,
+            jobs,
+        } = *facts;
+
         let mut vars = HashMap::new();
 
         // Package variables
