@@ -339,6 +339,235 @@ pub fn walkdir_has_java(dir: &std::path::Path) -> bool {
 mod tests {
     use super::*;
 
+    fn kapt_processor() -> ProcessorInfo {
+        ProcessorInfo {
+            name: "dagger".into(),
+            group: "com.google.dagger".into(),
+            artifact: "dagger-compiler".into(),
+            version: "2.51".into(),
+            kind: ProcessorKind::Kapt,
+        }
+    }
+
+    fn ksp_processor() -> ProcessorInfo {
+        ProcessorInfo {
+            kind: ProcessorKind::Ksp,
+            ..kapt_processor()
+        }
+    }
+
+    /// A project whose cache and toolchain can be filled in piece by piece,
+    /// which is how `prepare`'s exits are reached one at a time.
+    struct Project {
+        _tmp: tempfile::TempDir,
+        root: PathBuf,
+        kotlin_home: PathBuf,
+        generated: PathBuf,
+        cache: kargo_maven::cache::LocalCache,
+        sources: Vec<PathBuf>,
+    }
+
+    impl Project {
+        fn new() -> Self {
+            let tmp = tempfile::tempdir().expect("a temp dir is available");
+            let root = tmp.path().to_path_buf();
+            let source = root.join("src").join("Main.kt");
+            if let Some(parent) = source.parent() {
+                std::fs::create_dir_all(parent).expect("the temp dir is writable");
+            }
+            std::fs::write(&source, "fun main() {}").expect("the temp dir is writable");
+            Self {
+                kotlin_home: root.join("kotlin"),
+                generated: root.join("build").join("generated"),
+                cache: kargo_maven::cache::LocalCache::new(&root),
+                sources: vec![source],
+                root,
+                _tmp: tmp,
+            }
+        }
+
+        /// Put a processor's jar where `LocalCache` looks for it.
+        fn cache_processor(&self, p: &ProcessorInfo, services: Option<&str>) {
+            let jar = self
+                .root
+                .join(".kargo")
+                .join("dependencies")
+                .join(p.group.replace('.', "/"))
+                .join(&p.artifact)
+                .join(&p.version)
+                .join(format!("{}-{}.jar", p.artifact, p.version));
+            jar_declaring(&jar, services);
+        }
+
+        /// The plugin jar `prepare` insists on.
+        fn install_plugin_jar(&self) {
+            let jar = self.kotlin_home.join("lib").join("kotlin-annotation-processing.jar");
+            if let Some(parent) = jar.parent() {
+                std::fs::create_dir_all(parent).expect("the temp dir is writable");
+            }
+            std::fs::write(&jar, "jar").expect("the temp dir is writable");
+        }
+
+        fn ap<'a>(&'a self, processors: &'a [ProcessorInfo]) -> super::super::ApContext<'a> {
+            super::super::ApContext {
+                processors,
+                cache: &self.cache,
+                sources: &self.sources,
+                library_jars: &[],
+                processor_scope_jars: &[],
+                all_processor_jars: &[],
+                kotlin_home: &self.kotlin_home,
+                jdk_home: &self.root,
+                project_dir: &self.root,
+                generated_dir: &self.generated,
+            }
+        }
+    }
+
+    #[test]
+    fn no_pass_is_prepared_when_no_kapt_processor_is_declared() {
+        let project = Project::new();
+        let processors = [ksp_processor()];
+
+        let ap = project.ap(&processors);
+        let pass = Pass::prepare(&ap).expect("declaring none is not a failure");
+
+        assert!(
+            pass.is_none(),
+            "a KSP-only project must not run a KAPT pass, however its jars resolve"
+        );
+    }
+
+    #[test]
+    fn no_pass_is_prepared_when_the_processor_is_not_cached() {
+        let project = Project::new();
+        let processors = [kapt_processor()];
+
+        let ap = project.ap(&processors);
+        let pass = Pass::prepare(&ap).expect("an unfetched processor is not a failure");
+
+        assert!(
+            pass.is_none(),
+            "there is nothing to load the processor from, so the pass is skipped rather than failed"
+        );
+    }
+
+    #[test]
+    fn a_missing_plugin_jar_names_the_tool_that_is_absent() {
+        let project = Project::new();
+        let processors = [kapt_processor()];
+        project.cache_processor(&processors[0], None);
+
+        let ap = project.ap(&processors);
+        let err = Pass::prepare(&ap)
+            .err()
+            .expect("a toolchain that cannot run KAPT at all is a failure");
+
+        assert!(
+            format!("{err:?}").contains("KAPT plugin JAR"),
+            "a toolchain without the plugin is a real failure, and has to say which tool, got: {err:?}"
+        );
+    }
+
+    #[test]
+    fn a_prepared_pass_finds_the_processor_classes_its_jar_registers() {
+        let project = Project::new();
+        let processors = [kapt_processor()];
+        project.cache_processor(&processors[0], Some("dagger.internal.codegen.ComponentProcessor\n"));
+        project.install_plugin_jar();
+
+        let ap = project.ap(&processors);
+        let pass = Pass::prepare(&ap)
+            .expect("a cached processor and a plugin jar are all it needs")
+            .expect("a pass is prepared");
+
+        assert_eq!(
+            pass.classes.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>(),
+            vec!["dagger.internal.codegen.ComponentProcessor"],
+            "the explicit `processors` option comes from what the jar registers"
+        );
+    }
+
+    #[test]
+    fn the_arguments_pass_one_apclasspath_entry_per_jar() {
+        let project = Project::new();
+        let processors = [kapt_processor()];
+        project.cache_processor(&processors[0], None);
+        project.install_plugin_jar();
+        let ap = project.ap(&processors);
+        let pass = Pass::prepare(&ap)
+            .expect("a cached processor and a plugin jar are all it needs")
+            .expect("a pass is prepared");
+
+        let args = pass.args(&kargo_core::profile::Profile::dev(), &BTreeMap::new(), "21");
+
+        let apclasspath = args.iter().filter(|a| a.contains("apclasspath")).count();
+        assert_eq!(
+            apclasspath,
+            pass.loading_classpath.len(),
+            "the plugin reads each value as a single path, so a joined list is one unopenable entry"
+        );
+        assert!(
+            args.iter().any(|a| a.contains("aptMode=stubsAndApt")),
+            "the pass generates stubs and runs processors, nothing more"
+        );
+        assert!(
+            args.iter().any(|a| a.contains("correctErrorTypes=true")),
+            "without this a reference to a generated type stays an unresolvable stub"
+        );
+    }
+
+    #[test]
+    fn the_arguments_carry_the_java_release_and_the_declared_options() {
+        let project = Project::new();
+        let processors = [kapt_processor()];
+        project.cache_processor(&processors[0], None);
+        project.install_plugin_jar();
+        let ap = project.ap(&processors);
+        let pass = Pass::prepare(&ap)
+            .expect("a cached processor and a plugin jar are all it needs")
+            .expect("a pass is prepared");
+        let options = BTreeMap::from([("dagger.fastInit".to_string(), "enabled".to_string())]);
+
+        let args = pass.args(&kargo_core::profile::Profile::dev(), &options, "17");
+
+        assert!(
+            args.windows(2).any(|w| w[0] == "-jvm-target" && w[1] == "17"),
+            "the stubs have to target the same release as the main compilation"
+        );
+        assert!(
+            args.iter().any(|a| a.contains("apOption=dagger.fastInit=enabled")),
+            "a processor option the manifest declares has to reach the processor, got: {args:?}"
+        );
+    }
+
+    #[test]
+    fn clearing_the_output_removes_what_a_previous_pass_generated() {
+        let project = Project::new();
+        let processors = [kapt_processor()];
+        project.cache_processor(&processors[0], None);
+        project.install_plugin_jar();
+        let ap = project.ap(&processors);
+        let pass = Pass::prepare(&ap)
+            .expect("a cached processor and a plugin jar are all it needs")
+            .expect("a pass is prepared");
+
+        let stale = pass.paths.sources.join("Stale.java");
+        std::fs::create_dir_all(&pass.paths.sources).expect("the temp dir is writable");
+        std::fs::write(&stale, "class Stale {}").expect("the temp dir is writable");
+
+        pass.clear_output();
+
+        assert!(
+            !stale.exists(),
+            "every pass is a full pass, so output for a declaration that is gone must not survive"
+        );
+        assert!(
+            pass.paths.sources.is_dir(),
+            "the directory itself has to exist for the plugin to write into"
+        );
+    }
+
     fn jar_declaring(path: &std::path::Path, services: Option<&str>) {
         use std::io::Write;
         if let Some(parent) = path.parent() {
