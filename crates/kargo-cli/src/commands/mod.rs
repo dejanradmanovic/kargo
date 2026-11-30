@@ -21,6 +21,7 @@ mod tree;
 mod update;
 mod watch;
 
+use kargo_ops::ops_build::BuildOptions;
 use miette::Result;
 
 use crate::cli::{Cli, Command};
@@ -44,15 +45,15 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             offline,
             ..
         } => {
-            build::exec(
-                target.as_deref(),
-                profile.as_deref(),
+            build::exec(&BuildOptions {
+                target,
+                profile,
                 release,
                 timings,
                 offline,
-                cli.verbose,
-                cli.quiet,
-            )
+                verbose: cli.verbose,
+                quiet: cli.quiet,
+            })
             .await
         }
         Command::Run { target, args, .. } => run::exec(target.as_deref(), &args, cli.verbose).await,
