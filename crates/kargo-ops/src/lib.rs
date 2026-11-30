@@ -38,32 +38,41 @@ use kargo_util::errors::KargoError;
 use crate::ops_setup::PreflightResult;
 
 /// Shared build context assembled once and reused by build, test, run, check.
-// #131 baseline, not a reviewed exception: delete with the refactor. Scoped to
-// the struct rather than the module, because a crate-root `#![allow]` here
-// would silently cover all 21 `ops_*` modules.
-#[allow(missing_docs)]
 pub struct BuildContext {
+    /// The project root, which every path here is derived from.
     pub project_dir: PathBuf,
+    /// The parsed `Kargo.toml`.
     pub manifest: Manifest,
+    /// The resolved versions. Empty when the project has no lockfile yet.
     pub lockfile: Lockfile,
+    /// The toolchains and SDKs the build will use, already verified present.
     pub preflight: PreflightResult,
+    /// The global `~/.kargo/config.toml`, or its defaults.
     pub config: GlobalConfig,
+    /// The target being built, which decides the compiler and the output layout.
     pub target: KotlinTarget,
+    /// The profile's settings, from `[profile.<name>]` or the built-in default.
     pub profile: kargo_core::profile::Profile,
+    /// The profile's name, which appears in the output path.
     pub profile_name: String,
+    /// `build/<target>/<profile>`, the root of everything this build writes.
     pub build_dir: PathBuf,
+    /// Where compiled classes go.
     pub classes_dir: PathBuf,
+    /// Where resources are staged for packaging.
     pub resources_dir: PathBuf,
+    /// Where annotation processors write their output.
     pub generated_dir: PathBuf,
+    /// The JARs to compile against, by scope.
     pub classpath: Classpath,
+    /// The `KARGO_*` variables a build script or compiler plugin can read.
     pub env: BuildEnv,
+    /// The source sets found on disk.
     pub discovered: DiscoveredSources,
 }
 
 impl BuildContext {
     /// Load all project metadata and resolve build configuration.
-    // #131 baseline, not a reviewed exception: delete with the refactor.
-    #[allow(clippy::too_many_lines)]
     pub async fn load(
         project_dir: &Path,
         target: Option<&str>,
@@ -74,89 +83,113 @@ impl BuildContext {
         crate::ops_setup::ensure_lockfile(project_dir).await?;
 
         let manifest = Manifest::from_path(&project_dir.join("Kargo.toml"))?;
-        let lockfile = Lockfile::from_path(&project_dir.join("Kargo.lock")).unwrap_or(Lockfile { package: vec![] });
+        let lockfile = load_lockfile(project_dir).unwrap_or(Lockfile { package: vec![] });
 
-        let target_name = target
-            .or_else(|| manifest.targets.keys().next().map(|s| s.as_str()))
-            .unwrap_or("jvm");
+        let target = requested_target(&manifest, target)?;
+        let profile_name = profile_name(profile, release);
+        let dirs = Directories::create(project_dir, &target, &profile_name)?;
+        let config = crate::ops_setup::load_config();
 
-        let kotlin_target = KotlinTarget::parse(target_name).ok_or_else(|| KargoError::Manifest {
-            message: format!(
-                "unknown target `{}`; this project declares: {}",
-                target_name,
-                manifest.targets.keys().cloned().collect::<Vec<_>>().join(", ")
-            ),
-        })?;
-
-        let profile_name = if let Some(p) = profile {
-            p.to_string()
-        } else if release {
-            "release".to_string()
-        } else {
-            "dev".to_string()
-        };
-
-        let resolved_profile = manifest.profile.get(&profile_name).cloned().unwrap_or_else(|| {
-            if profile_name == "release" {
-                kargo_core::profile::Profile::release()
-            } else {
-                kargo_core::profile::Profile::dev()
-            }
-        });
-
-        let build_dir = project_dir
-            .join("build")
-            .join(kotlin_target.kebab_name())
-            .join(&profile_name);
-        std::fs::create_dir_all(&build_dir).map_err(KargoError::Io)?;
-
-        let classes_dir = build_dir.join("classes");
-        let resources_dir = build_dir.join("resources");
-        let generated_dir = build_dir.join("generated");
-        std::fs::create_dir_all(&classes_dir).map_err(KargoError::Io)?;
-        std::fs::create_dir_all(&resources_dir).map_err(KargoError::Io)?;
-        std::fs::create_dir_all(&generated_dir).map_err(KargoError::Io)?;
-
-        let config = match GlobalConfig::load() {
-            Ok(c) => c,
-            Err(e) => {
-                tracing::warn!("Failed to load global config, using defaults: {e}");
-                GlobalConfig::default()
-            }
-        };
-
-        let kotlin_ver = preflight.toolchain.version.to_string();
         let env = BuildEnv::new(
             &manifest,
             project_dir,
-            &build_dir,
-            kotlin_target.kebab_name(),
+            &dirs.build,
+            target.kebab_name(),
             &profile_name,
-            &kotlin_ver,
+            &preflight.toolchain.version.to_string(),
             &preflight.toolchain.home,
             config.build.jobs,
         );
 
-        let cp = classpath::assemble(project_dir, &lockfile);
-        let discovered = source_set_discovery::discover(project_dir, &manifest);
-
         Ok(BuildContext {
             project_dir: project_dir.to_path_buf(),
+            classpath: classpath::assemble(project_dir, &lockfile),
+            discovered: source_set_discovery::discover(project_dir, &manifest),
+            profile: resolved_profile(&manifest, &profile_name),
+            build_dir: dirs.build,
+            classes_dir: dirs.classes,
+            resources_dir: dirs.resources,
+            generated_dir: dirs.generated,
             manifest,
             lockfile,
             preflight,
             config,
-            target: kotlin_target,
-            profile: resolved_profile,
+            target,
             profile_name,
-            build_dir,
-            classes_dir,
-            resources_dir,
-            generated_dir,
-            classpath: cp,
             env,
-            discovered,
         })
+    }
+}
+
+/// The target to build: the one asked for, else the manifest's first, else JVM.
+///
+/// A name the project does not declare is an error listing what it does, since
+/// the usual cause is a typo or a target that was never added.
+fn requested_target(manifest: &Manifest, requested: Option<&str>) -> miette::Result<KotlinTarget> {
+    let name = requested
+        .or_else(|| manifest.targets.keys().next().map(String::as_str))
+        .unwrap_or("jvm");
+
+    KotlinTarget::parse(name).ok_or_else(|| {
+        KargoError::Manifest {
+            message: format!(
+                "unknown target `{name}`; this project declares: {}",
+                manifest.targets.keys().cloned().collect::<Vec<_>>().join(", ")
+            ),
+        }
+        .into()
+    })
+}
+
+/// The profile to build with: the one named, else `release` for `--release`,
+/// else `dev`.
+fn profile_name(requested: Option<&str>, release: bool) -> String {
+    match (requested, release) {
+        (Some(name), _) => name.to_string(),
+        (None, true) => "release".to_string(),
+        (None, false) => "dev".to_string(),
+    }
+}
+
+/// The profile's settings: the manifest's `[profile.<name>]` if it declares
+/// one, else the built-in defaults for `release` or `dev`.
+fn resolved_profile(manifest: &Manifest, name: &str) -> kargo_core::profile::Profile {
+    manifest.profile.get(name).cloned().unwrap_or_else(|| {
+        if name == "release" {
+            kargo_core::profile::Profile::release()
+        } else {
+            kargo_core::profile::Profile::dev()
+        }
+    })
+}
+
+/// The directories a build writes into, created.
+struct Directories {
+    build: PathBuf,
+    classes: PathBuf,
+    resources: PathBuf,
+    generated: PathBuf,
+}
+
+impl Directories {
+    /// Create `build/<target>/<profile>` and the three directories under it.
+    ///
+    /// The compiler and the annotation processors are told these paths rather
+    /// than asked to create them, so they have to exist first.
+    fn create(project_dir: &Path, target: &KotlinTarget, profile_name: &str) -> miette::Result<Self> {
+        let build = project_dir.join("build").join(target.kebab_name()).join(profile_name);
+
+        let dirs = Self {
+            classes: build.join("classes"),
+            resources: build.join("resources"),
+            generated: build.join("generated"),
+            build,
+        };
+
+        for dir in [&dirs.build, &dirs.classes, &dirs.resources, &dirs.generated] {
+            std::fs::create_dir_all(dir).map_err(KargoError::Io)?;
+        }
+        Ok(dirs)
     }
 }
 
@@ -181,4 +214,134 @@ pub fn classpath_string_with_stdlib(jars: &[PathBuf], kotlin_home: &Path) -> Str
 /// direction in CLAUDE.md forbids.
 pub fn discover_sources(project_dir: &Path, manifest: &Manifest) -> DiscoveredSources {
     source_set_discovery::discover(project_dir, manifest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest(body: &str) -> Manifest {
+        Manifest::parse_toml(&format!(
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n{body}"
+        ))
+        .expect("the fixture manifest is valid TOML")
+    }
+
+    #[test]
+    fn the_named_target_wins_over_the_manifests_first() {
+        let declared = manifest("[targets.jvm]\n[targets.js]\n");
+
+        let target = requested_target(&declared, Some("js")).expect("js is declared");
+
+        assert_eq!(
+            target.kebab_name(),
+            "js",
+            "an explicit --target is what the user asked for"
+        );
+    }
+
+    #[test]
+    fn without_a_named_target_the_manifests_first_is_built() {
+        let declared = manifest("[targets.js]\n");
+
+        let target = requested_target(&declared, None).expect("the manifest declares one");
+
+        assert_eq!(
+            target.kebab_name(),
+            "js",
+            "a single-target project should not need the flag"
+        );
+    }
+
+    #[test]
+    fn a_project_declaring_no_targets_builds_for_the_jvm() {
+        let target = requested_target(&manifest(""), None).expect("the default target is always valid");
+
+        assert_eq!(
+            target.kebab_name(),
+            "jvm",
+            "the JVM is the default a bare manifest means"
+        );
+    }
+
+    #[test]
+    fn an_undeclared_target_is_an_error_listing_what_is_declared() {
+        let declared = manifest("[targets.jvm]\n[targets.js]\n");
+
+        let err = requested_target(&declared, Some("wasm")).expect_err("wasm is not declared here");
+        let message = err.to_string();
+
+        assert!(
+            message.contains("unknown target `wasm`"),
+            "the message has to quote what was asked for: {message}"
+        );
+        assert!(
+            message.contains("jvm") && message.contains("js"),
+            "listing what is declared is what turns a typo into a fix: {message}"
+        );
+    }
+
+    #[test]
+    fn the_profile_name_prefers_what_was_asked_for() {
+        assert_eq!(profile_name(Some("bench"), false), "bench");
+        assert_eq!(
+            profile_name(Some("dev"), true),
+            "dev",
+            "a named profile wins over --release, which is only a shorthand for one"
+        );
+        assert_eq!(profile_name(None, true), "release");
+        assert_eq!(profile_name(None, false), "dev");
+    }
+
+    #[test]
+    fn a_declared_profile_overrides_the_built_in_one() {
+        let declared = manifest("[profile.release]\noptimization = false\n");
+
+        let profile = resolved_profile(&declared, "release");
+
+        assert_eq!(
+            profile.optimization,
+            Some(false),
+            "the manifest's settings are the point of declaring a profile, and the \
+             built-in release profile optimizes"
+        );
+    }
+
+    #[test]
+    fn an_undeclared_profile_falls_back_by_name() {
+        let bare = manifest("");
+
+        assert_eq!(
+            resolved_profile(&bare, "release").optimization,
+            Some(true),
+            "release means the release defaults even when the manifest is silent"
+        );
+        assert_eq!(
+            resolved_profile(&bare, "anything-else").debug,
+            Some(true),
+            "a name nobody declared is a dev build, not a failure"
+        );
+    }
+
+    #[test]
+    fn the_build_directories_are_created_under_target_and_profile() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let target = KotlinTarget::parse("jvm").expect("jvm is a target");
+
+        let dirs = Directories::create(tmp.path(), &target, "release").expect("the temp dir is writable");
+
+        assert!(
+            dirs.build
+                .ends_with(std::path::Path::new("build").join("jvm").join("release")),
+            "two builds for different targets or profiles must not share a directory: {}",
+            dirs.build.display()
+        );
+        for dir in [&dirs.build, &dirs.classes, &dirs.resources, &dirs.generated] {
+            assert!(
+                dir.is_dir(),
+                "the compiler is told this path rather than asked to create it: {}",
+                dir.display()
+            );
+        }
+    }
 }
