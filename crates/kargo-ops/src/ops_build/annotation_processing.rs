@@ -658,6 +658,103 @@ mod tests {
         );
     }
 
+    /// A `Phase` over the build-context fixture, which is what the helpers
+    /// below read.
+    struct PhaseFixture {
+        _tmp: tempfile::TempDir,
+        ctx: crate::BuildContext,
+        processors: Vec<plugins::ProcessorInfo>,
+        sources: Vec<PathBuf>,
+        cache: kargo_maven::cache::LocalCache,
+        opts: crate::ops_build::BuildOptions,
+    }
+
+    impl PhaseFixture {
+        fn new(processors: Vec<plugins::ProcessorInfo>) -> Self {
+            let tmp = tempfile::tempdir().expect("a temp dir is available");
+            let ctx =
+                crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+            Self {
+                cache: kargo_maven::cache::LocalCache::new(tmp.path()),
+                sources: vec![tmp.path().join("src").join("Main.kt")],
+                opts: crate::ops_build::BuildOptions::default(),
+                processors,
+                ctx,
+                _tmp: tmp,
+            }
+        }
+
+        fn phase(&self) -> Phase<'_> {
+            Phase {
+                ctx: &self.ctx,
+                processors: &self.processors,
+                main_sources: &self.sources,
+                cache: &self.cache,
+                opts: &self.opts,
+            }
+        }
+    }
+
+    #[test]
+    fn the_annotation_processing_inputs_are_the_phases_own() {
+        let fixture = PhaseFixture::new(vec![processor(plugins::ProcessorKind::Ksp)]);
+
+        let inputs = ap_inputs(fixture.phase());
+
+        assert_eq!(
+            inputs.sources, fixture.sources,
+            "a decision made over different sources than the pass reads is a decision about nothing"
+        );
+        assert_eq!(inputs.processors.len(), 1);
+        assert_eq!(inputs.project_dir, fixture.ctx.project_dir);
+    }
+
+    #[test]
+    fn the_ap_context_takes_its_scope_jars_from_the_caller() {
+        let fixture = PhaseFixture::new(vec![processor(plugins::ProcessorKind::Kapt)]);
+        let scope_jars = vec![PathBuf::from("kapt-processor.jar")];
+
+        let ap = ap_context(fixture.phase(), &fixture.sources, &scope_jars);
+
+        assert_eq!(
+            ap.processor_scope_jars, scope_jars,
+            "the scope's jars are what decide which processors a pass runs"
+        );
+        assert_eq!(
+            ap.generated_dir, fixture.ctx.generated_dir,
+            "every pass writes into the one generated tree"
+        );
+        assert_eq!(ap.kotlin_home, fixture.ctx.preflight.toolchain.home);
+        assert_eq!(ap.jdk_home, fixture.ctx.preflight.jdk.home);
+    }
+
+    #[test]
+    fn the_ap_context_reads_the_sources_it_is_given_not_the_phases() {
+        let fixture = PhaseFixture::new(vec![processor(plugins::ProcessorKind::Ksp)]);
+        let directories = vec![fixture.ctx.project_dir.join("src")];
+
+        let ap = ap_context(fixture.phase(), &directories, &[]);
+
+        assert_eq!(
+            ap.sources, directories,
+            "KSP2 is given source directories while KSP1 is given files, so the caller chooses"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_project_declaring_no_processors_runs_nothing() {
+        let fixture = PhaseFixture::new(vec![]);
+
+        run_annotation_processing(fixture.phase(), &[])
+            .await
+            .expect("a project with no processors has no annotation processing to do");
+
+        assert!(
+            !fixture.ctx.generated_dir.join("ksp").exists(),
+            "nothing should be created for a project that declares no processors"
+        );
+    }
+
     /// The paths a KAPT javac pass reads, rooted in a temp directory.
     struct KaptDirs {
         processors: Vec<plugins::ProcessorInfo>,
