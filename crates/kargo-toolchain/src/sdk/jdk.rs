@@ -1,8 +1,5 @@
 //! JDK discovery, installation, and management.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use std::fmt;
 use std::fs;
 use std::io::IsTerminal;
@@ -18,15 +15,20 @@ use kargo_util::ui;
 /// Information about a discovered JDK.
 #[derive(Debug, Clone)]
 pub struct JdkInfo {
+    /// The JDK root, which becomes `JAVA_HOME` for anything the build spawns.
     pub home: PathBuf,
+    /// The version as `java -version` reported it.
     pub version: String,
 }
 
 /// JDK distributions Kargo can install.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JdkDistribution {
+    /// Eclipse Temurin, the one a non-interactive install picks.
     Temurin,
+    /// Amazon Corretto.
     Corretto,
+    /// Azul Zulu.
     Zulu,
 }
 
@@ -454,24 +456,18 @@ fn flatten_jdk_dir(dir: &Path) -> miette::Result<()> {
         };
 
         if jdk_home != *dir {
+            // Move the whole thing aside first: the JDK's home has to end up
+            // *at* `dir`, and a directory cannot be renamed into its own
+            // descendant's place while it is still there.
             let dir_name = dir.file_name().unwrap_or(std::ffi::OsStr::new("jdk")).to_string_lossy();
             let tmp = dir.with_file_name(format!(".kargo-jdk-flatten-{dir_name}"));
             fs::rename(dir, &tmp).map_err(KargoError::Io)?;
-            fs::rename(
-                jdk_home
-                    .to_string_lossy()
-                    .replace(&*dir.to_string_lossy(), &tmp.to_string_lossy()),
-                dir,
-            )
-            .or_else(|_| {
-                let src = tmp.join(jdk_home.strip_prefix(dir).unwrap_or(jdk_home.as_path()));
-                if src.is_dir() {
-                    fs::rename(&src, dir)
-                } else {
-                    fs::rename(&tmp, dir)
-                }
-            })
-            .map_err(KargoError::Io)?;
+
+            // `jdk_home` was found under `dir`, so stripping that prefix is
+            // what names it under `tmp`.
+            let nested = jdk_home.strip_prefix(dir).unwrap_or(Path::new(""));
+            fs::rename(tmp.join(nested), dir).map_err(KargoError::Io)?;
+
             if let Err(e) = fs::remove_dir_all(&tmp) {
                 tracing::warn!(
                     "Failed to remove temporary JDK flatten directory {}: {e}",
