@@ -23,6 +23,7 @@ crates/kargo-compiler/src/plugins/ksp/plugin.rs plugin_option
 crates/kargo-compiler/src/plugins/ksp/provision.rs cached
 crates/kargo-compiler/src/plugins/ksp/standalone.rs Run
 crates/kargo-maven/src/checksum.rs extract_hash
+crates/kargo-maven/src/pom/effective.rs imports
 crates/kargo-ops/src/lib.rs requested_target
 crates/kargo-ops/src/ops_audit.rs severity_rank
 crates/kargo-ops/src/ops_build/annotation_processing.rs ksp1_args
