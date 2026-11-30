@@ -5,7 +5,7 @@ use quick_xml::Reader;
 
 /// Artifact-level Maven metadata listing available versions.
 #[derive(Debug, Clone, Default)]
-pub struct MavenMetadata {
+pub struct Metadata {
     /// The group the document describes.
     pub group_id: Option<String>,
     /// The artifact the document describes.
@@ -22,7 +22,7 @@ pub struct MavenMetadata {
 
 /// Version-level snapshot metadata for timestamped SNAPSHOT resolution.
 #[derive(Debug, Clone, Default)]
-pub struct SnapshotMetadata {
+pub struct Snapshot {
     /// The group the document describes.
     pub group_id: Option<String>,
     /// The artifact the document describes.
@@ -38,7 +38,7 @@ pub struct SnapshotMetadata {
     pub last_updated: Option<String>,
 }
 
-impl SnapshotMetadata {
+impl Snapshot {
     /// Build a timestamped snapshot filename.
     ///
     /// For version `1.0-SNAPSHOT` with timestamp `20240101.120000` and build `5`,
@@ -53,11 +53,11 @@ impl SnapshotMetadata {
 }
 
 /// Parse an artifact-level `maven-metadata.xml` that lists available versions.
-pub fn parse_metadata(xml: &str) -> miette::Result<MavenMetadata> {
+pub fn parse(xml: &str) -> miette::Result<Metadata> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
 
-    let mut meta = MavenMetadata::default();
+    let mut meta = Metadata::default();
     let mut path: Vec<String> = Vec::new();
     let mut text_buf = String::new();
 
@@ -102,11 +102,11 @@ pub fn parse_metadata(xml: &str) -> miette::Result<MavenMetadata> {
 }
 
 /// Parse a version-level `maven-metadata.xml` for SNAPSHOT timestamp resolution.
-pub fn parse_snapshot_metadata(xml: &str) -> miette::Result<SnapshotMetadata> {
+pub fn parse_snapshot(xml: &str) -> miette::Result<Snapshot> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
 
-    let mut meta = SnapshotMetadata::default();
+    let mut meta = Snapshot::default();
     let mut path: Vec<String> = Vec::new();
     let mut text_buf = String::new();
 

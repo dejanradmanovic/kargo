@@ -32,6 +32,11 @@ unused_workspace_dependencies = "allow"
 missing_docs = "warn"
 
 [workspace.lints.clippy]
+# The "no encodings" naming rule, machine-checked: an item whose name repeats
+# the module it lives in makes the canonical path stutter. Only public modules
+# are linted, so the rule follows the public surface rather than the file tree.
+# The exceptions carry `#[expect]` with the reason on the item itself.
+module_name_repetitions = "warn"
 too_many_lines = "warn"
 cognitive_complexity = "warn"
 excessive_nesting = "warn"

@@ -13,9 +13,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::dependency::Dependency;
-use crate::flavor::FlavorConfig;
+use crate::flavor;
 use crate::profile::Profile;
-use crate::target::TargetConfig;
+use crate::target;
 
 /// The parsed representation of a `Kargo.toml` file.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -26,7 +26,7 @@ pub struct Manifest {
     /// `[targets.<name>]`: what to compile for. A manifest with none builds
     /// for the JVM.
     #[serde(default)]
-    pub targets: BTreeMap<String, TargetConfig>,
+    pub targets: BTreeMap<String, target::Config>,
 
     /// `[compose]`: Compose Multiplatform, which adds its own compiler plugin.
     #[serde(default)]
@@ -54,7 +54,7 @@ pub struct Manifest {
 
     /// `[flavors]`: the dimensions and flavors variants are built from.
     #[serde(default)]
-    pub flavors: Option<FlavorConfig>,
+    pub flavors: Option<flavor::Config>,
 
     /// `[hooks]`: commands to run at named points in a build.
     #[serde(default)]

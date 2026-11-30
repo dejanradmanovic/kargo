@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 /// Flavor configuration from `[flavors]`, defining flavor dimensions and their values.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FlavorConfig {
+pub struct Config {
     /// The dimensions, in the order their flavors appear in a variant name:
     /// `dimensions = ["tier", "env"]` names variants `free-staging-release`.
     pub dimensions: Vec<String>,
@@ -24,12 +24,12 @@ pub struct FlavorConfig {
     /// The flavors themselves, by dimension then by flavor name. Flattened,
     /// because each dimension is its own table under `[flavors]`.
     #[serde(flatten)]
-    pub dimension_flavors: BTreeMap<String, BTreeMap<String, FlavorDefinition>>,
+    pub dimension_flavors: BTreeMap<String, BTreeMap<String, Definition>>,
 }
 
 /// A single flavor's configuration within a dimension.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FlavorDefinition {
+pub struct Definition {
     /// Constants added to the generated `BuildConfig` when this flavor is
     /// selected, merged over the project's own `[build-config]`.
     #[serde(default, rename = "build-config")]
@@ -42,12 +42,12 @@ pub struct FlavorDefinition {
 
     /// Signing material for this flavor. Absent uses the project's.
     #[serde(default)]
-    pub signing: Option<FlavorSigning>,
+    pub signing: Option<Signing>,
 }
 
 /// Flavor-specific signing configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FlavorSigning {
+pub struct Signing {
     /// Path to the keystore holding the signing key.
     pub keystore: Option<String>,
     /// Which key in the keystore to sign with.

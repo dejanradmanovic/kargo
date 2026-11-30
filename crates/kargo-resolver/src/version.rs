@@ -12,20 +12,20 @@ use std::fmt;
 
 /// A parsed Maven version with comparable segments.
 #[derive(Debug, Clone)]
-pub struct MavenVersion {
+pub struct Version {
     /// The version exactly as it was written, which is what gets recorded in
     /// a lockfile and sent to a repository.
     pub original: String,
     segments: Vec<Segment>,
 }
 
-impl PartialEq for MavenVersion {
+impl PartialEq for Version {
     fn eq(&self, other: &Self) -> bool {
         self.cmp(other) == Ordering::Equal
     }
 }
 
-impl Eq for MavenVersion {}
+impl Eq for Version {}
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 enum Segment {
@@ -46,7 +46,7 @@ enum QualifierKind {
     Sp,
 }
 
-impl MavenVersion {
+impl Version {
     /// Parse a version into comparable segments.
     ///
     /// Never fails: a string Maven's scheme cannot explain still compares,
@@ -72,13 +72,13 @@ impl MavenVersion {
     }
 }
 
-impl fmt::Display for MavenVersion {
+impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.original)
     }
 }
 
-impl Ord for MavenVersion {
+impl Ord for Version {
     fn cmp(&self, other: &Self) -> Ordering {
         let max_len = self.segments.len().max(other.segments.len());
         for i in 0..max_len {
@@ -93,7 +93,7 @@ impl Ord for MavenVersion {
     }
 }
 
-impl PartialOrd for MavenVersion {
+impl PartialOrd for Version {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
@@ -191,24 +191,24 @@ fn classify(token: &str) -> Segment {
 ///
 /// Supports: `[1.0,2.0)`, `[1.0,]`, `(,2.0)`, `[1.0]` (exact).
 #[derive(Debug, Clone)]
-pub struct VersionRange {
+pub struct Range {
     /// The lower end. `None` means unbounded below, as in `(,2.0)`.
     pub lower: Option<Bound>,
     /// The upper end. `None` means unbounded above, as in `[1.0,]`.
     pub upper: Option<Bound>,
 }
 
-/// One end of a [`VersionRange`].
+/// One end of a [`Range`].
 #[derive(Debug, Clone)]
 pub struct Bound {
     /// The version at this end.
-    pub version: MavenVersion,
+    pub version: Version,
     /// Whether that version itself satisfies the range: `[` and `]` include
     /// it, `(` and `)` do not.
     pub inclusive: bool,
 }
 
-impl VersionRange {
+impl Range {
     /// Parse a Maven version range string.
     ///
     /// Returns `None` for bare versions (not a range).
@@ -225,12 +225,12 @@ impl VersionRange {
         if let Some((lower, upper)) = inner.split_once(',') {
             let lower = lower.trim();
             let upper = upper.trim();
-            Some(VersionRange {
+            Some(Range {
                 lower: if lower.is_empty() {
                     None
                 } else {
                     Some(Bound {
-                        version: MavenVersion::parse(lower),
+                        version: Version::parse(lower),
                         inclusive: open_inclusive,
                     })
                 },
@@ -238,15 +238,15 @@ impl VersionRange {
                     None
                 } else {
                     Some(Bound {
-                        version: MavenVersion::parse(upper),
+                        version: Version::parse(upper),
                         inclusive: close_inclusive,
                     })
                 },
             })
         } else {
             // Exact version: [1.0] means exactly 1.0
-            let v = MavenVersion::parse(inner.trim());
-            Some(VersionRange {
+            let v = Version::parse(inner.trim());
+            Some(Range {
                 lower: Some(Bound {
                     version: v.clone(),
                     inclusive: true,
@@ -260,7 +260,7 @@ impl VersionRange {
     }
 
     /// Check if a version satisfies this range.
-    pub fn contains(&self, version: &MavenVersion) -> bool {
+    pub fn contains(&self, version: &Version) -> bool {
         if let Some(ref lower) = self.lower {
             let cmp = version.cmp(&lower.version);
             if lower.inclusive {

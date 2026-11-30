@@ -4,15 +4,15 @@ use std::fmt;
 
 /// A report of all version conflicts encountered during resolution.
 #[derive(Debug, Default)]
-pub struct ConflictReport {
+pub struct Report {
     /// Every conflict found, in the order resolution met them.
-    pub conflicts: Vec<VersionConflict>,
+    pub conflicts: Vec<Conflict>,
 }
 
 /// A single version conflict where multiple versions of the same artifact
 /// were requested but only one was resolved.
 #[derive(Debug, Clone)]
-pub struct VersionConflict {
+pub struct Conflict {
     /// Maven group id of the artifact two versions were asked for.
     pub group: String,
     /// Maven artifact id.
@@ -25,14 +25,14 @@ pub struct VersionConflict {
     pub reason: String,
 }
 
-impl ConflictReport {
+impl Report {
     /// An empty report.
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Record one conflict.
-    pub fn add(&mut self, conflict: VersionConflict) {
+    pub fn add(&mut self, conflict: Conflict) {
         self.conflicts.push(conflict);
     }
 
@@ -48,7 +48,7 @@ impl ConflictReport {
     }
 }
 
-impl fmt::Display for ConflictReport {
+impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.conflicts.is_empty() {
             return write!(f, "No version conflicts.");
@@ -65,7 +65,7 @@ impl fmt::Display for ConflictReport {
     }
 }
 
-impl fmt::Display for VersionConflict {
+impl fmt::Display for Conflict {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,

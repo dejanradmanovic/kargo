@@ -1,10 +1,10 @@
 //! Conflict report rendering, empty and populated.
 
-use kargo_resolver::conflict::{ConflictReport, VersionConflict};
+use kargo_resolver::conflict::{Conflict, Report};
 
 #[test]
 fn empty_report() {
-    let report = ConflictReport::new();
+    let report = Report::new();
     assert!(report.is_empty());
     assert_eq!(report.len(), 0);
     assert_eq!(report.to_string(), "No version conflicts.");
@@ -12,8 +12,8 @@ fn empty_report() {
 
 #[test]
 fn report_with_conflicts() {
-    let mut report = ConflictReport::new();
-    report.add(VersionConflict {
+    let mut report = Report::new();
+    report.add(Conflict {
         group: "org.example".to_string(),
         artifact: "lib".to_string(),
         requested: "2.0".to_string(),

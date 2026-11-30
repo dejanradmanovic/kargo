@@ -3,12 +3,12 @@
 //! keeps pointing at the status page rather than looking like a bug.
 
 use kargo_core::manifest::RepositoryEntry;
-use kargo_maven::publish::publish_artifact;
-use kargo_maven::repository::MavenRepository;
+use kargo_maven::publish;
+use kargo_maven::repository::Repository;
 use kargo_util::errors::KargoError;
 
-fn repository() -> MavenRepository {
-    MavenRepository::from_entry(
+fn repository() -> Repository {
+    Repository::from_entry(
         "internal",
         &RepositoryEntry::Url("https://repo.example.com/maven".to_string()),
     )
@@ -16,7 +16,7 @@ fn repository() -> MavenRepository {
 
 #[tokio::test]
 async fn publishing_reports_not_implemented() {
-    let err = publish_artifact(&repository(), "com.example", "lib", "1.0.0")
+    let err = publish::artifact(&repository(), "com.example", "lib", "1.0.0")
         .await
         .expect_err("publishing is not implemented yet");
 
@@ -29,7 +29,7 @@ async fn publishing_reports_not_implemented() {
 
 #[tokio::test]
 async fn the_not_implemented_error_points_at_the_status_page() {
-    let err = publish_artifact(&repository(), "com.example", "lib", "1.0.0")
+    let err = publish::artifact(&repository(), "com.example", "lib", "1.0.0")
         .await
         .unwrap_err();
 

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use miette::Result;
 
-use kargo_core::config::GlobalConfig;
+use kargo_core::config;
 use kargo_toolchain::install;
 use kargo_toolchain::sdk;
 use kargo_toolchain::version::KotlinVersion;
@@ -28,7 +28,7 @@ pub fn cmd_info(pkg_version: &str) -> Result<()> {
 /// Every line of the report but the version header, in order.
 fn info_lines() -> Vec<String> {
     let mut lines = vec![
-        config_line(&GlobalConfig::default_path()),
+        config_line(&config::Global::default_path()),
         cache_line(&kargo_util::dirs_path().join("cache")),
     ];
     lines.extend(toolchain_lines(&install::list_installed(), install::get_default()));
@@ -77,9 +77,9 @@ fn managed_jdk_lines(jdks: &[sdk::JdkInfo]) -> Vec<String> {
 
 /// What the machine already had, as opposed to what Kargo installed.
 fn discovered_lines() -> Vec<String> {
-    let config = GlobalConfig::load().unwrap_or_else(|e| {
+    let config = config::Global::load().unwrap_or_else(|e| {
         tracing::warn!("Failed to load global config, using defaults: {e}");
-        GlobalConfig::default()
+        config::Global::default()
     });
 
     let mut lines = Vec::new();

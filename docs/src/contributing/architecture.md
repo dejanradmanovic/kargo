@@ -64,7 +64,7 @@ runtime becomes impossible to test without a network or a filesystem.
 | A shared helper | `kargo-util` — but only if it has no domain knowledge |
 
 Adding a target backend is deliberately cheap: implement the `TargetCompiler`
-trait and register it in `CompilerDispatch::resolve`. The build orchestration layer
+trait and register it in `dispatch::resolve`. The build orchestration layer
 needs no changes.
 
 ## Command flow

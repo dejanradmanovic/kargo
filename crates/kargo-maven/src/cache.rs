@@ -7,13 +7,19 @@ use std::path::{Path, PathBuf};
 use kargo_util::fs::dir_size;
 
 use crate::pom::{self, Pom};
-use crate::repository::MavenRepository;
+use crate::repository::Repository;
 
 /// `(group, artifact, version)`: what identifies one cached artifact.
 pub type Coordinate = (String, String, String);
 
 /// Project-local Maven artifact cache at `<project>/.kargo/dependencies/`.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "`Local` is the word that distinguishes this from the remote shared cache \
+              `config::Cache` also describes. The only clippy-legal rename, `cache::Cache`, would \
+              both drop that distinction and collide with `config::Cache` where a caller holds both."
+)]
 pub struct LocalCache {
     root: PathBuf,
 }
@@ -64,7 +70,7 @@ impl LocalCache {
             return None;
         }
         let content = fs::read_to_string(&path).ok()?;
-        pom::parse_pom(&content).ok()
+        pom::parse(&content).ok()
     }
 
     /// Store artifact data in the cache, creating directories as needed.
@@ -114,7 +120,7 @@ impl LocalCache {
     pub async fn fetch_pom(
         &self,
         client: &reqwest::Client,
-        repo: &MavenRepository,
+        repo: &Repository,
         group: &str,
         artifact: &str,
         version: &str,
@@ -124,11 +130,11 @@ impl LocalCache {
         }
 
         let url = repo.pom_url(group, artifact, version);
-        let xml = crate::download::download_text(client, repo, &url).await?;
+        let xml = crate::download::text(client, repo, &url).await?;
         match xml {
             Some(content) => {
                 self.put_pom(group, artifact, version, &content)?;
-                let pom = pom::parse_pom(&content)?;
+                let pom = pom::parse(&content)?;
                 Ok(Some(pom))
             }
             None => Ok(None),

@@ -9,9 +9,9 @@ use std::collections::HashSet;
 
 use petgraph::graph::NodeIndex;
 
-use super::{DependencyGraph, ResolvedNode};
+use super::{Graph, ResolvedNode};
 
-impl DependencyGraph {
+impl Graph {
     /// Print the dependency tree to a string, grouping by scope.
     pub fn print_tree(&self, max_depth: Option<usize>) -> String {
         match self.root {
@@ -110,7 +110,7 @@ impl DependencyGraph {
 
 /// One rendering of the tree: what it has written and where it has been.
 struct Printer<'a> {
-    graph: &'a DependencyGraph,
+    graph: &'a Graph,
     output: String,
     /// The nodes on the path from the root, which is what stops a cycle from
     /// rendering forever. A node leaves it again once its subtree is done, so
@@ -131,7 +131,7 @@ struct Branch<'a> {
 }
 
 impl<'a> Printer<'a> {
-    fn new(graph: &'a DependencyGraph, max_depth: Option<usize>) -> Self {
+    fn new(graph: &'a Graph, max_depth: Option<usize>) -> Self {
         Self {
             graph,
             output: String::new(),

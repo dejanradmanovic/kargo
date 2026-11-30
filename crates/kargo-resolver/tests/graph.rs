@@ -1,6 +1,6 @@
 //! The dependency graph: node identity, tree rendering, path finding and the inverted tree.
 
-use kargo_resolver::graph::{DepEdge, DependencyGraph, ResolvedNode};
+use kargo_resolver::graph::{DepEdge, Graph, ResolvedNode};
 
 fn make_node(group: &str, artifact: &str, version: &str) -> ResolvedNode {
     ResolvedNode {
@@ -24,8 +24,8 @@ fn edge() -> DepEdge {
 }
 
 /// `app` -> `mid` -> `leaf`, rooted at `app`.
-fn chain() -> DependencyGraph {
-    let mut graph = DependencyGraph::new();
+fn chain() -> Graph {
+    let mut graph = Graph::new();
     let root = graph.add_node(node("com.example", "app", "1.0.0"));
     graph.set_root(root);
     let mid = graph.add_node(node("com.example", "mid", "2.0.0"));
@@ -37,7 +37,7 @@ fn chain() -> DependencyGraph {
 
 #[test]
 fn add_and_find() {
-    let mut g = DependencyGraph::new();
+    let mut g = Graph::new();
     let node = make_node("org.example", "lib", "1.0");
     let idx = g.add_node(node.clone());
     assert_eq!(g.find("org.example:lib"), Some(idx));
@@ -46,7 +46,7 @@ fn add_and_find() {
 
 #[test]
 fn duplicate_add_returns_same_index() {
-    let mut g = DependencyGraph::new();
+    let mut g = Graph::new();
     let idx1 = g.add_node(make_node("org.example", "lib", "1.0"));
     let idx2 = g.add_node(make_node("org.example", "lib", "1.0"));
     assert_eq!(idx1, idx2);
@@ -54,7 +54,7 @@ fn duplicate_add_returns_same_index() {
 
 #[test]
 fn tree_printing() {
-    let mut g = DependencyGraph::new();
+    let mut g = Graph::new();
     let root = g.add_node(make_node("com.example", "app", "1.0"));
     g.set_root(root);
 
@@ -96,7 +96,7 @@ fn tree_printing() {
 
 #[test]
 fn tree_groups_by_scope() {
-    let mut g = DependencyGraph::new();
+    let mut g = Graph::new();
     let root = g.add_node(make_node("com.example", "app", "1.0"));
     g.set_root(root);
 
@@ -135,7 +135,7 @@ fn tree_groups_by_scope() {
 
 #[test]
 fn find_path_exists() {
-    let mut g = DependencyGraph::new();
+    let mut g = Graph::new();
     let root = g.add_node(make_node("com.example", "app", "1.0"));
     g.set_root(root);
 
@@ -167,7 +167,7 @@ fn find_path_exists() {
 
 #[test]
 fn find_path_not_found() {
-    let mut g = DependencyGraph::new();
+    let mut g = Graph::new();
     let root = g.add_node(make_node("com.example", "app", "1.0"));
     g.set_root(root);
     assert!(g.find_path("org.missing:lib").is_none());
@@ -175,7 +175,7 @@ fn find_path_not_found() {
 
 #[test]
 fn inverted_tree() {
-    let mut g = DependencyGraph::new();
+    let mut g = Graph::new();
     let root = g.add_node(make_node("com.example", "app", "1.0"));
     g.set_root(root);
     let a = g.add_node(make_node("org.a", "a", "1.0"));
@@ -206,7 +206,7 @@ fn inverted_tree() {
 
 #[test]
 fn inverted_tree_partial_key() {
-    let mut g = DependencyGraph::new();
+    let mut g = Graph::new();
     let root = g.add_node(make_node("com.example", "app", "1.0"));
     g.set_root(root);
     let a = g.add_node(make_node("org.a", "a", "1.0"));
@@ -227,7 +227,7 @@ fn inverted_tree_partial_key() {
 
 #[test]
 fn find_path_partial_key() {
-    let mut g = DependencyGraph::new();
+    let mut g = Graph::new();
     let root = g.add_node(make_node("com.example", "app", "1.0"));
     g.set_root(root);
     let a = g.add_node(make_node("org.a", "my-lib", "1.0"));
@@ -248,7 +248,7 @@ fn find_path_partial_key() {
 
 #[test]
 fn len_excludes_the_root() {
-    let mut graph = DependencyGraph::new();
+    let mut graph = Graph::new();
     let root = graph.add_node(node("com.example", "app", "1.0.0"));
     graph.set_root(root);
 
@@ -267,7 +267,7 @@ fn len_excludes_the_root() {
 
 #[test]
 fn len_counts_every_node_when_there_is_no_root() {
-    let mut graph = DependencyGraph::new();
+    let mut graph = Graph::new();
     graph.add_node(node("com.example", "a", "1.0.0"));
     graph.add_node(node("com.example", "b", "1.0.0"));
 
@@ -277,7 +277,7 @@ fn len_counts_every_node_when_there_is_no_root() {
 
 #[test]
 fn a_default_graph_is_empty() {
-    let graph = DependencyGraph::default();
+    let graph = Graph::default();
 
     assert_eq!(graph.len(), 0);
     assert!(graph.is_empty());
@@ -290,7 +290,7 @@ fn a_default_graph_is_empty() {
 
 #[test]
 fn printing_a_tree_with_no_root_produces_nothing() {
-    let mut graph = DependencyGraph::new();
+    let mut graph = Graph::new();
     graph.add_node(node("com.example", "orphan", "1.0.0"));
 
     assert_eq!(graph.print_tree(None), "", "without a root there is no tree to walk");
@@ -325,7 +325,7 @@ fn a_depth_of_zero_still_shows_the_direct_dependencies() {
 
 #[test]
 fn a_cycle_does_not_make_tree_printing_diverge() {
-    let mut graph = DependencyGraph::new();
+    let mut graph = Graph::new();
     let root = graph.add_node(node("com.example", "app", "1.0.0"));
     graph.set_root(root);
     let a = graph.add_node(node("com.example", "a", "1.0.0"));
@@ -359,7 +359,7 @@ fn the_full_inverted_tree_lists_each_node_with_its_dependents() {
 
 #[test]
 fn the_full_inverted_tree_is_ordered_by_coordinate() {
-    let mut graph = DependencyGraph::new();
+    let mut graph = Graph::new();
     let root = graph.add_node(node("com.example", "app", "1.0.0"));
     graph.set_root(root);
     for name in ["zeta", "alpha", "mid"] {
@@ -380,7 +380,7 @@ fn the_full_inverted_tree_is_ordered_by_coordinate() {
 
 #[test]
 fn the_full_inverted_tree_shows_several_dependents_of_one_node() {
-    let mut graph = DependencyGraph::new();
+    let mut graph = Graph::new();
     let root = graph.add_node(node("com.example", "app", "1.0.0"));
     graph.set_root(root);
     let shared = graph.add_node(node("com.example", "shared", "1.0.0"));
@@ -401,7 +401,7 @@ fn the_full_inverted_tree_shows_several_dependents_of_one_node() {
 
 #[test]
 fn the_full_inverted_tree_skips_a_node_nothing_depends_on() {
-    let mut graph = DependencyGraph::new();
+    let mut graph = Graph::new();
     let root = graph.add_node(node("com.example", "app", "1.0.0"));
     graph.set_root(root);
     graph.add_node(node("com.example", "unreferenced", "1.0.0"));
@@ -415,7 +415,7 @@ fn the_full_inverted_tree_skips_a_node_nothing_depends_on() {
 
 #[test]
 fn the_full_inverted_tree_of_a_rootless_graph_is_empty() {
-    let mut graph = DependencyGraph::new();
+    let mut graph = Graph::new();
     let a = graph.add_node(node("com.example", "a", "1.0.0"));
     let b = graph.add_node(node("com.example", "b", "1.0.0"));
     graph.add_edge(a, b, edge());
@@ -438,7 +438,7 @@ fn find_path_returns_the_whole_chain_from_the_root() {
 
 #[test]
 fn find_path_without_a_root_finds_nothing() {
-    let mut graph = DependencyGraph::new();
+    let mut graph = Graph::new();
     graph.add_node(node("com.example", "orphan", "1.0.0"));
 
     assert!(
@@ -449,7 +449,7 @@ fn find_path_without_a_root_finds_nothing() {
 
 #[test]
 fn find_path_through_a_cycle_terminates() {
-    let mut graph = DependencyGraph::new();
+    let mut graph = Graph::new();
     let root = graph.add_node(node("com.example", "app", "1.0.0"));
     graph.set_root(root);
     let a = graph.add_node(node("com.example", "a", "1.0.0"));

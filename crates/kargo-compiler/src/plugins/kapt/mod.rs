@@ -16,17 +16,31 @@ use std::path::PathBuf;
 use kargo_util::errors::KargoError;
 
 use super::{ProcessorInfo, ProcessorKind};
-use crate::classpath::classpath_string_with_stdlib;
+use crate::classpath;
 use kargo_util::ui;
 
 const KAPT_PLUGIN_ID: &str = "org.jetbrains.kotlin.kapt3";
 
 mod diagnose;
 
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "`plugins` re-exports `kapt` and `ksp` with a glob, so these names share one \
+              namespace with each other and with `plugins`' own processor types: `plugins::Paths` and \
+              `plugins::Toolchain` would not say which processor they belong to. Dropping those two \
+              globs is what would make the module path carry the word, and is its own change."
+)]
 pub use diagnose::kapt_processor_label;
 use diagnose::{classify_failure, unloadable_processor};
 
 /// Where a KAPT pass writes, under a target's `generated/` directory.
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "`plugins` re-exports `kapt` and `ksp` with a glob, so these names share one \
+              namespace with each other and with `plugins`' own processor types: `plugins::Paths` and \
+              `plugins::Toolchain` would not say which processor they belong to. Dropping those two \
+              globs is what would make the module path carry the word, and is its own change."
+)]
 pub struct KaptPaths {
     /// Sources the processors generated. Joins the main compilation.
     pub sources: PathBuf,
@@ -212,7 +226,7 @@ impl<'a> Pass<'a> {
 
         if !self.ap.library_jars.is_empty() {
             args.push("-classpath".to_string());
-            args.push(classpath_string_with_stdlib(self.ap.library_jars, self.ap.kotlin_home));
+            args.push(classpath::string_with_stdlib(self.ap.library_jars, self.ap.kotlin_home));
         }
 
         args.push("-d".to_string());

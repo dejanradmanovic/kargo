@@ -6,16 +6,16 @@ use sha1::Sha1;
 use sha2::{Digest, Sha256};
 
 use crate::download;
-use crate::repository::MavenRepository;
+use crate::repository::Repository;
 
 /// Verify the checksum of downloaded data against sidecar files from the repo.
 ///
 /// Tries SHA-256 first, falls back to SHA-1, then MD5.
 /// Logs a warning if no checksum sidecar is available.
-pub async fn verify(client: &Client, repo: &MavenRepository, file_url: &str, data: &[u8]) -> miette::Result<()> {
+pub async fn verify(client: &Client, repo: &Repository, file_url: &str, data: &[u8]) -> miette::Result<()> {
     // Try SHA-256
     let sha256_url = format!("{file_url}.sha256");
-    if let Some(expected) = download::download_text(client, repo, &sha256_url).await? {
+    if let Some(expected) = download::text(client, repo, &sha256_url).await? {
         let expected = extract_hash(&expected);
         let actual = hex_sha256(data);
         return check(&actual, &expected, "SHA-256", file_url);
@@ -23,7 +23,7 @@ pub async fn verify(client: &Client, repo: &MavenRepository, file_url: &str, dat
 
     // Try SHA-1
     let sha1_url = format!("{file_url}.sha1");
-    if let Some(expected) = download::download_text(client, repo, &sha1_url).await? {
+    if let Some(expected) = download::text(client, repo, &sha1_url).await? {
         let expected = extract_hash(&expected);
         let actual = hex_sha1(data);
         return check(&actual, &expected, "SHA-1", file_url);
@@ -31,7 +31,7 @@ pub async fn verify(client: &Client, repo: &MavenRepository, file_url: &str, dat
 
     // Try MD5
     let md5_url = format!("{file_url}.md5");
-    if let Some(expected) = download::download_text(client, repo, &md5_url).await? {
+    if let Some(expected) = download::text(client, repo, &md5_url).await? {
         let expected = extract_hash(&expected);
         let actual = hex_md5(data);
         return check(&actual, &expected, "MD5", file_url);

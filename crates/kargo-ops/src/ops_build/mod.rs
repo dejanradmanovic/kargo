@@ -280,7 +280,7 @@ mod tests {
                 manifest,
                 lockfile: Lockfile { package: vec![] },
                 preflight,
-                config: kargo_core::config::GlobalConfig::default(),
+                config: kargo_core::config::Global::default(),
                 target: KotlinTarget::Jvm,
                 profile: kargo_core::profile::Profile::dev(),
                 profile_name: "dev".to_string(),

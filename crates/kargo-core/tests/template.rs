@@ -5,33 +5,33 @@ use kargo_core::defaults::{
     DEFAULT_KOTLIN_VERSION,
 };
 use kargo_core::manifest::Manifest;
-use kargo_core::template::{interpolate, ProjectTemplate, TemplateContext, TemplateRegistry};
+use kargo_core::template::{self, interpolate};
 use tempfile::TempDir;
 
 #[test]
 fn interpolate_replaces_known_vars() {
-    let ctx = TemplateContext::new("my-app", "2.3.0");
+    let ctx = template::Context::new("my-app", "2.3.0");
     let result = interpolate("name={{project_name}} kotlin={{kotlin_version}}", &ctx);
     assert_eq!(result, "name=my-app kotlin=2.3.0");
 }
 
 #[test]
 fn interpolate_unknown_var_left_intact() {
-    let ctx = TemplateContext::new("app", "2.3.0");
+    let ctx = template::Context::new("app", "2.3.0");
     let result = interpolate("{{unknown_var}}", &ctx);
     assert_eq!(result, "{{unknown_var}}");
 }
 
 #[test]
 fn interpolate_no_placeholders() {
-    let ctx = TemplateContext::new("app", "2.3.0");
+    let ctx = template::Context::new("app", "2.3.0");
     let result = interpolate("no placeholders here", &ctx);
     assert_eq!(result, "no placeholders here");
 }
 
 #[test]
 fn interpolate_custom_variable() {
-    let mut ctx = TemplateContext::new("app", "2.3.0");
+    let mut ctx = template::Context::new("app", "2.3.0");
     ctx.set("custom_key", "custom_value");
     let result = interpolate("{{custom_key}}", &ctx);
     assert_eq!(result, "custom_value");
@@ -54,7 +54,7 @@ path = "src"
 path = "hello.txt"
 content = "Hello {{project_name}}"
 "##;
-    let tmpl = ProjectTemplate::parse_toml(toml).unwrap();
+    let tmpl = template::Project::parse_toml(toml).unwrap();
     assert_eq!(tmpl.template.name, "test");
     assert_eq!(tmpl.directories.len(), 1);
     assert_eq!(tmpl.files.len(), 1);
@@ -62,7 +62,7 @@ content = "Hello {{project_name}}"
 
 #[test]
 fn template_from_str_invalid() {
-    let result = ProjectTemplate::parse_toml("not valid toml {{");
+    let result = template::Project::parse_toml("not valid toml {{");
     assert!(result.is_err());
 }
 
@@ -91,12 +91,12 @@ path = "src/main/Hello.kt"
 content = "fun main() = println(\"{{project_name}}\")"
 "##;
 
-    let tmpl = ProjectTemplate::parse_toml(toml).unwrap();
+    let tmpl = template::Project::parse_toml(toml).unwrap();
     let tmp = TempDir::new().unwrap();
     let root = tmp.path().join("my-project");
     std::fs::create_dir(&root).unwrap();
 
-    let ctx = TemplateContext::new("my-project", "2.3.0");
+    let ctx = template::Context::new("my-project", "2.3.0");
     tmpl.render(&root, &ctx).unwrap();
 
     assert!(root.join("Kargo.toml").is_file());
@@ -135,12 +135,12 @@ path = "src/main/kotlin"
 path = "src/main/kotlin/Main.kt"
 content = "fun main() {}"
 "##;
-    let tmpl = ProjectTemplate::parse_toml(toml).unwrap();
+    let tmpl = template::Project::parse_toml(toml).unwrap();
     let tmp = TempDir::new().unwrap();
 
     std::fs::write(tmp.path().join("Kargo.toml"), "original manifest").unwrap();
 
-    let ctx = TemplateContext::new("app", "2.3.0");
+    let ctx = template::Context::new("app", "2.3.0");
     tmpl.render_core_only(tmp.path(), &ctx).unwrap();
 
     let manifest = std::fs::read_to_string(tmp.path().join("Kargo.toml")).unwrap();
@@ -165,7 +165,7 @@ content = "fun main() {}"
 
 #[test]
 fn registry_loads_all_builtin_templates() {
-    let registry = TemplateRegistry::new().unwrap();
+    let registry = template::Registry::new().unwrap();
     let names = registry.names();
     assert!(names.contains(&"jvm"));
     assert!(names.contains(&"lib"));
@@ -177,7 +177,7 @@ fn registry_loads_all_builtin_templates() {
 
 #[test]
 fn registry_get_returns_correct_template() {
-    let registry = TemplateRegistry::new().unwrap();
+    let registry = template::Registry::new().unwrap();
     let jvm = registry.get("jvm").unwrap();
     assert_eq!(jvm.template.name, "jvm");
 
@@ -187,13 +187,13 @@ fn registry_get_returns_correct_template() {
 
 #[test]
 fn registry_get_unknown_returns_none() {
-    let registry = TemplateRegistry::new().unwrap();
+    let registry = template::Registry::new().unwrap();
     assert!(registry.get("nonexistent").is_none());
 }
 
 #[test]
 fn registry_list_returns_descriptions() {
-    let registry = TemplateRegistry::new().unwrap();
+    let registry = template::Registry::new().unwrap();
     let list = registry.list();
     assert_eq!(list.len(), 5);
     for (name, desc) in &list {
@@ -204,7 +204,7 @@ fn registry_list_returns_descriptions() {
 
 #[test]
 fn cmp_template_differs_from_kmp() {
-    let registry = TemplateRegistry::new().unwrap();
+    let registry = template::Registry::new().unwrap();
     let kmp = registry.get("kmp").unwrap();
     let cmp = registry.get("cmp").unwrap();
 
@@ -234,7 +234,7 @@ fn cmp_template_differs_from_kmp() {
 
 #[test]
 fn context_defaults_java_target_to_latest_lts() {
-    let ctx = TemplateContext::new("app", DEFAULT_KOTLIN_VERSION);
+    let ctx = template::Context::new("app", DEFAULT_KOTLIN_VERSION);
     assert_eq!(
         interpolate("{{java_target}}", &ctx),
         DEFAULT_JAVA_TARGET,
@@ -244,14 +244,14 @@ fn context_defaults_java_target_to_latest_lts() {
 
 #[test]
 fn context_java_target_is_overridable() {
-    let mut ctx = TemplateContext::new("app", DEFAULT_KOTLIN_VERSION);
+    let mut ctx = template::Context::new("app", DEFAULT_KOTLIN_VERSION);
     ctx.set("java_target", "17");
     assert_eq!(interpolate("{{java_target}}", &ctx), "17");
 }
 
 #[test]
 fn builtin_templates_do_not_hardcode_versions() {
-    let registry = TemplateRegistry::new().unwrap();
+    let registry = template::Registry::new().unwrap();
     for name in registry.names() {
         let content = &registry.get(name).unwrap().manifest.content;
         assert!(
@@ -281,8 +281,8 @@ fn builtin_templates_do_not_hardcode_versions() {
 
 #[test]
 fn builtin_templates_render_current_default_versions() {
-    let registry = TemplateRegistry::new().unwrap();
-    let ctx = TemplateContext::new("my-app", DEFAULT_KOTLIN_VERSION);
+    let registry = template::Registry::new().unwrap();
+    let ctx = template::Context::new("my-app", DEFAULT_KOTLIN_VERSION);
 
     for name in registry.names() {
         let rendered = interpolate(&registry.get(name).unwrap().manifest.content, &ctx);

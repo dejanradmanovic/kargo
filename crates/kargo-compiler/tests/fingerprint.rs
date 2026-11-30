@@ -312,10 +312,7 @@ fn fingerprint_round_trips_through_disk() {
 fn load_trims_whitespace_around_a_stored_hash() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     let hash = "b".repeat(64);
-    write(
-        &fingerprint::fingerprint_path(tmp.path(), "main"),
-        &format!("  {hash}\n"),
-    );
+    write(&fingerprint::path(tmp.path(), "main"), &format!("  {hash}\n"));
 
     assert_eq!(
         fingerprint::load(tmp.path(), "main").map(|f| f.hash),
@@ -569,12 +566,9 @@ fn settings_markers_are_kept_per_unit() {
 }
 
 #[test]
-fn fingerprint_path_is_named_after_the_unit() {
+fn the_fingerprint_path_is_named_after_the_unit() {
     let fp_dir = Path::new("/fp");
 
-    assert_eq!(fingerprint::fingerprint_path(fp_dir, "main"), fp_dir.join("main.txt"));
-    assert_ne!(
-        fingerprint::fingerprint_path(fp_dir, "main"),
-        fingerprint::fingerprint_path(fp_dir, "test")
-    );
+    assert_eq!(fingerprint::path(fp_dir, "main"), fp_dir.join("main.txt"));
+    assert_ne!(fingerprint::path(fp_dir, "main"), fingerprint::path(fp_dir, "test"));
 }

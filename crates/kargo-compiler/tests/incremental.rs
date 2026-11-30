@@ -4,18 +4,18 @@
 mod support;
 
 use kargo_compiler::fingerprint;
-use kargo_compiler::incremental::{self, IncrementalDecision};
+use kargo_compiler::incremental::{self, Decision};
 use support::{write, BuiltUnit};
 
 /// Name the decision, so a failure says which branch was taken.
-fn describe(decision: &IncrementalDecision) -> &'static str {
+fn describe(decision: &Decision) -> &'static str {
     match decision {
-        IncrementalDecision::UpToDate => "UpToDate",
-        IncrementalDecision::NeedsRebuild(_) => "NeedsRebuild",
+        Decision::UpToDate => "UpToDate",
+        Decision::NeedsRebuild(_) => "NeedsRebuild",
     }
 }
 
-fn check(built: &BuiltUnit) -> IncrementalDecision {
+fn check(built: &BuiltUnit) -> Decision {
     incremental::check(&built.unit, &built.fp_dir, "2.3.0")
 }
 
@@ -29,11 +29,11 @@ fn rewind_mtime(built: &BuiltUnit) {
 /// Run the check, then record the result the way a successful build would.
 fn build_once(built: &BuiltUnit) {
     match check(built) {
-        IncrementalDecision::NeedsRebuild(fp) => {
+        Decision::NeedsRebuild(fp) => {
             incremental::mark_complete(&built.fp_dir, &built.unit.name, &fp, &built.unit, "2.3.0")
                 .expect("recording a completed build succeeds");
         }
-        IncrementalDecision::UpToDate => panic!("expected a rebuild on the first check"),
+        Decision::UpToDate => panic!("expected a rebuild on the first check"),
     }
 }
 
@@ -43,7 +43,7 @@ fn a_unit_with_no_output_directory_needs_a_rebuild() {
     built.unit.output_dir = built.project.join("build").join("never-built");
 
     assert!(
-        matches!(check(&built), IncrementalDecision::NeedsRebuild(_)),
+        matches!(check(&built), Decision::NeedsRebuild(_)),
         "there is no output to reuse"
     );
 }
@@ -58,7 +58,7 @@ fn a_unit_with_an_empty_output_directory_needs_a_rebuild() {
     // after a `kargo clean` the directory exists but holds nothing. Trusting
     // the marker there would skip a build that has no output at all.
     assert!(
-        matches!(check(&built), IncrementalDecision::NeedsRebuild(_)),
+        matches!(check(&built), Decision::NeedsRebuild(_)),
         "an empty output directory cannot be up-to-date even with a stored marker"
     );
 }
@@ -68,7 +68,7 @@ fn a_first_build_needs_a_rebuild_even_with_output_present() {
     let built = BuiltUnit::new();
 
     assert!(
-        matches!(check(&built), IncrementalDecision::NeedsRebuild(_)),
+        matches!(check(&built), Decision::NeedsRebuild(_)),
         "output with no stored fingerprint cannot be shown to be current"
     );
 }
@@ -81,7 +81,7 @@ fn an_unchanged_unit_is_up_to_date_after_being_marked_complete() {
     let decision = check(&built);
 
     assert!(
-        matches!(decision, IncrementalDecision::UpToDate),
+        matches!(decision, Decision::UpToDate),
         "nothing changed, so the compiler must not run again — got {}",
         describe(&decision)
     );
@@ -91,10 +91,10 @@ fn an_unchanged_unit_is_up_to_date_after_being_marked_complete() {
 fn a_stored_mtime_without_a_stored_fingerprint_still_rebuilds() {
     let built = BuiltUnit::new();
     build_once(&built);
-    std::fs::remove_file(fingerprint::fingerprint_path(&built.fp_dir, "main")).expect("the fingerprint was written");
+    std::fs::remove_file(fingerprint::path(&built.fp_dir, "main")).expect("the fingerprint was written");
 
     assert!(
-        matches!(check(&built), IncrementalDecision::NeedsRebuild(_)),
+        matches!(check(&built), Decision::NeedsRebuild(_)),
         "the fast path requires both markers; half a record proves nothing"
     );
 }
@@ -107,7 +107,7 @@ fn an_edited_source_needs_a_rebuild() {
     write(&built.source, "fun main() { println(1) }");
 
     assert!(
-        matches!(check(&built), IncrementalDecision::NeedsRebuild(_)),
+        matches!(check(&built), Decision::NeedsRebuild(_)),
         "an edit has to recompile"
     );
 }
@@ -123,7 +123,7 @@ fn a_touched_but_unmodified_source_is_up_to_date() {
     let decision = check(&built);
 
     assert!(
-        matches!(decision, IncrementalDecision::UpToDate),
+        matches!(decision, Decision::UpToDate),
         "identical content must not recompile just because the mtime moved — got {}",
         describe(&decision)
     );
@@ -148,7 +148,7 @@ fn a_removed_source_needs_a_rebuild() {
     built.unit.sources.retain(|p| p != &second);
 
     assert!(
-        matches!(check(&built), IncrementalDecision::NeedsRebuild(_)),
+        matches!(check(&built), Decision::NeedsRebuild(_)),
         "a deleted source changes the output, so it has to recompile"
     );
 }
@@ -163,7 +163,7 @@ fn an_added_source_needs_a_rebuild() {
     built.unit.sources.push(second);
 
     assert!(
-        matches!(check(&built), IncrementalDecision::NeedsRebuild(_)),
+        matches!(check(&built), Decision::NeedsRebuild(_)),
         "a new source has to be compiled"
     );
 }
@@ -181,7 +181,7 @@ fn a_changed_compiler_arg_needs_a_rebuild() {
     built.unit.compiler_args.push("-Werror".into());
 
     assert!(
-        matches!(check(&built), IncrementalDecision::NeedsRebuild(_)),
+        matches!(check(&built), Decision::NeedsRebuild(_)),
         "editing `[profile.*] compiler-args` changes the output, and it touches \
          no source file, so only the settings hash can catch it"
     );
@@ -195,7 +195,7 @@ fn a_changed_compiler_arg_needs_a_rebuild_on_the_slow_path_too() {
     rewind_mtime(&built);
 
     assert!(
-        matches!(check(&built), IncrementalDecision::NeedsRebuild(_)),
+        matches!(check(&built), Decision::NeedsRebuild(_)),
         "compiler args are in the fingerprint as well as the settings hash"
     );
 }
@@ -208,7 +208,7 @@ fn a_kotlin_upgrade_needs_a_rebuild() {
     assert!(
         matches!(
             incremental::check(&built.unit, &built.fp_dir, "2.4.0"),
-            IncrementalDecision::NeedsRebuild(_)
+            Decision::NeedsRebuild(_)
         ),
         "a different compiler produces different bytecode, however old the sources are"
     );
@@ -223,7 +223,7 @@ fn a_kotlin_upgrade_needs_a_rebuild_on_the_slow_path_too() {
     assert!(
         matches!(
             incremental::check(&built.unit, &built.fp_dir, "2.4.0"),
-            IncrementalDecision::NeedsRebuild(_)
+            Decision::NeedsRebuild(_)
         ),
         "the Kotlin version is in the fingerprint as well as the settings hash"
     );
@@ -237,7 +237,7 @@ fn a_changed_classpath_needs_a_rebuild() {
     built.unit.classpath.push(std::path::PathBuf::from("/deps/new-lib.jar"));
 
     assert!(
-        matches!(check(&built), IncrementalDecision::NeedsRebuild(_)),
+        matches!(check(&built), Decision::NeedsRebuild(_)),
         "a dependency added to the classpath can change what the sources resolve to"
     );
 }
@@ -252,7 +252,7 @@ fn a_unit_built_before_the_settings_marker_existed_is_not_rebuilt_twice() {
     std::fs::remove_file(built.fp_dir.join("main.settings")).expect("mark_complete wrote the settings marker");
 
     assert!(
-        matches!(check(&built), IncrementalDecision::UpToDate),
+        matches!(check(&built), Decision::UpToDate),
         "an upgrade must not force a rebuild of an otherwise current project"
     );
     assert!(
@@ -272,7 +272,7 @@ fn a_legacy_marker_without_a_count_still_allows_a_skip() {
     write(&built.fp_dir.join("main.mtime"), &mtime.to_string());
 
     assert!(
-        matches!(check(&built), IncrementalDecision::UpToDate),
+        matches!(check(&built), Decision::UpToDate),
         "an upgrade must not force a rebuild of an otherwise current project"
     );
 }
@@ -310,7 +310,7 @@ fn mark_complete_keeps_units_independent() {
     assert!(
         matches!(
             incremental::check(&test_unit, &built.fp_dir, "2.3.0"),
-            IncrementalDecision::NeedsRebuild(_)
+            Decision::NeedsRebuild(_)
         ),
         "the test unit has never been compiled"
     );

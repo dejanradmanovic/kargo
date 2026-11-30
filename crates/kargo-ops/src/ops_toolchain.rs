@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use miette::Result;
 
-use kargo_core::config::GlobalConfig;
+use kargo_core::config;
 use kargo_core::manifest::Manifest;
 use kargo_toolchain::install;
 use kargo_toolchain::sdk;
@@ -155,9 +155,9 @@ async fn install_kotlin(requested: &Requested<String>) -> Result<()> {
     if install::is_installed(&version) {
         ui::note(&format!("Kotlin {version} already installed (from {from})"));
     } else {
-        let config = GlobalConfig::load()?;
+        let config = config::Global::load()?;
         ui::status("Installing", &format!("Kotlin {version} (from {from})"));
-        install::install_kotlin(&version, config.toolchain.kotlin_mirror.as_deref()).await?;
+        install::kotlin(&version, config.toolchain.kotlin_mirror.as_deref()).await?;
     }
 
     // The first toolchain installed becomes the default, so a fresh machine
@@ -325,9 +325,9 @@ pub async fn cmd_use(version_str: &str) -> Result<()> {
 
     if !install::is_installed(&version) {
         ui::status("Installing", &format!("Kotlin {version}"));
-        let config = GlobalConfig::load()?;
+        let config = config::Global::load()?;
         let mirror = config.toolchain.kotlin_mirror.as_deref();
-        install::install_kotlin(&version, mirror).await?;
+        install::kotlin(&version, mirror).await?;
     }
 
     install::set_default(&version)?;
@@ -340,7 +340,7 @@ pub async fn cmd_use(version_str: &str) -> Result<()> {
 /// Returns the path rather than printing it, so the caller decides whether it
 /// goes to stdout for a script to read.
 pub async fn cmd_path() -> Result<PathBuf> {
-    let config = GlobalConfig::load()?;
+    let config = config::Global::load()?;
     let mirror = config.toolchain.kotlin_mirror.as_deref();
 
     let cwd = std::env::current_dir().map_err(kargo_util::errors::KargoError::Io)?;

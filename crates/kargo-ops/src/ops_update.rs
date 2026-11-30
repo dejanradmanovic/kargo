@@ -10,7 +10,7 @@ use kargo_core::manifest::Manifest;
 use kargo_maven::download;
 use kargo_maven::metadata;
 use kargo_resolver::resolver;
-use kargo_resolver::version::MavenVersion;
+use kargo_resolver::version;
 use kargo_util::ui;
 use toml_edit::{DocumentMut, Item, Value};
 
@@ -225,17 +225,17 @@ fn candidates(manifest: &Manifest, opts: &UpdateOptions) -> Vec<Candidate> {
 /// that answers settles it, because that is the one resolution will use.
 async fn newer_version(
     client: &reqwest::Client,
-    repos: &[kargo_maven::repository::MavenRepository],
+    repos: &[kargo_maven::repository::Repository],
     candidate: Candidate,
     allow_major: bool,
 ) -> miette::Result<Option<UpdateEntry>> {
     for repo in repos {
         let url = repo.metadata_url(&candidate.group, &candidate.artifact);
-        let Some(xml) = download::download_text(client, repo, &url).await? else {
+        let Some(xml) = download::text(client, repo, &url).await? else {
             continue;
         };
 
-        let Ok(meta) = metadata::parse_metadata(&xml) else {
+        let Ok(meta) = metadata::parse(&xml) else {
             break;
         };
         let best = find_best_update(
@@ -276,16 +276,16 @@ fn rewrite_manifest(manifest_path: &Path, updates: &[UpdateEntry]) -> miette::Re
 /// Without `--major`, stays within the same major version.
 /// Prefers the release/latest marker, falls back to the highest from the versions list.
 fn find_best_update(current: &str, release: &Option<String>, versions: &[String], allow_major: bool) -> Option<String> {
-    let current_v = MavenVersion::parse(current);
+    let current_v = version::Version::parse(current);
     let current_major: Option<u64> = current.split('.').next().and_then(|s| s.parse().ok());
 
-    let mut candidates: Vec<(&str, MavenVersion)> = versions
+    let mut candidates: Vec<(&str, version::Version)> = versions
         .iter()
         .filter_map(|v| {
             if is_prerelease(v) {
                 return None;
             }
-            let mv = MavenVersion::parse(v);
+            let mv = version::Version::parse(v);
             if mv > current_v {
                 Some((v.as_str(), mv))
             } else {
@@ -307,7 +307,7 @@ fn find_best_update(current: &str, release: &Option<String>, versions: &[String]
     }
 
     if let Some(ref r) = release {
-        let rv = MavenVersion::parse(r);
+        let rv = version::Version::parse(r);
         if rv > current_v {
             let passes_major = allow_major
                 || current_major.is_none_or(|cm| {

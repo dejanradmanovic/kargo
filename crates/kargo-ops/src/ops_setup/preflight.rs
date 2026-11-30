@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use kargo_core::config::GlobalConfig;
+use kargo_core::config;
 use kargo_core::defaults::DEFAULT_ANDROID_COMPILE_SDK;
 use kargo_core::manifest::Manifest;
 use kargo_toolchain::discovery::ToolchainPaths;
@@ -80,7 +80,7 @@ fn wants_apple(manifest: &Manifest) -> bool {
         .any(|name| name.starts_with("ios") || name.starts_with("macos"))
 }
 
-async fn require_toolchain(manifest: &Manifest, config: &GlobalConfig) -> miette::Result<ToolchainPaths> {
+async fn require_toolchain(manifest: &Manifest, config: &config::Global) -> miette::Result<ToolchainPaths> {
     let declared = &manifest.package.kotlin;
     let version: KotlinVersion = declared.parse().map_err(|e| KargoError::Toolchain {
         message: format!("Invalid kotlin version '{declared}': {e}"),
@@ -414,7 +414,7 @@ mod tests {
         let mut broken = declared;
         broken.package.kotlin = "not-a-version".to_string();
 
-        let err = require_toolchain(&broken, &GlobalConfig::default())
+        let err = require_toolchain(&broken, &config::Global::default())
             .await
             .expect_err("a version that cannot be parsed cannot be resolved");
 

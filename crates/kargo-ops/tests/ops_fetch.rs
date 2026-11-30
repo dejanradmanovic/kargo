@@ -6,8 +6,8 @@ use std::path::Path;
 use kargo_core::lockfile::{LockedPackage, Lockfile};
 use kargo_core::manifest::Manifest;
 use kargo_ops::ops_fetch::{collect_declared_deps, resolution_to_lockfile_packages, verify_checksums};
-use kargo_resolver::conflict::ConflictReport;
-use kargo_resolver::graph::DependencyGraph;
+use kargo_resolver::conflict;
+use kargo_resolver::graph::Graph;
 use kargo_resolver::resolver::{ArtifactRef, ResolutionResult, ResolvedArtifact};
 
 fn manifest(body: &str) -> Manifest {
@@ -19,8 +19,8 @@ fn manifest(body: &str) -> Manifest {
 
 fn resolution(artifacts: Vec<ResolvedArtifact>) -> ResolutionResult {
     ResolutionResult {
-        graph: DependencyGraph::new(),
-        conflicts: ConflictReport::default(),
+        graph: Graph::new(),
+        conflicts: conflict::Report::default(),
         artifacts,
         version_requests: HashMap::new(),
     }

@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use kargo_compiler::classpath::{self, Classpath};
 use kargo_compiler::env::BuildEnv;
 use kargo_compiler::source_set_discovery::{self, DiscoveredSources};
-use kargo_core::config::GlobalConfig;
+use kargo_core::config;
 use kargo_core::lockfile::Lockfile;
 use kargo_core::manifest::Manifest;
 use kargo_core::target::KotlinTarget;
@@ -48,7 +48,7 @@ pub struct BuildContext {
     /// The toolchains and SDKs the build will use, already verified present.
     pub preflight: PreflightResult,
     /// The global `~/.kargo/config.toml`, or its defaults.
-    pub config: GlobalConfig,
+    pub config: config::Global,
     /// The target being built, which decides the compiler and the output layout.
     pub target: KotlinTarget,
     /// The profile's settings, from `[profile.<name>]` or the built-in default.
@@ -202,9 +202,9 @@ pub fn load_lockfile(project_root: &Path) -> Option<Lockfile> {
     path.is_file().then(|| Lockfile::from_path(&path).ok()).flatten()
 }
 
-/// Re-export `classpath_string_with_stdlib` from the compiler crate for convenience.
+/// `kargo_compiler::classpath::string_with_stdlib`, re-exported for convenience.
 pub fn classpath_string_with_stdlib(jars: &[PathBuf], kotlin_home: &Path) -> String {
-    kargo_compiler::classpath::classpath_string_with_stdlib(jars, kotlin_home)
+    kargo_compiler::classpath::string_with_stdlib(jars, kotlin_home)
 }
 
 /// Discover a project's source sets.

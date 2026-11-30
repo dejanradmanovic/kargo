@@ -59,6 +59,15 @@ Names carry no type or scope prefix. `kargo_ops::ops_build` stutters, and
 `clippy::module_name_repetitions` says so. One word per concept — `fetch` or
 `download` or `get` for a given act, not all three.
 
+The corollary is that **the module path is part of the name**: the type is
+`config::Global`, not `config::GlobalConfig`, and the function is
+`download::text`, not `download::download_text`. A name that only reads with
+the module in front of it should be called with the module in front of it —
+`config::Global::load()` rather than an imported bare `Global`. The lint sees
+only public modules, so it follows the public surface rather than the file tree,
+and the handful of items where the repeated word is the one doing the work
+carry an `#[expect]` saying which word and why.
+
 ### Comments
 
 A comment explaining *what* the code does is a defect in the code. Rename the
@@ -169,7 +178,7 @@ Derive `Debug, Clone, Serialize, Deserialize` on public data types.
 
 ```rust
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TargetConfig {
+pub struct Config {
     #[serde(default, rename = "java-target")]
     pub java_target: Option<String>,
 }

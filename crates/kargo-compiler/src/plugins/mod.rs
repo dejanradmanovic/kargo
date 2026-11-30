@@ -137,12 +137,12 @@ pub async fn ensure_maven_jar(
         return Ok(Some(path));
     }
 
-    let repo = kargo_maven::repository::MavenRepository::maven_central();
+    let repo = kargo_maven::repository::Repository::maven_central();
     let client = kargo_maven::download::build_client()?;
     let url = repo.jar_url(group, artifact, version, None);
     let label = format!("{artifact}:{version}");
 
-    match kargo_maven::download::download_artifact(&client, &repo, &url, &label).await? {
+    match kargo_maven::download::artifact(&client, &repo, &url, &label).await? {
         Some(data) => {
             let path = cache.put_jar(group, artifact, version, None, &data)?;
             Ok(Some(path))

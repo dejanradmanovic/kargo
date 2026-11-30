@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 
 use kargo_maven::cache::LocalCache;
 use kargo_ops::ops_tree::{render, TreeOptions, TreeOutput};
-use kargo_resolver::conflict::{ConflictReport, VersionConflict};
-use kargo_resolver::graph::{DepEdge, DependencyGraph, ResolvedNode};
+use kargo_resolver::conflict;
+use kargo_resolver::graph::{DepEdge, Graph, ResolvedNode};
 use kargo_resolver::resolver::{ResolutionResult, ResolvedArtifact};
 
 fn node(group: &str, artifact: &str, version: &str) -> ResolvedNode {
@@ -28,8 +28,8 @@ fn compile_edge() -> DepEdge {
 }
 
 /// A root with one direct dependency, which in turn depends on `leaf`.
-fn chain_graph() -> DependencyGraph {
-    let mut graph = DependencyGraph::new();
+fn chain_graph() -> Graph {
+    let mut graph = Graph::new();
     let root = graph.add_node(node("com.example", "app", "1.0.0"));
     graph.set_root(root);
     let mid = graph.add_node(node("com.example", "mid", "2.0.0"));
@@ -39,10 +39,10 @@ fn chain_graph() -> DependencyGraph {
     graph
 }
 
-fn result(graph: DependencyGraph) -> ResolutionResult {
+fn result(graph: Graph) -> ResolutionResult {
     ResolutionResult {
         graph,
-        conflicts: ConflictReport::default(),
+        conflicts: conflict::Report::default(),
         artifacts: vec![],
         version_requests: HashMap::new(),
     }
@@ -218,7 +218,7 @@ fn conflicts_reports_none_as_a_status_line() {
 fn conflicts_renders_the_report_as_one_block() {
     let (_tmp, cache) = empty_cache();
     let mut res = result(chain_graph());
-    res.conflicts.add(VersionConflict {
+    res.conflicts.add(conflict::Conflict {
         group: "com.example".into(),
         artifact: "mid".into(),
         requested: "1.0.0".into(),
@@ -265,7 +265,7 @@ fn licenses_reads_the_name_out_of_the_cached_pom() {
         )
         .expect("the temp cache is writable");
 
-    let mut res = result(DependencyGraph::new());
+    let mut res = result(Graph::new());
     res.artifacts = vec![artifact("com.example", "licensed", "1.0.0")];
 
     let lines = data_lines(render(
@@ -283,7 +283,7 @@ fn licenses_reads_the_name_out_of_the_cached_pom() {
 #[test]
 fn licenses_falls_back_to_unknown_without_a_cached_pom() {
     let (_tmp, cache) = empty_cache();
-    let mut res = result(DependencyGraph::new());
+    let mut res = result(Graph::new());
     res.artifacts = vec![artifact("com.example", "uncached", "1.0.0")];
 
     let lines = data_lines(render(
@@ -306,7 +306,7 @@ fn licenses_falls_back_to_unknown_without_a_cached_pom() {
 fn licenses_on_a_resolution_with_no_artifacts_prints_nothing() {
     let (_tmp, cache) = empty_cache();
     let lines = data_lines(render(
-        &result(DependencyGraph::new()),
+        &result(Graph::new()),
         &cache,
         &TreeOptions {
             licenses: true,
@@ -373,7 +373,7 @@ fn duplicates_skips_artifacts_requested_at_a_single_version() {
 #[test]
 fn duplicates_marks_a_version_missing_from_the_graph() {
     let (_tmp, cache) = empty_cache();
-    let mut res = result(DependencyGraph::new());
+    let mut res = result(Graph::new());
     res.version_requests.insert(
         "com.example:ghost".to_string(),
         HashSet::from(["1.0.0".to_string(), "2.0.0".to_string()]),
@@ -398,7 +398,7 @@ fn duplicates_marks_a_version_missing_from_the_graph() {
 #[test]
 fn duplicates_output_is_ordered_regardless_of_map_iteration() {
     let (_tmp, cache) = empty_cache();
-    let mut res = result(DependencyGraph::new());
+    let mut res = result(Graph::new());
     for key in ["com.example:zeta", "com.example:alpha", "com.example:mid"] {
         res.version_requests.insert(
             key.to_string(),
@@ -449,7 +449,7 @@ fn inverted_renders_the_dependents_tree() {
 fn inverted_on_an_empty_graph_reports_no_dependencies() {
     let (_tmp, cache) = empty_cache();
     let output = render(
-        &result(DependencyGraph::new()),
+        &result(Graph::new()),
         &cache,
         &TreeOptions {
             inverted: true,

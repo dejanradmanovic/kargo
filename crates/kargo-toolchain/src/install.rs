@@ -31,7 +31,7 @@ pub fn is_installed(version: &KotlinVersion) -> bool {
 }
 
 /// Download, verify, extract, and register a Kotlin compiler version.
-pub async fn install_kotlin(version: &KotlinVersion, mirror: Option<&str>) -> miette::Result<PathBuf> {
+pub async fn kotlin(version: &KotlinVersion, mirror: Option<&str>) -> miette::Result<PathBuf> {
     let dest = toolchain_dir(version);
     if dest.is_dir() {
         ui::note(&format!("Kotlin {version} is already installed"));
@@ -44,7 +44,7 @@ pub async fn install_kotlin(version: &KotlinVersion, mirror: Option<&str>) -> mi
     let zip_path = tmp_dir.path().join(format!("kotlin-compiler-{version}.zip"));
 
     let url = download::compiler_zip_url(version, mirror);
-    download::download_file(&url, &zip_path).await?;
+    download::file(&url, &zip_path).await?;
 
     match download::fetch_checksum(version, mirror).await {
         Ok(expected) if !expected.is_empty() => {

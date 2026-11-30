@@ -7,10 +7,10 @@
 use std::path::PathBuf;
 
 use kargo_compiler::build_cache::BuildCache;
-use kargo_compiler::dispatch::CompilerDispatch;
+use kargo_compiler::dispatch;
 use kargo_compiler::env::BuildEnv;
 use kargo_compiler::fingerprint;
-use kargo_compiler::incremental::{self, IncrementalDecision};
+use kargo_compiler::incremental::{self, Decision};
 use kargo_compiler::unit::{CompilationUnit, DiagnosticSeverity};
 use kargo_util::errors::KargoError;
 use kargo_util::ui;
@@ -92,11 +92,11 @@ pub(super) fn compile_if_stale(session: &Session<'_>, unit: &CompilationUnit) ->
     let fp_dir = fingerprint::storage_dir(session.project_dir, build.target.kebab_name(), &build.profile_name);
 
     let fingerprint = match incremental::check(unit, &fp_dir, &kotlin_version) {
-        IncrementalDecision::UpToDate => {
+        Decision::UpToDate => {
             ui::detail("test: up-to-date (skipped)");
             return Ok(());
         }
-        IncrementalDecision::NeedsRebuild(fp) => fp,
+        Decision::NeedsRebuild(fp) => fp,
     };
 
     let build_cache = BuildCache::new(BuildCache::default_path(), None);
@@ -125,7 +125,7 @@ fn invoke_compiler(session: &Session<'_>, unit: &CompilationUnit) -> miette::Res
         jobs: session.jobs,
     });
 
-    let compiler = CompilerDispatch::resolve(
+    let compiler = dispatch::resolve(
         build.target,
         build.preflight.toolchain.clone(),
         build.preflight.jdk.home.clone(),
@@ -188,7 +188,7 @@ mod tests {
         std::fs::create_dir_all(&session.test_classes_dir).expect("the temp dir is writable");
         std::fs::write(session.test_classes_dir.join("Marker.class"), "").expect("the temp dir is writable");
         let decision = kargo_compiler::incremental::check(&unit, &fp_dir, &kotlin_version);
-        if let kargo_compiler::incremental::IncrementalDecision::NeedsRebuild(fp) = decision {
+        if let kargo_compiler::incremental::Decision::NeedsRebuild(fp) = decision {
             kargo_compiler::incremental::mark_complete(&fp_dir, "test", &fp, &unit, &kotlin_version)
                 .expect("the fingerprint directory is writable");
         }

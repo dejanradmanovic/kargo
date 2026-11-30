@@ -10,6 +10,12 @@ use kargo_core::manifest::Manifest;
 
 /// Collected build environment variables.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "`Build` says this is the build's own environment rather than the process \
+              environment a bare `env::Env` would be read as. What it holds is the `KARGO_*` set \
+              handed to the compiler and to hooks."
+)]
 pub struct BuildEnv {
     /// The variables by name, exactly as they are handed to the compiler process.
     pub vars: HashMap<String, String>,

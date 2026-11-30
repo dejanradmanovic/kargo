@@ -1,6 +1,6 @@
 //! POM parsing: dependencies, scopes, properties, parents, BOM imports, exclusions and licences.
 
-use kargo_maven::pom::parse_pom;
+use kargo_maven::pom;
 
 const SIMPLE_POM: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0">
@@ -31,7 +31,7 @@ const SIMPLE_POM: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 
 #[test]
 fn parse_simple_pom() {
-    let pom = parse_pom(SIMPLE_POM).unwrap();
+    let pom = pom::parse(SIMPLE_POM).unwrap();
     assert_eq!(pom.group_id.as_deref(), Some("org.example"));
     assert_eq!(pom.artifact_id.as_deref(), Some("my-lib"));
     assert_eq!(pom.version.as_deref(), Some("1.0.0"));
@@ -42,14 +42,14 @@ fn parse_simple_pom() {
 
 #[test]
 fn property_interpolation() {
-    let mut pom = parse_pom(SIMPLE_POM).unwrap();
+    let mut pom = pom::parse(SIMPLE_POM).unwrap();
     pom.resolve_properties();
     assert_eq!(pom.dependencies[0].version.as_deref(), Some("2.3.0"));
 }
 
 #[test]
 fn scope_parsing() {
-    let pom = parse_pom(SIMPLE_POM).unwrap();
+    let pom = pom::parse(SIMPLE_POM).unwrap();
     assert_eq!(pom.dependencies[0].scope, None);
     assert_eq!(pom.dependencies[1].scope.as_deref(), Some("test"));
 }
@@ -79,7 +79,7 @@ fn dependency_management_and_bom() {
         </dependencies>
     </dependencyManagement>
 </project>"#;
-    let pom = parse_pom(xml).unwrap();
+    let pom = pom::parse(xml).unwrap();
     assert_eq!(pom.dependency_management.len(), 2);
     let boms = pom.bom_imports();
     assert_eq!(boms.len(), 1);
@@ -99,7 +99,7 @@ fn parent_ref_parsing() {
     </parent>
     <artifactId>child</artifactId>
 </project>"#;
-    let pom = parse_pom(xml).unwrap();
+    let pom = pom::parse(xml).unwrap();
     assert!(pom.parent.is_some());
     assert_eq!(pom.effective_group_id(), Some("org.example"));
     assert_eq!(pom.effective_version(), Some("2.0.0"));
@@ -129,7 +129,7 @@ fn exclusion_parsing() {
         </dependency>
     </dependencies>
 </project>"#;
-    let pom = parse_pom(xml).unwrap();
+    let pom = pom::parse(xml).unwrap();
     assert_eq!(pom.dependencies[0].exclusions.len(), 1);
     assert_eq!(pom.dependencies[0].exclusions[0].group_id, "commons-logging");
 }
@@ -148,7 +148,7 @@ fn license_parsing() {
         </license>
     </licenses>
 </project>"#;
-    let pom = parse_pom(xml).unwrap();
+    let pom = pom::parse(xml).unwrap();
     assert_eq!(pom.licenses.len(), 1);
     assert_eq!(pom.licenses[0].name.as_deref(), Some("Apache-2.0"));
 }
@@ -168,7 +168,7 @@ fn project_version_interpolation() {
         </dependency>
     </dependencies>
 </project>"#;
-    let mut pom = parse_pom(xml).unwrap();
+    let mut pom = pom::parse(xml).unwrap();
     pom.resolve_properties();
     assert_eq!(pom.dependencies[0].group_id, "org.example");
     assert_eq!(pom.dependencies[0].version.as_deref(), Some("3.0.0"));

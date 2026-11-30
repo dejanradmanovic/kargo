@@ -1,7 +1,7 @@
 use miette::Result;
 
 use kargo_core::defaults::DEFAULT_KOTLIN_VERSION;
-use kargo_core::template::{TemplateContext, TemplateRegistry};
+use kargo_core::template;
 use kargo_util::errors::KargoError;
 
 pub async fn exec(template: &str) -> Result<()> {
@@ -17,13 +17,13 @@ pub async fn exec(template: &str) -> Result<()> {
 
     let name = cwd.file_name().and_then(|n| n.to_str()).unwrap_or("my-project");
 
-    let registry = TemplateRegistry::new()?;
+    let registry = template::Registry::new()?;
     let tmpl = registry.get(template).ok_or_else(|| KargoError::UnknownTemplate {
         name: template.to_string(),
         available: registry.names().join(", "),
     })?;
 
-    let ctx = TemplateContext::new(name, DEFAULT_KOTLIN_VERSION);
+    let ctx = template::Context::new(name, DEFAULT_KOTLIN_VERSION);
     tmpl.render_core_only(&cwd, &ctx)?;
 
     // Not the success line: post_scaffold runs after this and closes the command.

@@ -10,7 +10,7 @@ pub const GOOGLE_MAVEN_URL: &str = "https://maven.google.com";
 
 /// A configured Maven repository with optional credentials.
 #[derive(Debug, Clone)]
-pub struct MavenRepository {
+pub struct Repository {
     /// The name the manifest knows it by, which is also how a lockfile
     /// records where a package came from.
     pub name: String,
@@ -22,8 +22,8 @@ pub struct MavenRepository {
     pub password: Option<String>,
 }
 
-impl MavenRepository {
-    /// Build a `MavenRepository` from a name and a manifest `RepositoryEntry`.
+impl Repository {
+    /// Build a `Repository` from a name and a manifest `RepositoryEntry`.
     pub fn from_entry(name: &str, entry: &RepositoryEntry) -> Self {
         match entry {
             RepositoryEntry::Url(url) => Self {

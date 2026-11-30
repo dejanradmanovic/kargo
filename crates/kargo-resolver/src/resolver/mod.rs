@@ -13,19 +13,19 @@ use kargo_core::lockfile::Lockfile;
 use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
 use kargo_maven::pom::Pom;
-use kargo_maven::repository::MavenRepository;
+use kargo_maven::repository::Repository;
 use reqwest::Client;
 
-use crate::conflict::ConflictReport;
-use crate::graph::{DependencyGraph, ResolvedNode};
+use crate::conflict::Report;
+use crate::graph::{Graph, ResolvedNode};
 
 /// The output of dependency resolution.
 pub struct ResolutionResult {
     /// The resolved dependency graph, rooted at the manifest's own package.
-    pub graph: DependencyGraph,
+    pub graph: Graph,
     /// Coordinates that were requested at more than one version, with the
     /// version nearest-wins settled on.
-    pub conflicts: ConflictReport,
+    pub conflicts: Report,
     /// All resolved artifacts as flat coordinates for lockfile generation.
     pub artifacts: Vec<ResolvedArtifact>,
     /// All versions requested for each `group:artifact` during resolution.
@@ -72,7 +72,7 @@ pub struct Request<'a> {
     /// The manifest whose dependencies are being resolved.
     pub manifest: &'a Manifest,
     /// Repositories to search, in order.
-    pub repos: &'a [MavenRepository],
+    pub repos: &'a [Repository],
     /// Where downloaded POMs and jars are read from and written to.
     pub cache: &'a LocalCache,
     /// The previous resolution, whose versions transitive dependencies keep
@@ -249,7 +249,7 @@ fn compute_stale_keys(direct_deps: &[(MavenCoordinate, String)], lockfile: Optio
 /// Fetch a POM from the first repository that has it.
 async fn fetch_pom_from_repos(
     client: &Client,
-    repos: &[MavenRepository],
+    repos: &[Repository],
     cache: &LocalCache,
     group: &str,
     artifact: &str,
@@ -289,7 +289,7 @@ fn propagate_scope(parent_scope: &str, dep_scope: &str) -> String {
 }
 
 /// Build a flat list of resolved artifacts from the graph.
-fn build_artifact_list(graph: &DependencyGraph, repos: &[MavenRepository]) -> Vec<ResolvedArtifact> {
+fn build_artifact_list(graph: &Graph, repos: &[Repository]) -> Vec<ResolvedArtifact> {
     let mut artifacts = Vec::new();
     for node in graph.all_nodes() {
         let source = repos.first().map(|r| r.url.clone()).unwrap_or_default();
@@ -327,13 +327,13 @@ fn build_artifact_list(graph: &DependencyGraph, repos: &[MavenRepository]) -> Ve
 }
 
 /// Build the list of repositories from a manifest, always including Maven Central.
-pub fn build_repos(manifest: &Manifest) -> Vec<MavenRepository> {
+pub fn build_repos(manifest: &Manifest) -> Vec<Repository> {
     let mut repos = Vec::new();
     for (name, entry) in &manifest.repositories {
-        repos.push(MavenRepository::from_entry(name, entry));
+        repos.push(Repository::from_entry(name, entry));
     }
     if repos.is_empty() || !repos.iter().any(|r| r.url.contains("repo.maven.apache.org")) {
-        repos.push(MavenRepository::maven_central());
+        repos.push(Repository::maven_central());
     }
     repos
 }
@@ -432,7 +432,7 @@ kotlin = "2.3.0"
 
     #[test]
     fn a_detailed_dependency_resolves_to_its_three_fields() {
-        let dep = Dependency::Detailed(kargo_core::dependency::DetailedDependency {
+        let dep = Dependency::Detailed(kargo_core::dependency::Detailed {
             group: "com.example".to_string(),
             artifact: "lib".to_string(),
             version: "1.2.3".to_string(),
@@ -468,7 +468,7 @@ kotlin = "2.3.0"
              artifact = \"kotlinx-coroutines-core\"\n\
              version.ref = \"coroutines\"\n",
         );
-        let dep = Dependency::Catalog(kargo_core::dependency::CatalogDependency {
+        let dep = Dependency::Catalog(kargo_core::dependency::Catalog {
             catalog: "coroutines".to_string(),
             bundle: false,
         });
@@ -488,7 +488,7 @@ kotlin = "2.3.0"
             "\n[catalog.libraries.lib]\n\
              group = \"com.example\"\nartifact = \"lib\"\nversion = \"2.0.0\"\n",
         );
-        let dep = Dependency::Catalog(kargo_core::dependency::CatalogDependency {
+        let dep = Dependency::Catalog(kargo_core::dependency::Catalog {
             catalog: "lib".to_string(),
             bundle: false,
         });
@@ -500,7 +500,7 @@ kotlin = "2.3.0"
 
     #[test]
     fn a_catalog_reference_with_no_catalog_resolves_to_nothing() {
-        let dep = Dependency::Catalog(kargo_core::dependency::CatalogDependency {
+        let dep = Dependency::Catalog(kargo_core::dependency::Catalog {
             catalog: "missing".to_string(),
             bundle: false,
         });
@@ -517,7 +517,7 @@ kotlin = "2.3.0"
             "\n[catalog.libraries.known]\n\
              group = \"com.example\"\nartifact = \"known\"\nversion = \"1.0.0\"\n",
         );
-        let dep = Dependency::Catalog(kargo_core::dependency::CatalogDependency {
+        let dep = Dependency::Catalog(kargo_core::dependency::Catalog {
             catalog: "unknown".to_string(),
             bundle: false,
         });
@@ -531,7 +531,7 @@ kotlin = "2.3.0"
             "\n[catalog.libraries.lib]\n\
              group = \"com.example\"\nartifact = \"lib\"\nversion.ref = \"absent\"\n",
         );
-        let dep = Dependency::Catalog(kargo_core::dependency::CatalogDependency {
+        let dep = Dependency::Catalog(kargo_core::dependency::Catalog {
             catalog: "lib".to_string(),
             bundle: false,
         });

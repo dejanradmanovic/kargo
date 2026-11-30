@@ -3,11 +3,11 @@
 //!
 //! [`parse`] reads the XML; everything here operates on the result.
 
-mod parse;
+mod xml;
 
 use std::collections::BTreeMap;
 
-pub use parse::parse_pom;
+pub use xml::parse;
 
 /// A parsed POM (Project Object Model) file.
 ///
@@ -34,14 +34,14 @@ pub struct Pom {
     /// `<properties>`, which `${...}` references in this POM interpolate from.
     pub properties: BTreeMap<String, String>,
     /// `<dependencies>`: what this artifact actually depends on.
-    pub dependencies: Vec<PomDependency>,
+    pub dependencies: Vec<Dependency>,
     /// `<dependencyManagement>`: versions this POM constrains without
     /// depending on. A BOM is a POM whose content is only this.
-    pub dependency_management: Vec<PomDependency>,
+    pub dependency_management: Vec<Dependency>,
     /// `<modules>` of an aggregator POM.
     pub modules: Vec<String>,
     /// `<licenses>`, which `kargo audit` reports.
-    pub licenses: Vec<PomLicense>,
+    pub licenses: Vec<License>,
 }
 
 /// Reference to a parent POM.
@@ -60,7 +60,7 @@ pub struct ParentRef {
 
 /// A dependency declared in a POM file.
 #[derive(Debug, Clone, Default)]
-pub struct PomDependency {
+pub struct Dependency {
     /// Maven group id.
     pub group_id: String,
     /// Maven artifact id.
@@ -78,12 +78,12 @@ pub struct PomDependency {
     /// import.
     pub type_: Option<String>,
     /// `<exclusions>`, which apply to this dependency's whole subtree.
-    pub exclusions: Vec<PomExclusion>,
+    pub exclusions: Vec<Exclusion>,
 }
 
 /// An exclusion within a dependency declaration.
 #[derive(Debug, Clone, Default)]
-pub struct PomExclusion {
+pub struct Exclusion {
     /// The group to exclude.
     pub group_id: String,
     /// The artifact to exclude. Absent excludes the whole group, which Maven
@@ -93,7 +93,7 @@ pub struct PomExclusion {
 
 /// A license declared in a POM file.
 #[derive(Debug, Clone, Default)]
-pub struct PomLicense {
+pub struct License {
     /// `<name>`, conventionally an SPDX identifier but not required to be.
     pub name: Option<String>,
     /// `<url>` of the license text.
@@ -223,7 +223,7 @@ impl Pom {
 
     /// Return BOM imports from dependency management
     /// (entries with `scope = "import"` and `type = "pom"`).
-    pub fn bom_imports(&self) -> Vec<&PomDependency> {
+    pub fn bom_imports(&self) -> Vec<&Dependency> {
         self.dependency_management
             .iter()
             .filter(|d| d.scope.as_deref() == Some("import") && d.type_.as_deref().unwrap_or("jar") == "pom")

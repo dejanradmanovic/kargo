@@ -13,10 +13,10 @@
 
 use reqwest::RequestBuilder;
 
-use crate::repository::MavenRepository;
+use crate::repository::Repository;
 
 /// Apply authentication to a request if the repository has credentials.
-pub fn apply_auth(request: RequestBuilder, repo: &MavenRepository) -> RequestBuilder {
+pub fn apply(request: RequestBuilder, repo: &Repository) -> RequestBuilder {
     match (&repo.username, &repo.password) {
         (Some(user), Some(pass)) => request.basic_auth(user, Some(pass)),
         (Some(user), None) => request.basic_auth(user, None::<&str>),

@@ -1,6 +1,6 @@
 //! `maven-metadata.xml` parsing, for release and SNAPSHOT metadata alike.
 
-use kargo_maven::metadata::{parse_metadata, parse_snapshot_metadata, SnapshotMetadata};
+use kargo_maven::metadata::{self, Snapshot};
 
 #[test]
 fn parse_artifact_metadata() {
@@ -20,7 +20,7 @@ fn parse_artifact_metadata() {
     <lastUpdated>20240101120000</lastUpdated>
   </versioning>
 </metadata>"#;
-    let meta = parse_metadata(xml).unwrap();
+    let meta = metadata::parse(xml).unwrap();
     assert_eq!(meta.group_id.as_deref(), Some("org.jetbrains.kotlinx"));
     assert_eq!(meta.artifact_id.as_deref(), Some("kotlinx-coroutines-core"));
     assert_eq!(meta.latest.as_deref(), Some("1.8.0"));
@@ -45,7 +45,7 @@ fn parse_snapshot_meta() {
     <lastUpdated>20240615143022</lastUpdated>
   </versioning>
 </metadata>"#;
-    let meta = parse_snapshot_metadata(xml).unwrap();
+    let meta = metadata::parse_snapshot(xml).unwrap();
     assert_eq!(meta.timestamp.as_deref(), Some("20240615.143022"));
     assert_eq!(meta.build_number, Some(42));
 
@@ -55,7 +55,7 @@ fn parse_snapshot_meta() {
 
 #[test]
 fn snapshot_base_returns_none_for_non_snapshot() {
-    let meta = SnapshotMetadata {
+    let meta = Snapshot {
         version: Some("1.0.0".to_string()),
         timestamp: Some("20240101.000000".to_string()),
         build_number: Some(1),

@@ -46,16 +46,16 @@ pub struct DepEdge {
 }
 
 /// A resolved dependency graph backed by petgraph.
-pub struct DependencyGraph {
+pub struct Graph {
     graph: DiGraph<ResolvedNode, DepEdge>,
     /// Lookup from `group:artifact` to node index (only the resolved version).
     index: HashMap<String, NodeIndex>,
-    /// The project's own node. `None` until [`DependencyGraph::set_root`] is
+    /// The project's own node. `None` until [`Graph::set_root`] is
     /// called, and a graph without one has no tree to render.
     pub root: Option<NodeIndex>,
 }
 
-impl DependencyGraph {
+impl Graph {
     /// An empty graph with no root.
     pub fn new() -> Self {
         Self {
@@ -195,7 +195,7 @@ impl DependencyGraph {
     }
 }
 
-impl Default for DependencyGraph {
+impl Default for Graph {
     fn default() -> Self {
         Self::new()
     }
