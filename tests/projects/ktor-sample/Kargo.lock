@@ -7,7 +7,11 @@ version = "1.5.38"
 checksum = "afb439c61fa287c9e1925523b13baab03617e724406a389d48b61c2c3e46b700"
 source = "https://repo.maven.apache.org/maven2"
 scope = "compile"
-dependencies = []
+
+[[package.dependencies]]
+name = "logback-core"
+group = "ch.qos.logback"
+version = "1.5.38"
 
 [[package]]
 name = "logback-core"
@@ -834,6 +838,33 @@ name = "httpclient5"
 group = "org.apache.httpcomponents.client5"
 version = "5.6.5"
 checksum = "a10b555f7c85a720d1011a086d679d854b155816cde91a40198cc98c2b0867e8"
+source = "https://repo.maven.apache.org/maven2"
+scope = "test"
+
+[[package.dependencies]]
+name = "httpcore5-h2"
+group = "org.apache.httpcomponents.core5"
+version = "5.4.4"
+
+[[package.dependencies]]
+name = "httpcore5"
+group = "org.apache.httpcomponents.core5"
+version = "5.4.4"
+
+[[package]]
+name = "httpcore5"
+group = "org.apache.httpcomponents.core5"
+version = "5.4.4"
+checksum = "b08e3c3a440fec2029e89980134c7c787dd6796454641ad1eafb81478d7e8b0b"
+source = "https://repo.maven.apache.org/maven2"
+scope = "test"
+dependencies = []
+
+[[package]]
+name = "httpcore5-h2"
+group = "org.apache.httpcomponents.core5"
+version = "5.4.4"
+checksum = "9a61441889f9b222ce99581977cc549b4dfca7ac9d2841582c1e57a31fa65b48"
 source = "https://repo.maven.apache.org/maven2"
 scope = "test"
 dependencies = []

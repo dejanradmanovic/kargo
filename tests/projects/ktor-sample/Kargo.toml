@@ -28,12 +28,10 @@ ktor-serialization-kotlinx-json = "io.ktor:ktor-serialization-kotlinx-json-jvm:3
 kotlinx-coroutines-core = "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0"
 kotlinx-serialization-json = "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.11.0"
 
-# The SLF4J backend Ktor's CallLogging and Netty log through. logback-core is
-# declared explicitly because logback-classic's POM inherits its version from
-# the logback parent, and resolution drops a dependency whose version is not
-# inline (kargo#179) -- without it SLF4J finds no provider at runtime.
+# The SLF4J backend Ktor's CallLogging and Netty log through. logback-core
+# arrives transitively: logback-classic's POM declares it without a version and
+# inherits that from the logback parent.
 logback-classic = "ch.qos.logback:logback-classic:1.5.38"
-logback-core = "ch.qos.logback:logback-core:1.5.38"
 
 # Pinned to `package.kotlin`, deliberately: nearest-wins mediation otherwise
 # settles kotlin-stdlib on the oldest version any dependency asks for while Ktor

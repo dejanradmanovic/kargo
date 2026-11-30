@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Its own parent, which a POM in a broken release really can be. -->
+<project>
+  <parent>
+    <groupId>com.example</groupId>
+    <artifactId>loop</artifactId>
+    <version>1.0.0</version>
+  </parent>
+  <artifactId>loop</artifactId>
+</project>

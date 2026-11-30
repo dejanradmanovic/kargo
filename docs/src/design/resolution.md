@@ -96,8 +96,10 @@ scope = "import"
 ```
 
 An imported BOM contributes version constraints and no artifacts. Dependencies
-with an empty version take theirs from the BOM; if none supplies one, resolution
-fails naming the artifact.
+with an empty version take theirs from the BOM, including one imported by a POM
+further up the parent chain. If nothing supplies a version, resolution warns
+naming the artifact and the POM that declared it, and leaves it out of the
+graph.
 
 ## POM features
 
@@ -105,7 +107,7 @@ Kargo implements the parts of the POM format that affect resolution:
 
 | Feature | Behavior |
 |---|---|
-| Parent inheritance | Walks the parent chain, merging dependency management |
+| Parent inheritance | Walks the parent chain, merging properties and dependency management |
 | Property interpolation | `${project.version}` and friends |
 | `dependencyManagement` | Version constraints without dependencies |
 | Relocation | Follows `<relocation>` to the artifact's new coordinate |

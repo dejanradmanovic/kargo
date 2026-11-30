@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The second level up, reachable only by following the parent's own parent.
+     It manages `slf4j-api` at a version the imported BOM disagrees with, which
+     is what pins the precedence between inheritance and an import. -->
+<project>
+  <groupId>com.example</groupId>
+  <artifactId>grandparent</artifactId>
+  <version>1.0.0</version>
+  <packaging>pom</packaging>
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>com.example</groupId>
+        <artifactId>extra</artifactId>
+        <version>9.9.9</version>
+      </dependency>
+      <dependency>
+        <groupId>org.slf4j</groupId>
+        <artifactId>slf4j-api</artifactId>
+        <version>1.7.36</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+</project>

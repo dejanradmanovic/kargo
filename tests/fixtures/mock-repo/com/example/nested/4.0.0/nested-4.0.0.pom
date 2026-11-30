@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Imported by the BOM the parent imports: two levels of import. -->
+<project>
+  <groupId>com.example</groupId>
+  <artifactId>nested</artifactId>
+  <version>4.0.0</version>
+  <packaging>pom</packaging>
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>com.example</groupId>
+        <artifactId>deep</artifactId>
+        <version>7.0.0</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+</project>

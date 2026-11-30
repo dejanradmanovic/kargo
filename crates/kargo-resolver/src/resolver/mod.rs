@@ -12,7 +12,6 @@ use kargo_core::dependency::{Dependency, MavenCoordinate};
 use kargo_core::lockfile::Lockfile;
 use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
-use kargo_maven::pom::Pom;
 use kargo_maven::repository::Repository;
 use reqwest::Client;
 
@@ -244,29 +243,6 @@ fn compute_stale_keys(direct_deps: &[(MavenCoordinate, String)], lockfile: Optio
     }
 
     stale
-}
-
-/// Fetch a POM from the first repository that has it.
-async fn fetch_pom_from_repos(
-    client: &Client,
-    repos: &[Repository],
-    cache: &LocalCache,
-    group: &str,
-    artifact: &str,
-    version: &str,
-) -> miette::Result<Option<Pom>> {
-    if let Some(pom) = cache.get_pom(group, artifact, version) {
-        return Ok(Some(pom));
-    }
-
-    for repo in repos {
-        match cache.fetch_pom(client, repo, group, artifact, version).await? {
-            Some(pom) => return Ok(Some(pom)),
-            None => continue,
-        }
-    }
-
-    Ok(None)
 }
 
 /// Maven scope propagation rules.

@@ -130,6 +130,14 @@ scope = "ksp"
 dependencies = []
 
 [[package]]
+name = "error_prone_annotations"
+group = "com.google.errorprone"
+version = "2.23.0"
+source = "https://repo.maven.apache.org/maven2"
+scope = "kapt"
+dependencies = []
+
+[[package]]
 name = "google-java-format"
 group = "com.google.googlejavaformat"
 version = "1.33.0"
@@ -156,6 +164,21 @@ source = "https://repo.maven.apache.org/maven2"
 scope = "kapt"
 
 [[package.dependencies]]
+name = "j2objc-annotations"
+group = "com.google.j2objc"
+version = "2.8"
+
+[[package.dependencies]]
+name = "error_prone_annotations"
+group = "com.google.errorprone"
+version = "2.23.0"
+
+[[package.dependencies]]
+name = "checker-qual"
+group = "org.checkerframework"
+version = "3.41.0"
+
+[[package.dependencies]]
 name = "listenablefuture"
 group = "com.google.guava"
 version = "9999.0-empty-to-avoid-conflict-with-guava"
@@ -165,6 +188,14 @@ name = "listenablefuture"
 group = "com.google.guava"
 version = "9999.0-empty-to-avoid-conflict-with-guava"
 checksum = "b372a037d4230aa57fbeffdef30fd6123f9c0c2db85d0aced00c91b974f33f99"
+source = "https://repo.maven.apache.org/maven2"
+scope = "kapt"
+dependencies = []
+
+[[package]]
+name = "j2objc-annotations"
+group = "com.google.j2objc"
+version = "2.8"
 source = "https://repo.maven.apache.org/maven2"
 scope = "kapt"
 dependencies = []
@@ -272,6 +303,14 @@ name = "checker-compat-qual"
 group = "org.checkerframework"
 version = "2.5.3"
 checksum = "d76b9afea61c7c082908023f0cbc1427fab9abd2df915c8b8a3e7a509bccbc6d"
+source = "https://repo.maven.apache.org/maven2"
+scope = "kapt"
+dependencies = []
+
+[[package]]
+name = "checker-qual"
+group = "org.checkerframework"
+version = "3.41.0"
 source = "https://repo.maven.apache.org/maven2"
 scope = "kapt"
 dependencies = []

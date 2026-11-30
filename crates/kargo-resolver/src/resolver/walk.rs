@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use kargo_core::dependency::MavenCoordinate;
 use kargo_maven::cache::LocalCache;
-use kargo_maven::pom::Pom;
+use kargo_maven::pom::effective::Source;
+use kargo_maven::pom::{Dependency, Pom};
 use kargo_maven::repository::Repository;
 use reqwest::Client;
 use tokio::sync::Semaphore;
@@ -19,7 +20,7 @@ use tokio::task::JoinSet;
 use crate::conflict::{Conflict, Report};
 use crate::graph::{DepEdge, Graph, ResolvedNode};
 
-use super::{fetch_pom_from_repos, propagate_scope};
+use super::propagate_scope;
 
 /// How many POMs to fetch at once.
 const MAX_CONCURRENT_FETCHES: usize = 8;
@@ -170,7 +171,8 @@ impl<'a> Walk<'a> {
             tasks.spawn(async move {
                 let _permit = sem.acquire().await;
                 let cache = LocalCache::from_root(cache_root);
-                let pom = fetch_pom_from_repos(&client, &repos, &cache, &group, &artifact, &version).await;
+                let source = Source::new(&client, &repos, &cache);
+                let pom = source.resolve(&group, &artifact, &version).await;
                 (format!("{group}:{artifact}:{version}"), pom)
             });
         }
@@ -203,9 +205,8 @@ impl<'a> Walk<'a> {
         });
         self.link(&entry, node);
 
-        if let Some(mut pom) = self.poms.get(&entry.coord_key()).cloned() {
-            pom.resolve_properties();
-            for child in self.children(&entry, &pom, &key) {
+        if let Some(pom) = self.poms.get(&entry.coord_key()) {
+            for child in self.children(&entry, pom, &key) {
                 self.queue.push_back(child);
             }
         }
@@ -255,17 +256,13 @@ impl<'a> Walk<'a> {
     fn children(&self, entry: &QueueEntry, pom: &Pom, key: &str) -> Vec<QueueEntry> {
         let mut children = Vec::new();
         for dep in &pom.dependencies {
-            let scope = dep.scope.as_deref().unwrap_or("compile");
-            if dep.optional || matches!(scope, "test" | "provided" | "system") {
+            let scope = scope_for(dep, pom);
+            if dep.optional || matches!(scope.as_str(), "test" | "provided" | "system") || excluded(entry, dep) {
                 continue;
             }
 
-            let dep_key = format!("{}:{}", dep.group_id, dep.artifact_id);
-            if entry.exclusions.contains(&dep_key) || entry.exclusions.contains(&dep.group_id) {
-                continue;
-            }
-
-            let Some(version) = self.version_for(dep, pom, &dep_key) else {
+            let Some(version) = self.version_for(dep, pom) else {
+                warn_dropped(entry, dep);
                 continue;
             };
 
@@ -273,7 +270,7 @@ impl<'a> Walk<'a> {
                 group: dep.group_id.clone(),
                 artifact: dep.artifact_id.clone(),
                 version,
-                scope: propagate_scope(&entry.scope, scope),
+                scope: propagate_scope(&entry.scope, &scope),
                 depth: entry.depth + 1,
                 parent_key: Some(key.to_string()),
                 exclusions: inherited_exclusions(entry, dep),
@@ -284,10 +281,12 @@ impl<'a> Walk<'a> {
 
     /// The version to resolve a POM dependency at.
     ///
-    /// The POM's own version, or its `dependencyManagement` entry. A transitive
-    /// dependency then defers to the lockfile so a build stays reproducible;
-    /// one the manifest declares does not, because the manifest is newer.
-    fn version_for(&self, dep: &kargo_maven::pom::Dependency, pom: &Pom, dep_key: &str) -> Option<String> {
+    /// The dependency's own version, or the one `dependencyManagement`
+    /// supplies -- which, the POM being effective, covers what its parents
+    /// manage and what its imported BOMs do. A transitive dependency then
+    /// defers to the lockfile so a build stays reproducible; one the manifest
+    /// declares does not, because the manifest is newer.
+    fn version_for(&self, dep: &Dependency, pom: &Pom) -> Option<String> {
         let declared = dep.version.clone().or_else(|| {
             pom.managed_version(&dep.group_id, &dep.artifact_id)
                 .map(ToString::to_string)
@@ -296,16 +295,58 @@ impl<'a> Walk<'a> {
             return None;
         }
 
-        if self.direct_keys.contains(dep_key) {
+        let dep_key = format!("{}:{}", dep.group_id, dep.artifact_id);
+        if self.direct_keys.contains(&dep_key) {
             return Some(declared);
         }
-        Some(self.locked.get(dep_key).cloned().unwrap_or(declared))
+        Some(self.locked.get(&dep_key).cloned().unwrap_or(declared))
     }
+}
+
+/// The scope to treat a POM dependency as having: its own, the one
+/// `dependencyManagement` supplies, or `compile`.
+///
+/// Management carries a scope as often as it carries a version, and reading
+/// only the version puts test-only artifacts on the compile classpath: the
+/// `netty-*` POMs declare `org.mockito:mockito-core` and
+/// `com.google.code.gson:gson` with neither, and `netty-parent` manages both
+/// as `test`.
+fn scope_for(dep: &Dependency, pom: &Pom) -> String {
+    dep.scope
+        .clone()
+        .or_else(|| pom.managed(&dep.group_id, &dep.artifact_id)?.scope.clone())
+        .unwrap_or_else(|| "compile".to_string())
+}
+
+/// Whether this entry's inherited exclusions cover the dependency, by
+/// `group:artifact` or by the whole group.
+fn excluded(entry: &QueueEntry, dep: &Dependency) -> bool {
+    entry
+        .exclusions
+        .contains(&format!("{}:{}", dep.group_id, dep.artifact_id))
+        || entry.exclusions.contains(&dep.group_id)
+}
+
+/// Report a dependency left out of the graph for want of a version.
+///
+/// Dropping it silently is what made a short classpath undebuggable: the build
+/// succeeds and the program fails at runtime, arbitrarily far from the POM that
+/// could not be resolved.
+fn warn_dropped(entry: &QueueEntry, dep: &Dependency) {
+    kargo_util::ui::status_warn(
+        "Warning",
+        &format!(
+            "no version for {}:{} in {}; leaving it out of the graph",
+            dep.group_id,
+            dep.artifact_id,
+            entry.coord_key()
+        ),
+    );
 }
 
 /// This entry's exclusions plus the ones the dependency declares, which apply
 /// to everything below it.
-fn inherited_exclusions(entry: &QueueEntry, dep: &kargo_maven::pom::Dependency) -> HashSet<String> {
+fn inherited_exclusions(entry: &QueueEntry, dep: &Dependency) -> HashSet<String> {
     let mut exclusions = entry.exclusions.clone();
     for excl in &dep.exclusions {
         match excl.artifact_id.as_ref() {
