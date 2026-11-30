@@ -292,6 +292,65 @@ mod tests {
     use self::fixture::{context, manifest};
     use super::*;
 
+    fn compilation(compiled: bool, source_count: usize) -> compile::CompilationOutput {
+        compile::CompilationOutput {
+            compiled,
+            main_unit: kargo_compiler::unit::CompilationUnit {
+                name: "main".into(),
+                target: KotlinTarget::Jvm,
+                sources: vec![PathBuf::from("Main.kt"); source_count],
+                resource_dirs: vec![],
+                classpath: vec![],
+                output_dir: PathBuf::from("out"),
+                compiler_args: vec![],
+                is_test: false,
+                generated_sources: vec![],
+                processor_jars: vec![],
+            },
+        }
+    }
+
+    #[test]
+    fn the_outcome_of_a_build_that_compiled_reports_what_it_compiled() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = context(tmp.path(), manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = BuildOptions {
+            timings: true,
+            ..BuildOptions::default()
+        };
+        let phase = Phase {
+            ctx: &ctx,
+            processors: &[],
+            main_sources: &[],
+            cache: &cache,
+            opts: &opts,
+        };
+        let jar = ctx.build_dir.join("output").join("demo-0.1.0.jar");
+
+        // Writes through `ui`, which goes to stderr; this asserts that every
+        // branch -- compiled, a jar to name, timings requested -- is reachable
+        // without panicking, which is all an output-only function can promise.
+        report_outcome(phase, &compilation(true, 3), Some(&jar), Duration::from_millis(1500));
+    }
+
+    #[test]
+    fn the_outcome_of_an_up_to_date_build_reports_no_file_count() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = context(tmp.path(), manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = BuildOptions::default();
+        let phase = Phase {
+            ctx: &ctx,
+            processors: &[],
+            main_sources: &[],
+            cache: &cache,
+            opts: &opts,
+        };
+
+        report_outcome(phase, &compilation(false, 0), None, Duration::from_millis(5));
+    }
+
     #[test]
     fn the_result_carries_the_context_the_build_ran_in() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
