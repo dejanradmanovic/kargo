@@ -150,6 +150,10 @@ Nothing is written outside that directory and your project's `build/` folder.
 kargo self update
 ```
 
+`self update` also regenerates the completion scripts it installed, so they
+describe the binary you now have. Re-running the download or rebuilding from
+source does not — run `kargo completions <shell> --install` again after either.
+
 Or re-run the download above: `latest/download` always resolves to the newest
 release. From a source checkout:
 
@@ -184,52 +188,45 @@ on Windows hosts.
 
 > **Status:** 🟢 Implemented.
 
-`kargo completions <shell>` writes a completion script to stdout. The script is
-generated from the installed binary's own command surface, so regenerate it
-after upgrading kargo. `bash`, `zsh`, `fish`, `powershell` and `elvish` are
-accepted.
+`--install` writes the script where your shell reads it and prints anything
+left to do. `bash`, `zsh`, `fish`, `powershell` and `elvish` are accepted:
 
-**bash** — system-wide, or `~/.local/share/bash-completion/completions/kargo`
-for one user:
+```bash
+kargo completions bash --install
+```
+
+That is the whole setup for **bash** and **fish**: both load the directory the
+script lands in. Start a new shell and press Tab.
+
+**zsh** installs to `~/.zfunc/_kargo`, which zsh reads only if the directory is
+on `$fpath`. Add this to `~/.zshrc` *above* its `compinit` line — `compinit`
+builds the completion table, so a line below it comes too late:
+
+```bash
+fpath=(~/.zfunc $fpath)
+```
+
+**powershell** and **elvish** have no completions directory, so their scripts
+go under `~/.kargo/completions/` and the install output prints the one line to
+add — a dot-source line for `$PROFILE`, an `eval` line for
+`~/.config/elvish/rc.elv`. For PowerShell, `$PROFILE` may not exist yet;
+`New-Item -Type File -Force $PROFILE` creates it.
+
+Installing again replaces the script, and [`kargo self update`](#updating) does
+that for every shell you installed this way, so an upgrade never leaves you
+completing commands the binary no longer has.
+
+Without `--install` the script goes to stdout, which is what you want for a
+system-wide install or a path of your own:
 
 ```bash
 kargo completions bash | sudo tee /etc/bash_completion.d/kargo > /dev/null
+kargo completions powershell | Out-String | Invoke-Expression   # this session only
 ```
 
-**zsh** — the file goes in a directory on `$fpath`, and the name must be
-`_kargo`:
-
-```bash
-mkdir -p ~/.zfunc
-kargo completions zsh > ~/.zfunc/_kargo
-```
-
-Then make sure `~/.zshrc` has `fpath=(~/.zfunc $fpath)` *before* its
-`compinit` line, and start a new shell.
-
-**fish** — loaded automatically from the completions directory:
-
-```bash
-kargo completions fish > ~/.config/fish/completions/kargo.fish
-```
-
-**powershell** — append to your profile so it loads in every session:
-
-```powershell
-kargo completions powershell | Out-String | Invoke-Expression   # this session
-kargo completions powershell | Add-Content -Path $PROFILE       # every session
-```
-
-`$PROFILE` may not exist yet; `New-Item -Type File -Force $PROFILE` creates it.
-
-**elvish** — append to `~/.config/elvish/rc.elv`:
-
-```bash
-kargo completions elvish >> ~/.config/elvish/rc.elv
-```
-
-Completions cover kargo's own commands and flags. Subcommands provided by
-plugins are not completed yet.
+Scripts installed by hand are not refreshed on upgrade; regenerate them
+yourself. Completions cover kargo's own commands and flags — subcommands
+provided by plugins are not completed yet.
 
 ## Next steps
 

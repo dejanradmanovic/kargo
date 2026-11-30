@@ -9,6 +9,7 @@ pub mod ops_build;
 pub mod ops_cache;
 pub mod ops_check;
 pub mod ops_clean;
+pub mod ops_completions;
 pub mod ops_fetch;
 pub mod ops_init;
 pub mod ops_lock;

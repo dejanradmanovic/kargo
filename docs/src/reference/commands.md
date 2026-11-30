@@ -352,6 +352,12 @@ download against the release's published checksums. If it cannot verify the
 download it installs nothing and leaves the current binary in place.
 `--check` only reports whether a newer version exists.
 
+Once the new binary is in place, `update` regenerates every completion script
+installed with [`kargo completions --install`](#kargo-completions), so they
+describe the version now on disk. A script that cannot be rewritten is a
+warning: the upgrade itself already succeeded. Nothing is reported when no
+completions were installed.
+
 ## kargo lint
 
 > ⚪ Planned.
@@ -463,16 +469,33 @@ arguments — for editors and plugins. See
 > 🟢 Implemented.
 
 ```bash
-kargo completions <bash|zsh|fish|powershell|elvish>
+kargo completions <bash|zsh|fish|powershell|elvish> [--install]
 ```
 
 Writes a completion script to stdout, generated from the command surface this
 binary actually has — so the completions match the version installed rather
-than the version the docs were written for. Regenerate after an upgrade.
+than the version the docs were written for.
+
+`--install` writes it where the shell reads it instead, and reports the path.
+Three shells load it from there on their own; for the other two the output
+names the one line to add to a profile. Installing again replaces the file, and
+[`kargo self update`](#kargo-self) does exactly that for every shell installed
+this way, so an upgrade does not leave completions describing the old binary.
+
+| Shell | `--install` writes | Loaded |
+|---|---|---|
+| bash | `$XDG_DATA_HOME/bash-completion/completions/kargo` | automatically |
+| fish | `$XDG_CONFIG_HOME/fish/completions/kargo.fish` | automatically |
+| zsh | `~/.zfunc/_kargo` | needs an `fpath` line |
+| powershell | `$KARGO_HOME/completions/kargo.ps1` | needs a dot-source line |
+| elvish | `$KARGO_HOME/completions/kargo.elv` | needs an `eval` line |
+
+`XDG_DATA_HOME` and `XDG_CONFIG_HOME` fall back to `~/.local/share` and
+`~/.config`; `KARGO_HOME` falls back to `~/.kargo`.
 
 An unrecognized shell is a usage error, exit `2`.
 
-Where each shell wants the file:
+The per-shell setup, in full:
 [Shell completions](../getting-started/installation.md#shell-completions).
 
 ## kargo plugin
