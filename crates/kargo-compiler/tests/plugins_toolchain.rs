@@ -5,6 +5,8 @@
 //! The KSP2 path is not here: it fetches from GitHub releases, which no amount
 //! of cache seeding avoids.
 
+mod support;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -14,6 +16,7 @@ use kargo_compiler::plugins::{
 };
 use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
+use support::ApProject;
 
 const KSP_GROUP: &str = "com.google.devtools.ksp";
 /// A two-part version, which is what marks a release as KSP1.
@@ -206,15 +209,8 @@ async fn ksp1_arguments_name_the_plugin_and_the_processor() {
     let mut options = BTreeMap::new();
     options.insert("KOIN_DEFAULT_MODULE".to_string(), "false".to_string());
 
-    let args = plugins::build_ksp1_args(
-        &processors,
-        &cache,
-        &toolchain,
-        std::slice::from_ref(&processor_jar),
-        &tmp.path().join("generated"),
-        tmp.path(),
-        &options,
-    );
+    let project = ApProject::new(tmp.path(), cache).with_scope_jars(std::slice::from_ref(&processor_jar));
+    let args = plugins::build_ksp1_args(&toolchain, &project.ap(&processors), &options);
 
     let joined = args.join(" ");
     assert!(
@@ -243,15 +239,7 @@ async fn ksp1_arguments_are_empty_for_a_ksp2_toolchain() {
         coroutines_jar: PathBuf::from("coroutines.jar"),
     };
 
-    let args = plugins::build_ksp1_args(
-        &[],
-        &cache,
-        &toolchain,
-        &[],
-        &tmp.path().join("generated"),
-        tmp.path(),
-        &BTreeMap::new(),
-    );
+    let args = plugins::build_ksp1_args(&toolchain, &ApProject::new(tmp.path(), cache).ap(&[]), &BTreeMap::new());
 
     assert!(
         args.is_empty(),

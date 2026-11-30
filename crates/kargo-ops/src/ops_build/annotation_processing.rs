@@ -101,10 +101,12 @@ async fn run_ksp(
         plugins::KspToolchain::Ksp2 { .. } => plugins::run_ksp2_standalone(
             &ksp,
             &ap,
-            &ctx.preflight.java_target,
-            &ctx.manifest.package.name,
-            &ctx.manifest.ksp_options,
-            changed_files,
+            &plugins::KspInvocation {
+                java_target: &ctx.preflight.java_target,
+                module_name: &ctx.manifest.package.name,
+                options: &ctx.manifest.ksp_options,
+                changed_sources: changed_files,
+            },
         )?,
         plugins::KspToolchain::Ksp1 { .. } => {
             let ap = plugins::ApContext {
@@ -174,15 +176,7 @@ fn ksp1_args(
     profile: &kargo_core::profile::Profile,
     ksp_options: &std::collections::BTreeMap<String, String>,
 ) -> Option<Vec<String>> {
-    let mut args = plugins::build_ksp1_args(
-        ap.processors,
-        ap.cache,
-        ksp,
-        ap.processor_scope_jars,
-        ap.generated_dir,
-        ap.project_dir,
-        ksp_options,
-    );
+    let mut args = plugins::build_ksp1_args(ksp, ap, ksp_options);
     if args.is_empty() {
         return None;
     }
