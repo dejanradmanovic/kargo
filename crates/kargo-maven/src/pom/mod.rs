@@ -203,7 +203,11 @@ impl Pom {
         }
     }
 
-    /// Merge a parent POM's properties and dependency management into this POM.
+    /// Merge a parent POM's properties, coordinates, licenses and dependency
+    /// management into this POM.
+    ///
+    /// Everything fills a gap rather than overwriting, so applying a chain
+    /// nearest-first leaves the nearest declaration in place.
     pub fn apply_parent(&mut self, parent: &Pom) {
         for (k, v) in &parent.properties {
             self.properties.entry(k.clone()).or_insert_with(|| v.clone());
@@ -213,6 +217,9 @@ impl Pom {
         }
         if self.version.is_none() {
             self.version = parent.effective_version().map(|s| s.to_string());
+        }
+        if self.licenses.is_empty() {
+            self.licenses = parent.licenses.clone();
         }
         self.absorb_management(&parent.dependency_management);
     }

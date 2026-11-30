@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A second module under the same parent, so a lookup over two artifacts of
+     one project is a lookup over a shared chain: that is what makes caching
+     the parent the difference between a handful of requests and a few hundred.
+     Like `app`, it declares no license of its own. -->
+<project>
+  <parent>
+    <groupId>com.example</groupId>
+    <artifactId>parent</artifactId>
+    <version>1.0.0</version>
+  </parent>
+  <artifactId>sibling</artifactId>
+</project>

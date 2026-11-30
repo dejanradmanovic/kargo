@@ -2,11 +2,12 @@
 //!
 //! `render` is the whole decision tree of the command minus resolution, so
 //! these build a `ResolutionResult` by hand rather than reaching the network.
+//! The licenses it prints are looked up before rendering, and against a real
+//! repository, in `ops_tree_licenses`.
 
 use std::collections::{HashMap, HashSet};
 
-use kargo_maven::cache::LocalCache;
-use kargo_ops::ops_tree::{render, TreeOptions, TreeOutput};
+use kargo_ops::ops_tree::{render, Licenses, Licensing, TreeOptions, TreeOutput};
 use kargo_resolver::conflict;
 use kargo_resolver::graph::{DepEdge, Graph, ResolvedNode};
 use kargo_resolver::resolver::{ResolutionResult, ResolvedArtifact};
@@ -60,10 +61,15 @@ fn artifact(group: &str, name: &str, version: &str) -> ResolvedArtifact {
     }
 }
 
-fn empty_cache() -> (tempfile::TempDir, LocalCache) {
-    let tmp = tempfile::tempdir().expect("a temp dir is available");
-    let cache = LocalCache::new(tmp.path());
-    (tmp, cache)
+/// What every mode but `--licenses` is rendered against: nothing was looked
+/// up, because nothing asked for it.
+fn nothing_found() -> Licenses {
+    Licenses::new()
+}
+
+/// One artifact's licensing, keyed the way [`render`] looks it up.
+fn found(coordinate: &str, licensing: Licensing) -> Licenses {
+    Licenses::from([(coordinate.to_string(), licensing)])
 }
 
 fn data_lines(output: TreeOutput) -> Vec<String> {
@@ -75,8 +81,11 @@ fn data_lines(output: TreeOutput) -> Vec<String> {
 
 #[test]
 fn the_default_mode_prints_the_tree_as_one_block() {
-    let (_tmp, cache) = empty_cache();
-    let lines = data_lines(render(&result(chain_graph()), &cache, &TreeOptions::default()));
+    let lines = data_lines(render(
+        &result(chain_graph()),
+        &nothing_found(),
+        &TreeOptions::default(),
+    ));
 
     assert_eq!(
         lines.len(),
@@ -96,10 +105,9 @@ fn the_default_mode_prints_the_tree_as_one_block() {
 
 #[test]
 fn depth_limits_how_far_the_tree_descends() {
-    let (_tmp, cache) = empty_cache();
     let shallow = data_lines(render(
         &result(chain_graph()),
-        &cache,
+        &nothing_found(),
         &TreeOptions {
             depth: Some(1),
             ..TreeOptions::default()
@@ -122,10 +130,9 @@ fn depth_limits_how_far_the_tree_descends() {
 
 #[test]
 fn why_indents_each_step_of_the_path() {
-    let (_tmp, cache) = empty_cache();
     let lines = data_lines(render(
         &result(chain_graph()),
-        &cache,
+        &nothing_found(),
         &TreeOptions {
             why: Some("com.example:leaf".to_string()),
             ..TreeOptions::default()
@@ -146,10 +153,9 @@ fn why_indents_each_step_of_the_path() {
 
 #[test]
 fn why_warns_when_the_target_is_not_in_the_graph() {
-    let (_tmp, cache) = empty_cache();
     let output = render(
         &result(chain_graph()),
-        &cache,
+        &nothing_found(),
         &TreeOptions {
             why: Some("com.example:absent".to_string()),
             ..TreeOptions::default()
@@ -170,10 +176,9 @@ fn why_warns_when_the_target_is_not_in_the_graph() {
 
 #[test]
 fn why_takes_precedence_over_the_other_modes() {
-    let (_tmp, cache) = empty_cache();
     let lines = data_lines(render(
         &result(chain_graph()),
-        &cache,
+        &nothing_found(),
         &TreeOptions {
             why: Some("com.example:mid".to_string()),
             conflicts: true,
@@ -194,10 +199,9 @@ fn why_takes_precedence_over_the_other_modes() {
 
 #[test]
 fn conflicts_reports_none_as_a_status_line() {
-    let (_tmp, cache) = empty_cache();
     let output = render(
         &result(chain_graph()),
-        &cache,
+        &nothing_found(),
         &TreeOptions {
             conflicts: true,
             ..TreeOptions::default()
@@ -216,7 +220,6 @@ fn conflicts_reports_none_as_a_status_line() {
 
 #[test]
 fn conflicts_renders_the_report_as_one_block() {
-    let (_tmp, cache) = empty_cache();
     let mut res = result(chain_graph());
     res.conflicts.add(conflict::Conflict {
         group: "com.example".into(),
@@ -228,7 +231,7 @@ fn conflicts_renders_the_report_as_one_block() {
 
     let lines = data_lines(render(
         &res,
-        &cache,
+        &nothing_found(),
         &TreeOptions {
             conflicts: true,
             ..TreeOptions::default()
@@ -247,30 +250,16 @@ fn conflicts_renders_the_report_as_one_block() {
 // -- --licenses ------------------------------------------------------------
 
 #[test]
-fn licenses_reads_the_name_out_of_the_cached_pom() {
-    let (_tmp, cache) = empty_cache();
-    cache
-        .put_pom(
-            "com.example",
-            "licensed",
-            "1.0.0",
-            r#"<project>
-                 <groupId>com.example</groupId>
-                 <artifactId>licensed</artifactId>
-                 <version>1.0.0</version>
-                 <licenses>
-                   <license><name>Apache-2.0</name></license>
-                 </licenses>
-               </project>"#,
-        )
-        .expect("the temp cache is writable");
-
+fn licenses_prints_the_name_that_was_looked_up() {
     let mut res = result(Graph::new());
     res.artifacts = vec![artifact("com.example", "licensed", "1.0.0")];
 
     let lines = data_lines(render(
         &res,
-        &cache,
+        &found(
+            "com.example:licensed:1.0.0",
+            Licensing::Declared("Apache-2.0".to_string()),
+        ),
         &TreeOptions {
             licenses: true,
             ..TreeOptions::default()
@@ -281,14 +270,18 @@ fn licenses_reads_the_name_out_of_the_cached_pom() {
 }
 
 #[test]
-fn licenses_falls_back_to_unknown_without_a_cached_pom() {
-    let (_tmp, cache) = empty_cache();
+fn a_declared_license_and_a_missing_pom_read_differently() {
     let mut res = result(Graph::new());
-    res.artifacts = vec![artifact("com.example", "uncached", "1.0.0")];
+    res.artifacts = vec![
+        artifact("com.example", "undeclared", "1.0.0"),
+        artifact("com.example", "unreadable", "1.0.0"),
+    ];
+    let mut index = found("com.example:undeclared:1.0.0", Licensing::Undeclared);
+    index.insert("com.example:unreadable:1.0.0".to_string(), Licensing::Unreadable);
 
     let lines = data_lines(render(
         &res,
-        &cache,
+        &index,
         &TreeOptions {
             licenses: true,
             ..TreeOptions::default()
@@ -297,17 +290,40 @@ fn licenses_falls_back_to_unknown_without_a_cached_pom() {
 
     assert_eq!(
         lines,
-        ["com.example:uncached:1.0.0 — Unknown".to_string()],
-        "a missing POM must not drop the artifact from the listing"
+        [
+            "com.example:undeclared:1.0.0 — none declared".to_string(),
+            "com.example:unreadable:1.0.0 — unknown (no POM)".to_string(),
+        ],
+        "a compliance review can act on an artifact that declares nothing; a POM          that could not be read is a hole in the data, and one word for both hid          every inherited license behind it"
+    );
+}
+
+#[test]
+fn an_artifact_nothing_was_found_for_is_still_listed() {
+    let mut res = result(Graph::new());
+    res.artifacts = vec![artifact("com.example", "absent", "1.0.0")];
+
+    let lines = data_lines(render(
+        &res,
+        &nothing_found(),
+        &TreeOptions {
+            licenses: true,
+            ..TreeOptions::default()
+        },
+    ));
+
+    assert_eq!(
+        lines,
+        ["com.example:absent:1.0.0 — unknown (no POM)".to_string()],
+        "a missing row looks like a missing dependency"
     );
 }
 
 #[test]
 fn licenses_on_a_resolution_with_no_artifacts_prints_nothing() {
-    let (_tmp, cache) = empty_cache();
     let lines = data_lines(render(
         &result(Graph::new()),
-        &cache,
+        &nothing_found(),
         &TreeOptions {
             licenses: true,
             ..TreeOptions::default()
@@ -321,7 +337,6 @@ fn licenses_on_a_resolution_with_no_artifacts_prints_nothing() {
 
 #[test]
 fn duplicates_lists_every_requested_version_against_the_resolved_one() {
-    let (_tmp, cache) = empty_cache();
     let mut res = result(chain_graph());
     res.version_requests.insert(
         "com.example:mid".to_string(),
@@ -330,7 +345,7 @@ fn duplicates_lists_every_requested_version_against_the_resolved_one() {
 
     let lines = data_lines(render(
         &res,
-        &cache,
+        &nothing_found(),
         &TreeOptions {
             duplicates: true,
             ..TreeOptions::default()
@@ -346,14 +361,13 @@ fn duplicates_lists_every_requested_version_against_the_resolved_one() {
 
 #[test]
 fn duplicates_skips_artifacts_requested_at_a_single_version() {
-    let (_tmp, cache) = empty_cache();
     let mut res = result(chain_graph());
     res.version_requests
         .insert("com.example:mid".to_string(), HashSet::from(["2.0.0".to_string()]));
 
     let output = render(
         &res,
-        &cache,
+        &nothing_found(),
         &TreeOptions {
             duplicates: true,
             ..TreeOptions::default()
@@ -372,7 +386,6 @@ fn duplicates_skips_artifacts_requested_at_a_single_version() {
 
 #[test]
 fn duplicates_marks_a_version_missing_from_the_graph() {
-    let (_tmp, cache) = empty_cache();
     let mut res = result(Graph::new());
     res.version_requests.insert(
         "com.example:ghost".to_string(),
@@ -381,7 +394,7 @@ fn duplicates_marks_a_version_missing_from_the_graph() {
 
     let lines = data_lines(render(
         &res,
-        &cache,
+        &nothing_found(),
         &TreeOptions {
             duplicates: true,
             ..TreeOptions::default()
@@ -397,7 +410,6 @@ fn duplicates_marks_a_version_missing_from_the_graph() {
 
 #[test]
 fn duplicates_output_is_ordered_regardless_of_map_iteration() {
-    let (_tmp, cache) = empty_cache();
     let mut res = result(Graph::new());
     for key in ["com.example:zeta", "com.example:alpha", "com.example:mid"] {
         res.version_requests.insert(
@@ -408,7 +420,7 @@ fn duplicates_output_is_ordered_regardless_of_map_iteration() {
 
     let lines = data_lines(render(
         &res,
-        &cache,
+        &nothing_found(),
         &TreeOptions {
             duplicates: true,
             ..TreeOptions::default()
@@ -427,10 +439,9 @@ fn duplicates_output_is_ordered_regardless_of_map_iteration() {
 
 #[test]
 fn inverted_renders_the_dependents_tree() {
-    let (_tmp, cache) = empty_cache();
     let lines = data_lines(render(
         &result(chain_graph()),
-        &cache,
+        &nothing_found(),
         &TreeOptions {
             inverted: true,
             ..TreeOptions::default()
@@ -447,10 +458,9 @@ fn inverted_renders_the_dependents_tree() {
 
 #[test]
 fn inverted_on_an_empty_graph_reports_no_dependencies() {
-    let (_tmp, cache) = empty_cache();
     let output = render(
         &result(Graph::new()),
-        &cache,
+        &nothing_found(),
         &TreeOptions {
             inverted: true,
             ..TreeOptions::default()
@@ -468,10 +478,9 @@ fn inverted_on_an_empty_graph_reports_no_dependencies() {
 
 #[test]
 fn conflicts_outranks_licenses_duplicates_and_inverted() {
-    let (_tmp, cache) = empty_cache();
     let output = render(
         &result(chain_graph()),
-        &cache,
+        &nothing_found(),
         &TreeOptions {
             conflicts: true,
             licenses: true,
@@ -492,13 +501,12 @@ fn conflicts_outranks_licenses_duplicates_and_inverted() {
 
 #[test]
 fn licenses_outranks_duplicates_and_inverted() {
-    let (_tmp, cache) = empty_cache();
     let mut res = result(chain_graph());
     res.artifacts = vec![artifact("com.example", "mid", "2.0.0")];
 
     let lines = data_lines(render(
         &res,
-        &cache,
+        &found("com.example:mid:2.0.0", Licensing::Declared("MIT".to_string())),
         &TreeOptions {
             licenses: true,
             duplicates: true,
@@ -507,5 +515,5 @@ fn licenses_outranks_duplicates_and_inverted() {
         },
     ));
 
-    assert_eq!(lines, ["com.example:mid:2.0.0 — Unknown".to_string()]);
+    assert_eq!(lines, ["com.example:mid:2.0.0 — MIT".to_string()]);
 }

@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- The second level up, reachable only by following the parent's own parent.
      It manages `slf4j-api` at a version the imported BOM disagrees with, which
-     is what pins the precedence between inheritance and an import. -->
+     is what pins the precedence between inheritance and an import, and it is
+     the only POM in the chain that declares a license -- which is where a real
+     project declares one, and the reason `kargo tree --licenses` has to read an
+     effective POM rather than a file. -->
 <project>
   <groupId>com.example</groupId>
   <artifactId>grandparent</artifactId>
   <version>1.0.0</version>
   <packaging>pom</packaging>
+  <licenses>
+    <license>
+      <name>Apache-2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+    </license>
+  </licenses>
   <dependencyManagement>
     <dependencies>
       <dependency>
