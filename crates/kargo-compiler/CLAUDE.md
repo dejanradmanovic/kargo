@@ -3,25 +3,19 @@
 Kotlin compiler invocation, build cache, incremental builds, unit graph, job queue. Gets compiler
 paths from `kargo-toolchain`. See the root `CLAUDE.md` for workspace-wide rules.
 
-## Annotation Processing Smoke Tests
+## Annotation Processing
 
-After **any** change to KSP or KAPT logic — `src/plugins/ksp.rs`, `src/plugins/kapt.rs`,
-`src/plugins/mod.rs`, or `kargo-ops/src/ops_build.rs` — run the end-to-end suite, which
-builds and *runs* the sample projects:
+KSP and KAPT logic — `src/plugins/ksp.rs`, `src/plugins/kapt.rs`, `src/plugins/mod.rs`, and
+`kargo-ops/src/ops_build.rs` — is covered by `e2e_annotation_processing`, which builds and
+*runs* `kapt-sample` (Dagger through KAPT) and `mixed-ap-sample` (KAPT and KSP in one build).
+CI runs it on every pull request, so a break there fails the pull request.
+
+It is opt-in locally because it needs Maven Central, a Kotlin toolchain, and a JDK, and
+`cargo test` alone does not reach this path. To run it, or to drive a sample by hand:
 
 ```bash
-cargo build
 KARGO_E2E=1 cargo test -p kargo-cli --test e2e_annotation_processing
-```
-
-It is opt-in because it needs Maven Central, a Kotlin toolchain, and a JDK; `cargo test`
-alone does not cover this path. Three samples back it: `ksp-sample` (Koin through KSP),
-`kapt-sample` (Dagger through KAPT), and `mixed-ap-sample` (both in one build). To drive
-one by hand:
-
-```bash
 cd tests/projects/kapt-sample && ../../../target/debug/kargo run
 ```
 
-Each must exit 0 and produce the expected output. If one fails, investigate and fix before
-proceeding.
+A sample must exit 0 and produce the expected output.

@@ -3,52 +3,7 @@ description: Rust coding conventions for the Kargo codebase
 globs: ["**/*.rs"]
 ---
 
-# Rust Coding Conventions
-
-## Error Handling
-- Use `thiserror` for error type definitions in library crates
-- Use `miette` for user-facing error reporting with context and help text
-- Never use `.unwrap()` or `.expect()` in library code (crates other than kargo-cli); use `?` or return `Result`
-- In kargo-cli (binary), `.expect()` is acceptable only in `main()` setup code
-- Propagate errors with `?`; add context via `.map_err()` or miette's `.wrap_err()`
-- Every `KargoError` variant carries a `code(...)` and, where there is a next step, a `help(...)`
-  naming it: the file to open, the command to run, the tool that is missing
-- Add a variant when it can say something a generic message cannot; `Generic` is the last resort
-  and no uses of it remain in `crates/*/src`
-- `KargoError::exit_code` maps a failure onto the process exit status, and those codes are a
-  documented interface (see the command reference); classify any new variant there
-
-## Logging and output
-- Use `tracing` macros (`tracing::info!`, `tracing::debug!`, `tracing::warn!`, `tracing::error!`)
-  for diagnostics; the subscriber writes them to stderr
-- Route all user-facing output through `kargo_util::ui`, in library crates and in `kargo-cli`
-  alike — it owns verbosity (`-q`/`-v`), colour (`--color`), and ASCII fallback for glyphs, so a
-  raw `println!` silently opts out of all three
-- `ui::status`/`status_info` for action lines, `ui::status_success`/`status_warn`/`status_error`
-  for terminal states, `ui::note`/`detail` for continuation lines, `ui::data` for pipeable output
-- `ui::data` is the only function that writes to stdout; everything else goes to stderr
-- A glyph marks a command's last line, not every line
-- No raw `println!` remains in `crates/*/src`; a new one is a regression. The exceptions live
-  behind `ui`: `ui::diagnostic` (compiler diagnostics in the shape editors parse) and
-  `ui::relay_stdout`/`relay_stderr` (a child process's own output, passed through untouched)
-
-## API Design
-- Prefer `&str` over `String` in function parameters when ownership is not needed
-- Prefer `&Path` over `PathBuf` in function parameters
-- Use `impl Into<String>` or `impl AsRef<Path>` for builder-pattern APIs
-- Return owned types (`String`, `PathBuf`, `Vec`) from functions
-
-## Types
-- Use `BTreeMap` over `HashMap` when deterministic ordering matters (manifests, lockfiles, serialization)
-- Derive `Debug, Clone, Serialize, Deserialize` on all public data types
-- Use `#[serde(rename_all = "kebab-case")]` for TOML field names matching Kargo.toml conventions
-
-## Testing
-- Unit tests go in the same file as the code they test, inside `#[cfg(test)] mod tests { ... }`
-- Integration tests go in `/tests/` directory
-- Use `assert_eq!` with descriptive messages
-
-## Dependencies
-- All external crate versions are managed in the workspace `[workspace.dependencies]` section
-- Individual crate Cargo.toml files use `.workspace = true` to reference workspace deps
-- Never pin a version in an individual crate's Cargo.toml
+See `## Clean Code` and `## Rust Conventions` in the root `CLAUDE.md` for the size and
+complexity limits, error handling, output through `kargo_util::ui`, API design, types, and
+dependency placement. That file is the source of truth; this one only scopes it to the paths
+above.
