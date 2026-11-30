@@ -383,6 +383,49 @@ fn is_prerelease(version: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn a_candidate_with_no_repositories_to_ask_reports_no_update() {
+        let client = kargo_maven::download::build_client().expect("a client can be built");
+
+        let outcome = newer_version(
+            &client,
+            &[],
+            Candidate {
+                key: "guava".into(),
+                group: "com.google.guava".into(),
+                artifact: "guava".into(),
+                version: "33.0.0".into(),
+                section: "dependencies".into(),
+            },
+            false,
+        )
+        .await
+        .expect("having nowhere to ask is not a failure");
+
+        assert!(
+            outcome.is_none(),
+            "with no repository to answer, the version stands rather than being reported as stale"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_filter_matching_nothing_checks_nothing_at_all() {
+        let manifest = manifest(
+            "[dependencies]
+guava = \"com.google.guava:guava:33.0.0\"
+",
+        );
+
+        let updates = find_updates(&manifest, &options(Some("nonexistent")))
+            .await
+            .expect("checking nothing is not a failure");
+
+        assert!(
+            updates.is_empty(),
+            "a filter naming nothing must reach no repository, which is also why this test needs none"
+        );
+    }
+
     fn options(dep: Option<&str>) -> UpdateOptions {
         UpdateOptions {
             dep: dep.map(Into::into),
