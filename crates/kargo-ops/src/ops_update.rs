@@ -384,49 +384,6 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn an_update_whose_filter_matches_nothing_reports_up_to_date() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        std::fs::write(
-            tmp.path().join("Kargo.toml"),
-            "[package]
-name = \"demo\"
-version = \"0.1.0\"
-kotlin = \"2.3.0\"
-             [dependencies]
-guava = \"com.google.guava:guava:33.0.0\"
-",
-        )
-        .expect("the temp dir is writable");
-
-        // No candidate survives the filter, so nothing is requested and the
-        // manifest is never rewritten -- the whole command runs offline.
-        update(tmp.path(), &options(Some("nonexistent")))
-            .await
-            .expect("finding nothing to update is a success");
-
-        let after = std::fs::read_to_string(tmp.path().join("Kargo.toml")).expect("the manifest is readable");
-        assert!(
-            after.contains("guava:33.0.0"),
-            "a run that found no updates must leave the manifest alone, got:
-{after}"
-        );
-    }
-
-    #[tokio::test]
-    async fn an_update_without_a_manifest_names_the_file() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-
-        let err = update(tmp.path(), &options(None))
-            .await
-            .expect_err("there is no project to update");
-
-        assert!(
-            format!("{err:?}").contains("Kargo.toml"),
-            "the error has to name what is missing, got: {err:?}"
-        );
-    }
-
-    #[tokio::test]
     async fn a_candidate_with_no_repositories_to_ask_reports_no_update() {
         let client = kargo_maven::download::build_client().expect("a client can be built");
 

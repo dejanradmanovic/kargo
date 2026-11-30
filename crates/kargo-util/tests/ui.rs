@@ -8,6 +8,16 @@
 use kargo_util::ui;
 
 #[test]
+fn verbosity_derives_default_as_normal() {
+    assert_eq!(
+        ui::Verbosity::default(),
+        ui::Verbosity::Normal,
+        "the getter below falls back to this, so the derive is what makes an \
+         uninitialised process print normal status output"
+    );
+}
+
+#[test]
 fn the_default_verbosity_is_normal() {
     assert_eq!(
         ui::verbosity(),

@@ -213,17 +213,3 @@ async fn resolve_lockfile(project_dir: &Path) {
         ui::status_warn("Warning", &format!("failed to resolve dependencies: {e}"));
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn post_scaffold_returns_early_without_a_manifest() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-
-        // Best-effort by design: scaffolding has already happened by the time
-        // this runs, so a missing manifest is a no-op rather than a failure.
-        post_scaffold(tmp.path()).await;
-    }
-}

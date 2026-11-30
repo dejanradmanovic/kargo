@@ -39,15 +39,23 @@ crate tests, not test targets. A cross-crate test belongs in the `tests/`
 directory of the crate that owns the entry point; CLI-level behavior goes in
 `crates/kargo-cli/tests/`, which drives the built binary through `assert_cmd`.
 
-Most modules in this workspace are declared `pub mod`, so a `tests/` test can
-reach almost everything. That means the split is about keeping source files
-readable and tests honest about the surface they exercise, not about encapsulation
-the compiler is enforcing for you.
+Visibility is a real constraint here, not a formality. A crate's top-level
+modules are mostly `pub mod`, but the submodules under them usually are not —
+`ops_build/package.rs` and `plugins/ksp/standalone.rs` sit behind a plain
+`mod`, so nothing in them is reachable from `tests/` at any visibility, and
+`kargo-cli` is wholly unreachable because it is a binary. Check how a file's
+module chain is declared before concluding a test could move out of it.
+
+`scripts/check-inline-tests.sh` enforces the rule, against
+`scripts/inline-test-baseline` — one line per file with an inline test mod,
+naming the non-`pub` item that keeps it there. Adding an inline test mod means
+adding a line; widening that item to `pub` fails the check until the file
+either names another private item or moves its tests to `tests/`. The
+`conventions` workflow runs it on every pull request, so the placement rule is
+checked rather than asserted.
 
 Do not convert existing tests as a drive-by. A PR that moves tests and changes
 behavior is one nobody can review — move them in a PR that does nothing else.
-Both conventions are fully converted: nothing in the tree carries a `test_` prefix,
-and every inline test mod left in the tree is one that reaches a private helper.
 
 ## Fixtures
 

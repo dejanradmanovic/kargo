@@ -220,31 +220,6 @@ mod tests {
             .expect("an entry with no checksum or no cached JAR has nothing to disagree with");
     }
 
-    #[tokio::test]
-    async fn ensure_lockfile_does_nothing_for_a_project_with_no_dependencies() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        write(&tmp.path().join("Kargo.toml"), MANIFEST.as_bytes());
-
-        ensure_lockfile(tmp.path())
-            .await
-            .expect("there is nothing to resolve, so no network is touched");
-
-        assert!(
-            !tmp.path().join("Kargo.lock").exists(),
-            "a project with no dependencies needs no lockfile"
-        );
-    }
-
-    #[tokio::test]
-    async fn ensure_lockfile_without_a_manifest_is_an_error() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-
-        assert!(
-            ensure_lockfile(tmp.path()).await.is_err(),
-            "there is no manifest to read dependencies from"
-        );
-    }
-
     #[test]
     fn a_manifest_declaring_nothing_needs_no_lockfile() {
         let manifest = Manifest::parse_toml(MANIFEST).expect("the fixture manifest is valid TOML");

@@ -32,7 +32,8 @@ jobs:
         run: scripts/check-conventional-subject.sh --subject "$PR_TITLE"
 
   # The rules CLAUDE.md states that no lint can express: file length, the
-  # banner ban, the crate dependency direction, and the two error conventions.
+  # banner ban, the crate dependency direction, the two error conventions, and
+  # inline test placement.
   # Here rather than in ci.yml because every one of them reads the tree and
   # compiles nothing, so the whole job is seconds and needs no toolchain.
   #
@@ -59,3 +60,7 @@ jobs:
       - name: Check the error conventions
         if: ${{ !cancelled() }}
         run: scripts/check-error-conventions.sh
+
+      - name: Check inline test placement
+        if: ${{ !cancelled() }}
+        run: scripts/check-inline-tests.sh

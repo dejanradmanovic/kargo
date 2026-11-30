@@ -5,7 +5,7 @@
 //! does not. The manifest edit is the dangerous half — a wrong key corrupts a
 //! file the user wrote by hand — so it is tested against real TOML.
 
-use kargo_ops::ops_update::{apply_updates, dep_filter_matches, render_updates, UpdateEntry};
+use kargo_ops::ops_update::{apply_updates, dep_filter_matches, render_updates, update, UpdateEntry, UpdateOptions};
 use toml_edit::DocumentMut;
 
 fn entry(key: &str, group: &str, artifact: &str, old: &str, new: &str, section: &str) -> UpdateEntry {
@@ -169,6 +169,14 @@ junit = "junit:junit:4.13.1"
 jvm-only = "com.example:jvm-lib:1.0.0"
 "#;
 
+/// `UpdateOptions` carrying just a `--dep` filter; every other field default.
+fn options(dep: Option<&str>) -> UpdateOptions {
+    UpdateOptions {
+        dep: dep.map(Into::into),
+        ..UpdateOptions::default()
+    }
+}
+
 fn apply(updates: &[UpdateEntry]) -> String {
     let mut doc: DocumentMut = MANIFEST.parse().expect("the fixture manifest is valid TOML");
     apply_updates(&mut doc, updates);
@@ -308,4 +316,36 @@ fn several_updates_apply_together() {
 #[test]
 fn applying_no_updates_leaves_the_manifest_byte_identical() {
     assert_eq!(apply(&[]), MANIFEST);
+}
+
+#[tokio::test]
+async fn an_update_whose_filter_matches_nothing_reports_up_to_date() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    std::fs::write(tmp.path().join("Kargo.toml"), MANIFEST).expect("the temp dir is writable");
+
+    // No candidate survives the filter, so nothing is requested and the
+    // manifest is never rewritten — the whole command runs offline.
+    update(tmp.path(), &options(Some("nonexistent")))
+        .await
+        .expect("finding nothing to update is a success");
+
+    let after = std::fs::read_to_string(tmp.path().join("Kargo.toml")).expect("the manifest is readable");
+    assert_eq!(
+        after, MANIFEST,
+        "a run that found no updates must leave the manifest byte-identical"
+    );
+}
+
+#[tokio::test]
+async fn an_update_without_a_manifest_names_the_file() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+    let err = update(tmp.path(), &options(None))
+        .await
+        .expect_err("there is no project to update");
+
+    assert!(
+        format!("{err:?}").contains("Kargo.toml"),
+        "the error has to name what is missing, got: {err:?}"
+    );
 }
