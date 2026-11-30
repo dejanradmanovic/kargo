@@ -1,5 +1,6 @@
 //! Project-local Maven cache management mirroring repository layout.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -7,6 +8,9 @@ use kargo_util::fs::dir_size;
 
 use crate::pom::{self, Pom};
 use crate::repository::MavenRepository;
+
+/// `(group, artifact, version)`: what identifies one cached artifact.
+pub type Coordinate = (String, String, String);
 
 /// Project-local Maven artifact cache at `<project>/.kargo/dependencies/`.
 #[derive(Debug, Clone)]
@@ -136,7 +140,7 @@ impl LocalCache {
     /// `keep` contains `(group, artifact, version)` tuples of artifacts
     /// that should be retained. Everything else gets deleted.
     /// Returns the number of version directories removed.
-    pub fn prune(&self, keep: &std::collections::HashSet<(String, String, String)>) -> u32 {
+    pub fn prune(&self, keep: &HashSet<Coordinate>) -> u32 {
         let mut removed = 0u32;
         if !self.root.is_dir() {
             return removed;
@@ -151,19 +155,12 @@ impl LocalCache {
     }
 }
 
-/// Walk the cache tree to find version directories (leaf dirs containing files)
-/// and remove those not in the `keep` set.
+/// Walk the cache tree, pruning the version directories not in `keep`.
 ///
-/// Cache layout: `<root>/<group-path>/<artifact>/<version>/`
-/// We reconstruct the coordinate by tracking depth from root.
-// #131 baseline, not a reviewed exception: delete with the refactor.
-#[allow(clippy::excessive_nesting)]
-fn collect_version_dirs(
-    root: &Path,
-    current: &Path,
-    keep: &std::collections::HashSet<(String, String, String)>,
-    removed: &mut u32,
-) {
+/// The layout is `<root>/<group-path>/<artifact>/<version>/`, so a directory
+/// holding files is a version directory and the coordinate is read back from
+/// its depth below the root.
+fn collect_version_dirs(root: &Path, current: &Path, keep: &HashSet<Coordinate>, removed: &mut u32) {
     let Ok(entries) = fs::read_dir(current) else {
         return;
     };
@@ -174,40 +171,68 @@ fn collect_version_dirs(
             continue;
         }
 
-        let has_files = fs::read_dir(&path)
-            .map(|rd| rd.flatten().any(|e| e.path().is_file()))
-            .unwrap_or(false);
-
-        if has_files {
-            // This is a version dir: reconstruct group:artifact:version from path
-            if let Some(coord) = reconstruct_coordinate(root, &path) {
-                if !keep.contains(&coord) {
-                    // Only prune if the directory has a JAR (not just a POM).
-                    // The resolver caches POM files for versions that don't
-                    // win "nearest wins"; those POM-only dirs are harmless.
-                    let has_jar = fs::read_dir(&path)
-                        .map(|rd| {
-                            rd.flatten()
-                                .any(|e| e.path().extension().is_some_and(|ext| ext == "jar"))
-                        })
-                        .unwrap_or(false);
-                    if has_jar {
-                        if let Err(e) = fs::remove_dir_all(&path) {
-                            tracing::warn!("Failed to remove pruned cache artifact {}: {e}", path.display());
-                        }
-                        *removed += 1;
-                    }
-                }
+        if holds_a_file(&path) {
+            if prune_version_dir(root, &path, keep) {
+                *removed += 1;
             }
         } else {
             collect_version_dirs(root, &path, keep, removed);
-            // Remove empty parent dirs after pruning children
-            if fs::read_dir(&path).map(|mut rd| rd.next().is_none()).unwrap_or(true) {
-                if let Err(e) = fs::remove_dir(&path) {
-                    tracing::warn!("Failed to remove empty cache directory {}: {e}", path.display());
-                }
-            }
+            remove_if_empty(&path);
         }
+    }
+}
+
+/// Remove one version directory unless something still resolves to it.
+/// Returns whether it was removed.
+///
+/// A directory holding only a POM is left alone: the resolver caches POMs for
+/// versions that lose "nearest wins", and those are harmless.
+fn prune_version_dir(root: &Path, path: &Path, keep: &HashSet<Coordinate>) -> bool {
+    let Some(coordinate) = reconstruct_coordinate(root, path) else {
+        return false;
+    };
+    if keep.contains(&coordinate) || !holds_a_jar(path) {
+        return false;
+    }
+
+    if let Err(e) = fs::remove_dir_all(path) {
+        tracing::warn!("Failed to remove pruned cache artifact {}: {e}", path.display());
+    }
+    true
+}
+
+/// Whether the directory holds any file, which is what marks it as a version
+/// directory rather than a group or artifact level above one.
+fn holds_a_file(dir: &Path) -> bool {
+    fs::read_dir(dir)
+        .map(|entries| entries.flatten().any(|e| e.path().is_file()))
+        .unwrap_or(false)
+}
+
+fn holds_a_jar(dir: &Path) -> bool {
+    fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .any(|e| e.path().extension().is_some_and(|ext| ext == "jar"))
+        })
+        .unwrap_or(false)
+}
+
+/// Remove a group or artifact directory left empty by pruning its children.
+///
+/// A directory that cannot be read is treated as empty, which is what the
+/// removal attempt then reports.
+fn remove_if_empty(dir: &Path) {
+    let empty = fs::read_dir(dir)
+        .map(|mut entries| entries.next().is_none())
+        .unwrap_or(true);
+    if !empty {
+        return;
+    }
+
+    if let Err(e) = fs::remove_dir(dir) {
+        tracing::warn!("Failed to remove empty cache directory {}: {e}", dir.display());
     }
 }
 
@@ -215,7 +240,7 @@ fn collect_version_dirs(
 ///
 /// Path: `<root>/org/jetbrains/kotlin/kotlin-stdlib/2.3.0`
 /// Result: `("org.jetbrains.kotlin", "kotlin-stdlib", "2.3.0")`
-fn reconstruct_coordinate(root: &Path, version_dir: &Path) -> Option<(String, String, String)> {
+fn reconstruct_coordinate(root: &Path, version_dir: &Path) -> Option<Coordinate> {
     let rel = version_dir.strip_prefix(root).ok()?;
     let components: Vec<_> = rel
         .components()
