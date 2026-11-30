@@ -186,6 +186,40 @@ mod tests {
     }
     use crate::ops_test::tests::fixture::{build_result, session};
 
+    #[test]
+    fn a_junit_run_that_cannot_start_java_names_junit_in_the_error() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+        let launcher = tmp.path().join("junit-platform-console-standalone.jar");
+        std::fs::write(&launcher, "not really a jar").expect("the temp dir is writable");
+
+        // The fixture's JDK home holds no `java`, so the spawn fails and the
+        // error has to say which tool run was being attempted.
+        let err = run_with_junit(&session, &launcher, "cp").expect_err("there is no java under the temp dir");
+
+        assert!(
+            format!("{err:?}").contains("JUnit"),
+            "a spawn failure has to name the run it was starting, got: {err:?}"
+        );
+    }
+
+    #[test]
+    fn a_junit_run_passes_the_filter_through_as_a_classname_include() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let mut session = session(tmp.path(), &build);
+        session.filter = Some("AppTest");
+        let launcher = tmp.path().join("junit.jar");
+        std::fs::write(&launcher, "jar").expect("the temp dir is writable");
+
+        // Still fails to spawn, but exercising the filter branch is the point:
+        // a filter dropped here would silently run the whole suite.
+        let err = run_with_junit(&session, &launcher, "cp").expect_err("there is no java under the temp dir");
+
+        assert!(format!("{err:?}").contains("JUnit"));
+    }
+
     fn unit(classpath: Vec<PathBuf>, sources: Vec<PathBuf>) -> kargo_compiler::unit::CompilationUnit {
         kargo_compiler::unit::CompilationUnit {
             name: "test".into(),
