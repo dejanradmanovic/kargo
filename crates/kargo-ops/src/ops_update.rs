@@ -279,7 +279,6 @@ fn find_best_update(current: &str, release: &Option<String>, versions: &[String]
     let current_v = MavenVersion::parse(current);
     let current_major: Option<u64> = current.split('.').next().and_then(|s| s.parse().ok());
 
-    // Filter to candidates that are greater than current
     let mut candidates: Vec<(&str, MavenVersion)> = versions
         .iter()
         .filter_map(|v| {
@@ -307,7 +306,6 @@ fn find_best_update(current: &str, release: &Option<String>, versions: &[String]
         }
     }
 
-    // Also consider release/latest marker if it passes filters
     if let Some(ref r) = release {
         let rv = MavenVersion::parse(r);
         if rv > current_v {

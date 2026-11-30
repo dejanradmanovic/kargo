@@ -208,7 +208,6 @@ fn compute_stale_keys(direct_deps: &[(MavenCoordinate, String)], lockfile: Optio
         None => return stale,
     };
 
-    // Build adjacency list from lockfile
     let mut children: HashMap<String, Vec<String>> = HashMap::new();
     for pkg in &lf.package {
         let key = format!("{}:{}", pkg.group, pkg.name);
@@ -220,19 +219,17 @@ fn compute_stale_keys(direct_deps: &[(MavenCoordinate, String)], lockfile: Optio
         children.insert(key, deps);
     }
 
-    // Find direct deps whose version changed vs lockfile
-    let mut roots: Vec<String> = Vec::new();
+    let mut changed_direct_deps: Vec<String> = Vec::new();
     for (coord, _) in direct_deps {
         let key = format!("{}:{}", coord.group_id, coord.artifact_id);
         let locked_ver = lf.locked_version(&coord.group_id, &coord.artifact_id);
         match locked_ver {
             Some(v) if v == coord.version => {} // unchanged
-            _ => roots.push(key),               // changed or new
+            _ => changed_direct_deps.push(key), // changed or new
         }
     }
 
-    // BFS from changed roots to mark their subtrees stale
-    let mut visit_queue: VecDeque<String> = roots.into_iter().collect();
+    let mut visit_queue: VecDeque<String> = changed_direct_deps.into_iter().collect();
     while let Some(key) = visit_queue.pop_front() {
         if !stale.insert(key.clone()) {
             continue;
@@ -258,7 +255,6 @@ async fn fetch_pom_from_repos(
     artifact: &str,
     version: &str,
 ) -> miette::Result<Option<Pom>> {
-    // Check cache first
     if let Some(pom) = cache.get_pom(group, artifact, version) {
         return Ok(Some(pom));
     }

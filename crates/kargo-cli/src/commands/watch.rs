@@ -60,10 +60,8 @@ pub async fn exec(build_only: bool, verbose: bool) -> Result<()> {
         }
     }
 
-    // Initial cycle
     run_cycle(&cwd, build_only, verbose).await;
 
-    // Watch loop
     loop {
         match rx.recv().await {
             Some(()) => {}

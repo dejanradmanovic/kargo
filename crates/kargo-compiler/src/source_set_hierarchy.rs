@@ -42,55 +42,26 @@ pub struct SourceSetHierarchy {
 impl SourceSetHierarchy {
     /// Build the standard Kotlin hierarchy.
     pub fn standard() -> Self {
-        let mut parent = HashMap::new();
+        /// Each row is one parent and the source sets directly under it, in the
+        /// shape the module header draws. Inverted into child -> parent below,
+        /// which is the direction every lookup goes.
+        const CHILDREN_OF: &[(&str, &[&str])] = &[
+            ("common", &["jvm", "android", "js", "wasmJs", "wasmWasi", "native"]),
+            ("native", &["apple", "linux", "mingw", "androidNative"]),
+            ("apple", &["ios", "macos", "tvos", "watchos"]),
+            ("ios", &["iosArm64", "iosSimulatorArm64", "iosX64"]),
+            ("macos", &["macosArm64", "macosX64"]),
+            ("tvos", &["tvosArm64", "tvosSimulatorArm64"]),
+            ("watchos", &["watchosArm64", "watchosSimulatorArm64"]),
+            ("linux", &["linuxX64", "linuxArm64"]),
+            ("mingw", &["mingwX64"]),
+            ("androidNative", &["androidNativeArm64", "androidNativeX64"]),
+        ];
 
-        // Direct children of commonMain
-        parent.insert("jvm", "common");
-        parent.insert("android", "common");
-        parent.insert("js", "common");
-        parent.insert("wasmJs", "common");
-        parent.insert("wasmWasi", "common");
-        parent.insert("native", "common");
-
-        // nativeMain subtree
-        parent.insert("apple", "native");
-        parent.insert("linux", "native");
-        parent.insert("mingw", "native");
-        parent.insert("androidNative", "native");
-
-        // appleMain subtree
-        parent.insert("ios", "apple");
-        parent.insert("macos", "apple");
-        parent.insert("tvos", "apple");
-        parent.insert("watchos", "apple");
-
-        // Leaf targets under ios
-        parent.insert("iosArm64", "ios");
-        parent.insert("iosSimulatorArm64", "ios");
-        parent.insert("iosX64", "ios");
-
-        // Leaf targets under macos
-        parent.insert("macosArm64", "macos");
-        parent.insert("macosX64", "macos");
-
-        // Leaf targets under tvos
-        parent.insert("tvosArm64", "tvos");
-        parent.insert("tvosSimulatorArm64", "tvos");
-
-        // Leaf targets under watchos
-        parent.insert("watchosArm64", "watchos");
-        parent.insert("watchosSimulatorArm64", "watchos");
-
-        // Leaf targets under linux
-        parent.insert("linuxX64", "linux");
-        parent.insert("linuxArm64", "linux");
-
-        // Leaf targets under mingw
-        parent.insert("mingwX64", "mingw");
-
-        // Leaf targets under androidNative
-        parent.insert("androidNativeArm64", "androidNative");
-        parent.insert("androidNativeX64", "androidNative");
+        let parent = CHILDREN_OF
+            .iter()
+            .flat_map(|(parent, children)| children.iter().map(move |child| (*child, *parent)))
+            .collect();
 
         Self { parent }
     }

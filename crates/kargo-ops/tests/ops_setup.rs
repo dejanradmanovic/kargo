@@ -3,12 +3,13 @@
 //! The decisions behind them -- whether a manifest declares anything to
 //! resolve, whether a lockfile is stale, which JDK satisfies a target -- are
 //! private to `lockfile` and `preflight` and are tested where they live. What
-//! is left for this tier is the three public entry points and the branches
-//! they take when a project is missing or has nothing to set up.
+//! is left for this tier is the public entry points: the branches they take
+//! when a project is missing or has nothing to set up, and the lines the
+//! preflight summary reports.
 
 use std::path::PathBuf;
 
-use kargo_ops::ops_setup::{ensure_lockfile, post_scaffold, print_preflight_summary, PreflightResult};
+use kargo_ops::ops_setup::{ensure_lockfile, post_scaffold, preflight_summary_lines, PreflightResult};
 use kargo_toolchain::discovery::ToolchainPaths;
 use kargo_toolchain::sdk;
 
@@ -68,15 +69,22 @@ async fn post_scaffold_returns_early_without_a_manifest() {
 }
 
 #[test]
-fn print_preflight_summary_handles_a_jvm_only_result() {
-    // `ui::note` writes to stderr, so this asserts only that every branch
-    // formats without panicking.
-    print_preflight_summary(&preflight_result());
+fn a_jvm_only_summary_reports_the_toolchain_and_the_jdk_and_nothing_else() {
+    let lines = preflight_summary_lines(&preflight_result());
+
+    assert_eq!(
+        lines,
+        vec![
+            format!("Kotlin 2.3.0 at {}", PathBuf::from("/kotlin/2.3.0").display()),
+            format!("JDK 21 at {} (java-target: 21)", PathBuf::from("/jdk/21").display()),
+        ],
+        "a project needing no SDK must not be told about Android or Xcode"
+    );
 }
 
 #[test]
-fn print_preflight_summary_handles_android_and_xcode() {
-    print_preflight_summary(&PreflightResult {
+fn an_android_and_apple_summary_names_the_installed_platforms_and_the_xcode_version() {
+    let lines = preflight_summary_lines(&PreflightResult {
         android_sdk: Some(sdk::AndroidSdkInfo {
             home: PathBuf::from("/android-sdk"),
             has_cmdline_tools: true,
@@ -89,11 +97,20 @@ fn print_preflight_summary_handles_android_and_xcode() {
         }),
         ..preflight_result()
     });
+
+    assert!(
+        lines.iter().any(|l| l.contains("(platforms: 34, 35)")),
+        "every installed platform is listed, in order: {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.starts_with("Xcode unknown at")),
+        "an Xcode whose version would not read is still reported as present: {lines:?}"
+    );
 }
 
 #[test]
-fn print_preflight_summary_handles_an_android_sdk_with_no_platforms() {
-    print_preflight_summary(&PreflightResult {
+fn an_android_sdk_with_no_platforms_says_none_rather_than_staying_silent() {
+    let lines = preflight_summary_lines(&PreflightResult {
         android_sdk: Some(sdk::AndroidSdkInfo {
             home: PathBuf::from("/android-sdk"),
             has_cmdline_tools: false,
@@ -102,4 +119,9 @@ fn print_preflight_summary_handles_an_android_sdk_with_no_platforms() {
         }),
         ..preflight_result()
     });
+
+    assert!(
+        lines.iter().any(|l| l.contains("(platforms: none)")),
+        "this is the state the build is about to fail on, so an empty list must read as empty: {lines:?}"
+    );
 }

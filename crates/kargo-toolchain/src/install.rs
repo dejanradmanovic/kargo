@@ -56,7 +56,6 @@ pub async fn install_kotlin(version: &KotlinVersion, mirror: Option<&str>) -> mi
         }
     }
 
-    // Extract
     ui::status("Extracting", "archive");
     kargo_util::fs::ensure_dir(&toolchains_dir()).map_err(KargoError::Io)?;
     extract_zip(&zip_path, &dest)?;
@@ -80,7 +79,6 @@ pub fn uninstall_kotlin(version: &KotlinVersion) -> miette::Result<()> {
     }
     fs::remove_dir_all(&dir).map_err(KargoError::Io)?;
 
-    // Clear default if it pointed to this version
     if get_default().as_ref() == Some(version) {
         if let Err(e) = fs::remove_file(default_marker_path()) {
             tracing::warn!("Failed to remove default Kotlin marker file: {e}");
@@ -159,7 +157,8 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> miette::Result<()> {
             })?;
             std::io::Write::write_all(&mut out, &buf).map_err(KargoError::Io)?;
 
-            // Preserve executable bit on Unix
+            // Without this the unpacked `kotlinc` launcher is not executable,
+            // and the install succeeds into a toolchain that cannot run.
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;

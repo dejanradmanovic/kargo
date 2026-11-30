@@ -230,8 +230,11 @@ fn xcode_discovery_is_none_off_macos() {
 }
 
 #[test]
-fn the_instruction_helpers_format_without_panicking() {
-    // Both write to stderr through `ui::note`; there is nothing to assert
-    // beyond every line being formattable.
-    sdk::print_xcode_instructions();
+fn the_xcode_instructions_name_the_command_line_route() {
+    let lines = sdk::xcode_instructions();
+
+    assert!(
+        lines.iter().any(|l| l.contains("xcode-select --install")),
+        "the only route a user can take without leaving the terminal: {lines:?}"
+    );
 }

@@ -338,15 +338,28 @@ fn android_cmdline_tools_url() -> miette::Result<String> {
 
 fn print_android_sdk_instructions(compile_sdk: u32) {
     ui::blank();
-    ui::note("To install the Android SDK manually:");
-    ui::note("  1. Download command-line tools from https://developer.android.com/studio#command-tools");
-    ui::note("  2. Extract to a directory (e.g. ~/Android/Sdk/)");
-    ui::note("  3. Set ANDROID_HOME to that directory");
-    ui::note("  4. Run:");
-    ui::note(&format!(
-        "       sdkmanager \"platforms;android-{compile_sdk}\" \"build-tools;{DEFAULT_BUILD_TOOLS_VERSION}\" \"platform-tools\""
-    ));
+    for line in android_sdk_instructions(compile_sdk) {
+        ui::note(&line);
+    }
     ui::blank();
+}
+
+/// The manual-install steps, ending with the `sdkmanager` line to paste.
+///
+/// That last line is the one worth getting right: it names the platform the
+/// project compiles against and the build-tools version Kargo expects, so a
+/// user who follows it ends up with the components the build will look for.
+fn android_sdk_instructions(compile_sdk: u32) -> Vec<String> {
+    vec![
+        "To install the Android SDK manually:".to_string(),
+        "  1. Download command-line tools from https://developer.android.com/studio#command-tools".to_string(),
+        "  2. Extract to a directory (e.g. ~/Android/Sdk/)".to_string(),
+        "  3. Set ANDROID_HOME to that directory".to_string(),
+        "  4. Run:".to_string(),
+        format!(
+            "       sdkmanager \"platforms;android-{compile_sdk}\" \"build-tools;{DEFAULT_BUILD_TOOLS_VERSION}\" \"platform-tools\""
+        ),
+    ]
 }
 
 fn dirs_home() -> Option<PathBuf> {
@@ -510,8 +523,17 @@ mod tests {
     }
 
     #[test]
-    fn the_instruction_helper_formats_without_panicking() {
-        // Writes to stderr through `ui::note`; there is nothing else to assert.
-        print_android_sdk_instructions(35);
+    fn the_instructions_end_with_a_runnable_sdkmanager_line() {
+        let steps = android_sdk_instructions(34);
+
+        let command = steps.last().expect("the steps end with the command to run");
+        assert!(
+            command.contains("\"platforms;android-34\""),
+            "the line has to install the platform the project compiles against: {command}"
+        );
+        assert!(
+            command.contains(&format!("\"build-tools;{DEFAULT_BUILD_TOOLS_VERSION}\"")),
+            "a user who pastes this must end up with the build-tools Kargo looks for: {command}"
+        );
     }
 }

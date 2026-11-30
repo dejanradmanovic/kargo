@@ -24,7 +24,8 @@ pub async fn lock(project_root: &Path, verbose: bool) -> miette::Result<()> {
     let sp = spinner("Resolving dependencies...");
     let client = download::build_client()?;
 
-    // Force fresh resolution (no lockfile fast-path)
+    // `lockfile: None` on purpose: `kargo lock` exists to rebuild the file,
+    // so taking its own fast-path would make it a no-op.
     let result = resolver::resolve(&resolver::Request {
         manifest: &manifest,
         repos: &repos,
@@ -39,7 +40,6 @@ pub async fn lock(project_root: &Path, verbose: bool) -> miette::Result<()> {
         ui::diagnostic(result.conflicts.to_string().trim_end());
     }
 
-    // Compute checksums from cached JARs in parallel
     let jar_entries: Vec<_> = result
         .artifacts
         .iter()

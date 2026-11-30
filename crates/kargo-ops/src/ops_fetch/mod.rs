@@ -146,7 +146,6 @@ pub fn collect_declared_deps(manifest: &Manifest) -> Vec<(String, String, String
         }
     }
 
-    // Include KSP and KAPT processor dependencies
     for dep in manifest.ksp.values() {
         if let Some(t) = extract(dep) {
             declared.push(t);

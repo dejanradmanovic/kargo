@@ -1,4 +1,7 @@
 //! SDK detection and installation: JDK, Android SDK, Xcode.
+//!
+//! The archive extraction helpers here are shared by the `jdk` and
+//! `android` submodules, which both unpack a vendor download.
 
 mod android;
 mod jdk;
@@ -7,8 +10,6 @@ mod xcode;
 pub use android::*;
 pub use jdk::*;
 pub use xcode::*;
-
-// Shared archive extraction helpers used by jdk and android submodules.
 
 use std::fs;
 use std::path::Path;

@@ -80,7 +80,6 @@ impl DependencyGraph {
             None => return output,
         };
 
-        // Collect all leaf/non-root nodes and show their reverse chains
         let mut nodes: Vec<(NodeIndex, &ResolvedNode)> = self
             .graph
             .node_indices()

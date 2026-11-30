@@ -126,8 +126,6 @@ fn parse_processor(name: &str, dep: &Dependency, kind: ProcessorKind) -> Option<
     }
 }
 
-// Shared utilities
-
 /// Download a single Maven JAR if not already cached.
 pub async fn ensure_maven_jar(
     cache: &LocalCache,

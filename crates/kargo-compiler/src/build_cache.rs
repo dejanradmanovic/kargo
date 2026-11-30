@@ -58,7 +58,6 @@ impl BuildCache {
     pub fn put(&self, fp: &Fingerprint, classes_dir: &Path) -> miette::Result<()> {
         let entry_dir = self.entry_dir(fp);
 
-        // If replacing an existing entry, subtract its size first
         if entry_dir.exists() {
             let old_size = dir_size(&entry_dir);
             if let Err(e) = fs::remove_dir_all(&entry_dir) {
@@ -189,7 +188,7 @@ impl BuildCache {
             })
             .collect();
 
-        // Sort oldest first (LRU eviction)
+        // Eviction is LRU, and the timestamp marker is what orders it.
         dirs.sort_by_key(|(_, ts)| *ts);
 
         for (dir, _) in &dirs {
@@ -203,7 +202,6 @@ impl BuildCache {
             current_size = current_size.saturating_sub(entry_size);
         }
 
-        // Sync the tracked size after eviction
         self.write_tracked_size(current_size);
     }
 }
@@ -299,13 +297,23 @@ mod tests {
         let fp = Fingerprint { hash: "rebuild".into() };
         cache.put(&fp, &src_dir).unwrap();
 
-        // Corrupt the size file
-        cache.write_tracked_size(999999);
-        assert_eq!(cache.read_tracked_size(), Some(999999));
+        /// Far larger than the one small entry above, which is what makes a
+        /// recovered total recognisable from the stale one.
+        const STALE_TOTAL: u64 = 999_999;
 
-        // Rebuild should fix it
-        let correct = cache.rebuild_size();
-        assert!(correct < 999999);
-        assert_eq!(cache.read_tracked_size(), Some(correct));
+        cache.write_tracked_size(STALE_TOTAL);
+        assert_eq!(cache.read_tracked_size(), Some(STALE_TOTAL));
+
+        let recovered = cache.rebuild_size();
+
+        assert!(
+            recovered < STALE_TOTAL,
+            "the total is recomputed from the entries on disk, not trusted: {recovered}"
+        );
+        assert_eq!(
+            cache.read_tracked_size(),
+            Some(recovered),
+            "the recomputed total has to be written back, or the next build reads the stale one"
+        );
     }
 }

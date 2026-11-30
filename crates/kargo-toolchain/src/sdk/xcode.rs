@@ -50,10 +50,23 @@ pub fn discover_xcode() -> Option<XcodeInfo> {
 /// Print instructions for installing Xcode.
 pub fn print_xcode_instructions() {
     ui::blank();
-    ui::note("Xcode is required for iOS/macOS targets.");
-    ui::note("Install options:");
-    ui::note("  - Full Xcode: download from the Mac App Store");
-    ui::note("  - Command-line tools only: xcode-select --install");
-    ui::note("  - Downloads: https://developer.apple.com/download/all/");
+    for line in xcode_instructions() {
+        ui::note(line);
+    }
     ui::blank();
+}
+
+/// Why Xcode is needed and the ways to get it.
+///
+/// The command-line tools route is the one that matters: it is the only option
+/// a user can act on without leaving the terminal, and a build that stops here
+/// is one `xcode-select --install` away from continuing.
+pub fn xcode_instructions() -> &'static [&'static str] {
+    &[
+        "Xcode is required for iOS/macOS targets.",
+        "Install options:",
+        "  - Full Xcode: download from the Mac App Store",
+        "  - Command-line tools only: xcode-select --install",
+        "  - Downloads: https://developer.apple.com/download/all/",
+    ]
 }

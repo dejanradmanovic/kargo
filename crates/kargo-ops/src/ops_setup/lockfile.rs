@@ -94,7 +94,6 @@ fn verify_cached_checksums(project_dir: &Path, lockfile: &kargo_core::lockfile::
         tasks.push((key, jar_path, expected));
     }
 
-    // Hash JARs in parallel using thread scope with streaming hashing
     let results: Vec<miette::Result<()>> = std::thread::scope(|s| {
         let handles: Vec<_> = tasks
             .iter()
