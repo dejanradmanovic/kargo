@@ -90,16 +90,16 @@ impl BuildContext {
         let dirs = Directories::create(project_dir, &target, &profile_name)?;
         let config = crate::ops_setup::load_config();
 
-        let env = BuildEnv::new(
-            &manifest,
-            project_dir,
-            &dirs.build,
-            target.kebab_name(),
-            &profile_name,
-            &preflight.toolchain.version.to_string(),
-            &preflight.toolchain.home,
-            config.build.jobs,
-        );
+        let env = BuildEnv::new(&kargo_compiler::env::BuildFacts {
+            manifest: &manifest,
+            project_root: project_dir,
+            build_dir: &dirs.build,
+            target_name: target.kebab_name(),
+            profile: &profile_name,
+            kotlin_version: &preflight.toolchain.version.to_string(),
+            toolchain_dir: &preflight.toolchain.home,
+            jobs: config.build.jobs,
+        });
 
         Ok(BuildContext {
             project_dir: project_dir.to_path_buf(),

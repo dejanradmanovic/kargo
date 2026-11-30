@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use kargo_compiler::argfile;
 use kargo_compiler::dispatch::TargetCompiler;
-use kargo_compiler::env::BuildEnv;
+use kargo_compiler::env::{BuildEnv, BuildFacts};
 use kargo_compiler::kotlinc::{self, JvmCompiler};
 use kargo_compiler::unit::CompilationUnit;
 use kargo_core::manifest::Manifest;
@@ -137,16 +137,16 @@ fn the_jvm_backend_spawns_the_launcher_with_only_an_argfile() {
 
     let manifest =
         Manifest::parse_toml("[package]\nname = \"sample\"\nversion = \"0.1.0\"\nkotlin = \"2.2.21\"\n").unwrap();
-    let env = BuildEnv::new(
-        &manifest,
-        dir.path(),
-        &build_dir,
-        "jvm",
-        "dev",
-        "2.2.21",
-        &kotlin_home,
-        1,
-    );
+    let env = BuildEnv::new(&BuildFacts {
+        manifest: &manifest,
+        project_root: dir.path(),
+        build_dir: &build_dir,
+        target_name: "jvm",
+        profile: "dev",
+        kotlin_version: "2.2.21",
+        toolchain_dir: &kotlin_home,
+        jobs: 1,
+    });
 
     let output = compiler.compile(&unit, &env).unwrap();
     assert!(output.success, "{:?}", output.diagnostics);
