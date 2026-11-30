@@ -8,4 +8,3 @@
 485 crates/kargo-toolchain/src/sdk/jdk.rs
 482 crates/kargo-core/src/manifest.rs
 454 crates/kargo-ops/src/ops_self_update.rs
-414 crates/kargo-ops/src/ops_fetch.rs
