@@ -177,18 +177,13 @@ pub async fn cmd_update(pkg_version: &str, check_only: bool) -> Result<()> {
 
 /// Rewrite the completion scripts `kargo completions --install` put on disk.
 ///
-/// Silent when none were installed, and never fatal: the new binary is already
-/// in place by the time this runs, so a script that could not be rewritten
-/// leaves stale completions rather than a failed upgrade.
+/// The binary that just replaced this process is the one asked for them: a
+/// completion script describes a command surface, and this process knows only
+/// the surface it was compiled with. Never fatal, and silent when no
+/// completions were installed -- `ops_completions::refresh` decides both.
 fn refresh_completions() {
-    let Ok(kargo) = std::env::current_exe() else {
-        return;
-    };
-
-    match ops_completions::refresh(&kargo) {
-        Ok(shells) if shells.is_empty() => {}
-        Ok(shells) => ui::note(&format!("refreshed completions for {}", shells.join(", "))),
-        Err(report) => ui::status_warn("Warning", &format!("completions not refreshed: {report}")),
+    if let Ok(kargo) = std::env::current_exe() {
+        ops_completions::refresh(&kargo);
     }
 }
 

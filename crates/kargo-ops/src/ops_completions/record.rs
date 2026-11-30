@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use kargo_util::errors::KargoError;
 
+use super::fs_error;
+
 const HEADER: &str = "# Written by `kargo completions --install`, and rewritten by\n\
                       # `kargo self update`. Delete a line to stop refreshing that shell.\n\n";
 
@@ -35,9 +37,7 @@ pub fn load(file: &Path) -> miette::Result<Installed> {
         return Ok(Installed::default());
     }
 
-    let content = std::fs::read_to_string(file).map_err(|e| KargoError::Fs {
-        message: format!("failed to read {}: {e}", file.display()),
-    })?;
+    let content = std::fs::read_to_string(file).map_err(|e| fs_error("read", file, &e))?;
 
     toml::from_str(&content).map_err(|e| {
         KargoError::Config {
@@ -60,14 +60,10 @@ pub fn remember(file: &Path, shell: &str) -> miette::Result<()> {
     })?;
 
     if let Some(dir) = file.parent() {
-        kargo_util::fs::ensure_dir(dir).map_err(|e| KargoError::Fs {
-            message: format!("failed to create {}: {e}", dir.display()),
-        })?;
+        kargo_util::fs::ensure_dir(dir).map_err(|e| fs_error("create", dir, &e))?;
     }
 
-    std::fs::write(file, format!("{HEADER}{body}")).map_err(|e| KargoError::Fs {
-        message: format!("failed to write {}: {e}", file.display()),
-    })?;
+    std::fs::write(file, format!("{HEADER}{body}")).map_err(|e| fs_error("write", file, &e))?;
 
     Ok(())
 }
@@ -123,6 +119,27 @@ mod tests {
             BTreeSet::from(["bash".to_string(), "zsh".to_string()]),
             "reinstalling a shell should not add a second line, and must not drop another shell"
         );
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_read_or_written_names_the_file() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let in_the_way = tmp.path().join("not-a-directory");
+        std::fs::write(&in_the_way, "").expect("the temp dir is writable");
+
+        // A directory stands in for every reason the real path might refuse:
+        // the record lives in `KARGO_HOME`, which a user can point anywhere.
+        let unreadable = load(tmp.path()).expect_err("a directory is not a record");
+        let unwritable = remember(tmp.path(), "bash").expect_err("a directory cannot hold the record");
+        let no_directory =
+            remember(&in_the_way.join("completions.toml"), "bash").expect_err("a file cannot hold a directory");
+
+        for err in [unreadable, unwritable, no_directory] {
+            assert!(
+                err.to_string().contains(&tmp.path().display().to_string()),
+                "the path is the whole diagnosis for a record Kargo could not touch: {err}"
+            );
+        }
     }
 
     #[test]

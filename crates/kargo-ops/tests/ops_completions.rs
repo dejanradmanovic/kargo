@@ -20,12 +20,22 @@ fn kargo_home() -> &'static Path {
     .path()
 }
 
-/// `KARGO_HOME` is one variable for the whole process, and the empty-record
-/// test has to point it somewhere nothing was installed, so the tests here
-/// take turns rather than reading each other's directory.
+/// `KARGO_HOME` is one variable for the whole process, and the refresh tests
+/// have to point it at directories of their own, so the tests here take turns
+/// rather than reading each other's.
 fn exclusive() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Run `body` against a `KARGO_HOME` of its own, restoring the shared one.
+///
+/// Caller holds [`exclusive`]: this is process-wide state.
+fn with_kargo_home<T>(home: &tempfile::TempDir, body: impl FnOnce() -> T) -> T {
+    std::env::set_var("KARGO_HOME", home.path());
+    let outcome = body();
+    std::env::set_var("KARGO_HOME", kargo_home());
+    outcome
 }
 
 #[test]
@@ -84,17 +94,34 @@ fn a_shell_kargo_has_no_location_for_is_a_usage_error() {
 #[test]
 fn refreshing_with_nothing_installed_does_nothing() {
     let _guard = exclusive();
-    let home = kargo_home();
 
     // An empty record is the state `kargo self update` meets on the machine of
     // everyone who never ran `--install`, so it needs a KARGO_HOME of its own.
-    let empty = tempfile::tempdir().expect("a temp dir is available");
-    std::env::set_var("KARGO_HOME", empty.path());
-    let refreshed = ops_completions::refresh(Path::new("kargo"));
-    std::env::set_var("KARGO_HOME", home);
+    let refreshed = with_kargo_home(&tempfile::tempdir().expect("a temp dir is available"), || {
+        ops_completions::refresh(Path::new("kargo"))
+    });
 
     assert!(
-        refreshed.expect("a missing record is not a failure").is_empty(),
-        "`self update` must not grow a line for a feature the user never used"
+        refreshed.is_empty(),
+        "`self update` must not grow a line for a feature the user never used: {refreshed:?}"
+    );
+}
+
+#[test]
+fn a_record_that_does_not_parse_does_not_fail_the_update() {
+    let _guard = exclusive();
+    let home = tempfile::tempdir().expect("a temp dir is available");
+    std::fs::write(
+        home.path().join("completions.toml"),
+        "shells = \"bash\"
+",
+    )
+    .expect("the temp dir is writable");
+
+    let refreshed = with_kargo_home(&home, || ops_completions::refresh(Path::new("kargo")));
+
+    assert!(
+        refreshed.is_empty(),
+        "the binary is already installed by the time a refresh runs, so a record          nobody can read is a warning and not a failed upgrade: {refreshed:?}"
     );
 }

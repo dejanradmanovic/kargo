@@ -37,12 +37,23 @@ pub fn install(shell: &str, script: &str) -> miette::Result<Location> {
 /// process doing the updating knows only the surface it was compiled with -- so
 /// re-invoking the new binary is the mechanism here, not a shortcut.
 ///
-/// Returns the shells rewritten, empty when nothing was ever installed.
-pub fn refresh(kargo: &Path) -> miette::Result<Vec<String>> {
-    Ok(reinstall(kargo, &record::load(&record::path())?.shells))
+/// Returns the shells rewritten, empty when nothing was ever installed -- which
+/// is also when it says nothing at all, since `self update` must not grow a
+/// line for a feature the user never used.
+///
+/// An unreadable record is a warning for the same reason a failed shell is.
+pub fn refresh(kargo: &Path) -> Vec<String> {
+    match record::load(&record::path()) {
+        Ok(installed) => reinstall(kargo, &installed.shells),
+        Err(report) => {
+            ui::status_warn("Warning", &format!("completions not refreshed: {report}"));
+            Vec::new()
+        }
+    }
 }
 
-/// Reinstall for each shell, warning rather than stopping on one that fails.
+/// Reinstall for each shell, warning rather than stopping on one that fails,
+/// and reporting the ones that worked.
 ///
 /// This runs after the new binary is already in place, so a shell that fails
 /// here costs stale completions and nothing else -- not a reason to report an
@@ -55,6 +66,10 @@ fn reinstall(kargo: &Path, shells: &BTreeSet<String>) -> Vec<String> {
             Ok(()) => refreshed.push(shell.clone()),
             Err(report) => ui::status_warn("Warning", &format!("{shell} completions not refreshed: {report}")),
         }
+    }
+
+    if !refreshed.is_empty() {
+        ui::note(&format!("refreshed completions for {}", refreshed.join(", ")));
     }
 
     refreshed
@@ -88,16 +103,23 @@ fn first_line(stderr: &str) -> String {
 
 fn write(path: &Path, script: &str) -> miette::Result<()> {
     if let Some(dir) = path.parent() {
-        kargo_util::fs::ensure_dir(dir).map_err(|e| KargoError::Fs {
-            message: format!("failed to create {}: {e}", dir.display()),
-        })?;
+        kargo_util::fs::ensure_dir(dir).map_err(|e| fs_error("create", dir, &e))?;
     }
 
-    std::fs::write(path, script).map_err(|e| KargoError::Fs {
-        message: format!("failed to write {}: {e}", path.display()),
-    })?;
+    std::fs::write(path, script).map_err(|e| fs_error("write", path, &e))?;
 
     Ok(())
+}
+
+/// A filesystem failure, named by what was attempted and on which path.
+///
+/// One helper rather than a `map_err` body per call site: installing a script
+/// touches four paths across this module and its record, and every one of them
+/// has the same thing to say about a failure.
+fn fs_error(action: &str, path: &Path, cause: &std::io::Error) -> KargoError {
+    KargoError::Fs {
+        message: format!("failed to {action} {}: {cause}", path.display()),
+    }
 }
 
 #[cfg(test)]
@@ -179,6 +201,34 @@ mod tests {
             "# script\n",
             "the completion directory does not exist on a fresh machine, so installing has to create it"
         );
+    }
+
+    #[test]
+    fn a_script_that_cannot_be_written_names_the_path() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let in_the_way = tmp.path().join("not-a-directory");
+        std::fs::write(&in_the_way, "").expect("the temp dir is writable");
+
+        let no_directory = write(
+            &in_the_way.join("completions").join("kargo"),
+            "# script
+",
+        )
+        .expect_err("a file cannot hold a directory");
+        let no_file = write(
+            tmp.path(),
+            "# script
+",
+        )
+        .expect_err("a directory cannot hold a script");
+
+        for err in [no_directory, no_file] {
+            assert!(
+                err.to_string().contains("not-a-directory")
+                    || err.to_string().contains(&tmp.path().display().to_string()),
+                "a user told only that installing failed cannot fix the path: {err}"
+            );
+        }
     }
 
     #[test]
