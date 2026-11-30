@@ -175,3 +175,42 @@ fn the_reported_size_grows_with_what_is_cached() {
         "`kargo cache stats` reports this number, so it has to track contents"
     );
 }
+
+#[test]
+fn a_stray_file_in_the_cache_root_is_left_alone() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let cache = cache_in(tmp.path());
+    cache_file(&cache, "org.example", "lib", "1.0.0", "lib-1.0.0.jar");
+    let stray = tmp.path().join(".cache-lock");
+    std::fs::write(&stray, "held").expect("the temp file is writable");
+
+    let removed = cache.prune(&HashSet::new());
+
+    assert_eq!(removed, 1, "only the artifact directory is a prune candidate");
+    assert!(
+        stray.is_file(),
+        "a file beside the group directories is not an artifact, and the walk has to step over it"
+    );
+}
+
+#[test]
+fn a_directory_too_shallow_to_be_a_coordinate_is_left_alone() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let cache = cache_in(tmp.path());
+    // `<root>/orphan/stray.jar` is two components, where a coordinate needs at
+    // least three: group, artifact, version.
+    let orphan = tmp.path().join("orphan");
+    std::fs::create_dir_all(&orphan).expect("the temp dir is writable");
+    std::fs::write(orphan.join("stray.jar"), [7u8; 512]).expect("the temp file is writable");
+
+    let removed = cache.prune(&HashSet::new());
+
+    assert_eq!(
+        removed, 0,
+        "nothing in the cache resolves to a coordinate, so nothing is pruned"
+    );
+    assert!(
+        orphan.join("stray.jar").is_file(),
+        "a JAR whose path names no coordinate must survive: deleting it would be guesswork"
+    );
+}
