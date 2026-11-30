@@ -4,11 +4,14 @@
 //! - **JVM-only**: `src/main/kotlin/`, `src/test/kotlin/`
 //! - **KMP (multiplatform)**: `src/commonMain/kotlin/`, `src/jvmMain/kotlin/`, etc.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use kargo_core::manifest::Manifest;
 use kargo_core::source_set::SourceSet;
 use kargo_core::target::KotlinTarget;
+
+use crate::source_set_hierarchy::SourceSetHierarchy;
 
 /// Collected source sets for a project, split into main and test groups.
 #[derive(Debug)]
@@ -46,92 +49,91 @@ fn discover_single_target(src: &Path) -> DiscoveredSources {
     }
 }
 
-// #131 baseline, not a reviewed exception: delete with the refactor.
-#[allow(clippy::too_many_lines)]
+/// The KMP source-set tree as it is built up.
+///
+/// Every name is added at most once: an intermediate like `apple` is shared by
+/// several leaf targets, and each leaf asks for the ones it sits under.
+struct Kmp<'a> {
+    src: &'a Path,
+    hierarchy: SourceSetHierarchy,
+    main: Vec<SourceSet>,
+    test: Vec<SourceSet>,
+    added_main: HashSet<String>,
+    added_test: HashSet<String>,
+}
+
+impl<'a> Kmp<'a> {
+    /// A tree holding only `commonMain` and `commonTest`, which every KMP
+    /// project has whether or not its directories exist yet.
+    fn new(src: &'a Path) -> Self {
+        Self {
+            src,
+            hierarchy: SourceSetHierarchy::standard(),
+            main: vec![SourceSet::new("commonMain", src.to_path_buf())],
+            test: vec![SourceSet::new("commonTest", src.to_path_buf()).with_depends_on("commonMain")],
+            added_main: HashSet::from(["common".to_string()]),
+            added_test: HashSet::from(["common".to_string()]),
+        }
+    }
+
+    /// Add `<name>Main` and `<name>Test`, each at most once.
+    ///
+    /// A test set depends on both its parent's test set and its own main set,
+    /// which is what lets a test see the target's own declarations as well as
+    /// the shared ones.
+    fn add(&mut self, name: &str) {
+        let parent = self.parent_of(name);
+
+        if self.added_main.insert(name.to_string()) {
+            self.main.push(
+                SourceSet::new(format!("{name}Main"), self.src.to_path_buf()).with_depends_on(format!("{parent}Main")),
+            );
+        }
+        if self.added_test.insert(name.to_string()) {
+            self.test.push(
+                SourceSet::new(format!("{name}Test"), self.src.to_path_buf())
+                    .with_depends_on(format!("{parent}Test"))
+                    .with_depends_on(format!("{name}Main")),
+            );
+        }
+    }
+
+    /// The name's parent in the standard hierarchy, or `common` at the top.
+    fn parent_of(&self, name: &str) -> &'static str {
+        self.hierarchy.ancestors_of(name).first().copied().unwrap_or("common")
+    }
+
+    fn finish(self) -> DiscoveredSources {
+        DiscoveredSources {
+            main_sources: self.main,
+            test_sources: self.test,
+        }
+    }
+}
+
 fn discover_kmp(src: &Path, manifest: &Manifest) -> DiscoveredSources {
-    use crate::source_set_hierarchy::SourceSetHierarchy;
+    let mut kmp = Kmp::new(src);
 
-    let hierarchy = SourceSetHierarchy::standard();
-    let mut main_sources = Vec::new();
-    let mut test_sources = Vec::new();
-    let mut added_main = std::collections::HashSet::new();
-    let mut added_test = std::collections::HashSet::new();
-
-    // Always include commonMain/commonTest
-    main_sources.push(SourceSet::new("commonMain", src.to_path_buf()));
-    added_main.insert("common".to_string());
-
-    test_sources.push(SourceSet::new("commonTest", src.to_path_buf()).with_depends_on("commonMain"));
-    added_test.insert("common".to_string());
-
-    // Collect all leaf target source set names
-    let leaf_names: Vec<&str> = manifest
+    let leaves: Vec<&str> = manifest
         .targets
         .keys()
-        .filter_map(|k| KotlinTarget::parse(k).map(|t| t.source_set_name()))
+        .filter_map(|key| KotlinTarget::parse(key).map(|target| target.source_set_name()))
         .collect();
 
-    // Add intermediate source sets from the hierarchy
-    let intermediates = hierarchy.intermediates_for(&leaf_names);
-
-    for intermediate in &intermediates {
-        if *intermediate == "common" {
-            continue;
-        }
-        if added_main.insert(intermediate.to_string()) {
-            let parent_name = hierarchy
-                .ancestors_of(intermediate)
-                .first()
-                .copied()
-                .unwrap_or("common");
-            let depends_on = format!("{parent_name}Main");
-
-            let main_ss = SourceSet::new(format!("{intermediate}Main"), src.to_path_buf()).with_depends_on(&depends_on);
-            main_sources.push(main_ss);
-        }
-        if added_test.insert(intermediate.to_string()) {
-            let parent_name = hierarchy
-                .ancestors_of(intermediate)
-                .first()
-                .copied()
-                .unwrap_or("common");
-
-            let test_ss = SourceSet::new(format!("{intermediate}Test"), src.to_path_buf())
-                .with_depends_on(format!("{parent_name}Test"))
-                .with_depends_on(format!("{intermediate}Main"));
-            test_sources.push(test_ss);
+    // Intermediates first: a leaf declares a dependency on the set above it,
+    // so that set has to be in the tree by the time the leaf is added.
+    let intermediates = kmp.hierarchy.intermediates_for(&leaves);
+    for intermediate in intermediates {
+        if intermediate != "common" {
+            kmp.add(intermediate);
         }
     }
 
-    // Add leaf target source sets
-    for key in manifest.targets.keys() {
-        let Some(target) = KotlinTarget::parse(key) else {
-            continue;
-        };
-        let ss_name = target.source_set_name();
-
-        if added_main.insert(ss_name.to_string()) {
-            let parent_name = hierarchy.ancestors_of(ss_name).first().copied().unwrap_or("common");
-            let depends_on = format!("{parent_name}Main");
-
-            let target_main = SourceSet::new(format!("{ss_name}Main"), src.to_path_buf()).with_depends_on(&depends_on);
-            main_sources.push(target_main);
-        }
-
-        if added_test.insert(ss_name.to_string()) {
-            let parent_name = hierarchy.ancestors_of(ss_name).first().copied().unwrap_or("common");
-
-            let target_test = SourceSet::new(format!("{ss_name}Test"), src.to_path_buf())
-                .with_depends_on(format!("{parent_name}Test"))
-                .with_depends_on(format!("{ss_name}Main"));
-            test_sources.push(target_test);
-        }
+    for leaf in leaves {
+        kmp.add(leaf);
     }
 
-    DiscoveredSources {
-        main_sources,
-        test_sources,
-    }
+    kmp.finish()
 }
 
 /// Recursively collect all `.kt` files from the given directories.
