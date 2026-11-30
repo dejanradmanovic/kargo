@@ -9,13 +9,11 @@ use kargo_compiler::classpath;
 use kargo_util::errors::KargoError;
 use kargo_util::ui;
 
-use crate::ops_build::{self, BuildOptions};
+use crate::ops_build::{self, BuildOptions, BuildResult};
 
 /// Run the project after building.
-// #131 baseline, not a reviewed exception: delete with the refactor.
-#[allow(clippy::too_many_lines)]
 pub async fn run(project_dir: &Path, target: Option<&str>, run_args: &[String], verbose: bool) -> miette::Result<()> {
-    let build_result = ops_build::build(
+    let build = ops_build::build(
         project_dir,
         &BuildOptions {
             target: target.map(String::from),
@@ -26,66 +24,93 @@ pub async fn run(project_dir: &Path, target: Option<&str>, run_args: &[String], 
     )
     .await?;
 
-    if !build_result.success {
-        return Err(KargoError::Compilation {
-            message: "the build failed, so there is nothing to run".into(),
-        }
-        .into());
+    require_success(&build)?;
+    let main_class = main_class(&build, project_dir)?;
+    let output = invoke(&build, &main_class, run_args)?;
+    report(&output)
+}
+
+/// A build that failed leaves stale or missing classes, so running it would
+/// report something other than what the sources say.
+fn require_success(build: &BuildResult) -> miette::Result<()> {
+    if build.success {
+        return Ok(());
     }
 
-    let manifest = &build_result.manifest;
-    let preflight = &build_result.preflight;
+    Err(KargoError::Compilation {
+        message: "the build failed, so there is nothing to run".into(),
+    }
+    .into())
+}
 
-    let main_class = manifest
+/// The class the program starts from: what `[package]` declares, or the one
+/// source file with a `fun main`.
+fn main_class(build: &BuildResult, project_dir: &Path) -> miette::Result<String> {
+    build
+        .manifest
         .package
         .main_class
         .clone()
         .or_else(|| detect_main_class(project_dir))
-        .ok_or(KargoError::MainClassNotFound)?;
+        .ok_or_else(|| KargoError::MainClassNotFound.into())
+}
 
-    let cp = &build_result.classpath;
-    let mut cp_parts = vec![build_result.classes_dir.to_string_lossy().to_string()];
+/// Everything the program needs at run time: its own classes, its resources,
+/// the Kotlin runtime, and the dependencies it compiled against.
+///
+/// Processor JARs are deliberately absent -- they exist to generate code, and
+/// putting them here would load a compiler plugin into the program.
+fn runtime_classpath(build: &BuildResult) -> String {
+    let mut parts = vec![build.classes_dir.to_string_lossy().to_string()];
 
-    let resources_dir = build_result.build_dir.join("resources");
-    if resources_dir.is_dir() {
-        cp_parts.push(resources_dir.to_string_lossy().to_string());
+    let resources = build.build_dir.join("resources");
+    if resources.is_dir() {
+        parts.push(resources.to_string_lossy().to_string());
     }
 
-    let kotlin_lib = preflight.toolchain.home.join("lib");
-    for jar_name in kargo_compiler::classpath::STDLIB_RUNTIME_JARS {
-        let jar = kotlin_lib.join(jar_name);
-        if jar.is_file() {
-            cp_parts.push(jar.to_string_lossy().to_string());
-        }
+    let kotlin_lib = build.preflight.toolchain.home.join("lib");
+    parts.extend(
+        kargo_compiler::classpath::STDLIB_RUNTIME_JARS
+            .iter()
+            .map(|jar_name| kotlin_lib.join(jar_name))
+            .filter(|jar| jar.is_file())
+            .map(|jar| jar.to_string_lossy().to_string()),
+    );
+
+    if !build.classpath.compile_jars.is_empty() {
+        parts.push(classpath::to_classpath_string(&build.classpath.compile_jars));
     }
 
-    if !cp.compile_jars.is_empty() {
-        cp_parts.push(classpath::to_classpath_string(&cp.compile_jars));
-    }
+    parts.join(if cfg!(windows) { ";" } else { ":" })
+}
 
-    let classpath_str = cp_parts.join(if cfg!(windows) { ";" } else { ":" });
-    let java_bin = kargo_toolchain::sdk::jdk_tool(&preflight.jdk.home, "java");
+/// Run the program, with its output captured rather than inherited.
+fn invoke(build: &BuildResult, main_class: &str, run_args: &[String]) -> miette::Result<std::process::Output> {
+    let java_bin = kargo_toolchain::sdk::jdk_tool(&build.preflight.jdk.home, "java");
 
-    ui::status("Running", &main_class);
+    ui::status("Running", main_class);
     ui::detail(&format!("java: {}", java_bin.display()));
 
-    let mut cmd = kargo_util::process::CommandBuilder::new(java_bin.to_string_lossy().to_string())
+    kargo_util::process::CommandBuilder::new(java_bin.to_string_lossy().to_string())
         .arg("-cp")
-        .arg(&classpath_str)
-        .arg(&main_class)
-        .args(run_args.iter().cloned());
+        .arg(runtime_classpath(build))
+        .arg(main_class)
+        .args(run_args.iter().cloned())
+        .env("JAVA_HOME", build.preflight.jdk.home.to_string_lossy().to_string())
+        .exec()
+        .map_err(|e| {
+            KargoError::ProcessSpawn {
+                program: "java".to_string(),
+                message: e.to_string(),
+            }
+            .into()
+        })
+}
 
-    cmd = cmd.env("JAVA_HOME", preflight.jdk.home.to_string_lossy().to_string());
-
-    let output = cmd.exec().map_err(|e| KargoError::ProcessSpawn {
-        program: "java".to_string(),
-        message: e.to_string(),
-    })?;
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    ui::relay_stdout(&stdout);
-    ui::relay_stderr(&stderr);
+/// Pass the program's own output through, then mirror its exit status.
+fn report(output: &std::process::Output) -> miette::Result<()> {
+    ui::relay_stdout(&String::from_utf8_lossy(&output.stdout));
+    ui::relay_stderr(&String::from_utf8_lossy(&output.stderr));
 
     if !output.status.success() {
         let code = output.status.code().unwrap_or(1);
@@ -147,6 +172,225 @@ fn derive_main_class(file: &std::path::Path, content: &str, project_dir: &std::p
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use kargo_compiler::classpath::Classpath;
+    use kargo_compiler::source_set_discovery::DiscoveredSources;
+    use kargo_core::lockfile::Lockfile;
+    use kargo_core::manifest::Manifest;
+    use kargo_core::target::KotlinTarget;
+    use kargo_toolchain::discovery::ToolchainPaths;
+    use kargo_toolchain::sdk::JdkInfo;
+    use kargo_toolchain::version::KotlinVersion;
+
+    /// A finished build over a temporary directory, with no toolchain on disk
+    /// unless a test puts one there.
+    fn built(root: &Path, main_class: Option<&str>) -> BuildResult {
+        let declared = main_class
+            .map(|class| format!("main-class = \"{class}\"\n"))
+            .unwrap_or_default();
+        let manifest = Manifest::parse_toml(&format!(
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n{declared}"
+        ))
+        .expect("the fixture manifest is valid TOML");
+
+        BuildResult {
+            target: KotlinTarget::Jvm,
+            profile_name: "dev".to_string(),
+            build_dir: root.join("build"),
+            classes_dir: root.join("build").join("classes"),
+            output_jar: None,
+            success: true,
+            manifest,
+            lockfile: Lockfile { package: Vec::new() },
+            preflight: crate::ops_setup::PreflightResult {
+                toolchain: ToolchainPaths {
+                    home: root.join("kotlin"),
+                    version: KotlinVersion::new(2, 3, 0),
+                    kotlinc: root.join("kotlin").join("bin").join("kotlinc"),
+                    kotlin_native: None,
+                },
+                jdk: JdkInfo {
+                    home: root.join("jdk"),
+                    version: "21".to_string(),
+                },
+                java_target: "21".to_string(),
+                android_sdk: None,
+                xcode: None,
+            },
+            classpath: Classpath {
+                compile_jars: Vec::new(),
+                test_jars: Vec::new(),
+                processor_jars: Vec::new(),
+                ksp_jars: Vec::new(),
+                kapt_jars: Vec::new(),
+            },
+            discovered: DiscoveredSources {
+                main_sources: Vec::new(),
+                test_sources: Vec::new(),
+            },
+        }
+    }
+
+    fn finished(code: i32) -> std::process::Output {
+        std::process::Output {
+            status: exit_status(code),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        }
+    }
+
+    #[cfg(unix)]
+    fn exit_status(code: i32) -> std::process::ExitStatus {
+        use std::os::unix::process::ExitStatusExt;
+
+        // A wait status carries the exit code in its second byte.
+        std::process::ExitStatus::from_raw(code << 8)
+    }
+
+    #[cfg(windows)]
+    fn exit_status(code: i32) -> std::process::ExitStatus {
+        use std::os::windows::process::ExitStatusExt;
+
+        std::process::ExitStatus::from_raw(code.unsigned_abs())
+    }
+
+    #[test]
+    fn a_failed_build_is_not_run() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let mut build = built(tmp.path(), Some("demo.MainKt"));
+        build.success = false;
+
+        let err = require_success(&build).expect_err("a failed build has nothing to run");
+
+        assert!(
+            format!("{err:?}").contains("nothing to run"),
+            "running stale classes would report something the sources do not say: {err:?}"
+        );
+    }
+
+    #[test]
+    fn the_declared_main_class_is_used_without_looking_at_the_sources() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = built(tmp.path(), Some("demo.CustomKt"));
+
+        let class = main_class(&build, tmp.path()).expect("the manifest declares one");
+
+        assert_eq!(
+            class, "demo.CustomKt",
+            "a declared main class is the answer even when a source file has its own `fun main`"
+        );
+    }
+
+    #[test]
+    fn a_project_with_no_main_class_anywhere_says_so() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = built(tmp.path(), None);
+
+        let err = main_class(&build, tmp.path()).expect_err("there is nothing to run");
+
+        assert!(
+            format!("{err:?}").to_lowercase().contains("main"),
+            "the error has to point at the missing main class: {err:?}"
+        );
+    }
+
+    #[test]
+    fn the_main_class_is_detected_from_a_source_file_when_none_is_declared() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let source = tmp.path().join("src").join("main").join("kotlin").join("Main.kt");
+        std::fs::create_dir_all(source.parent().expect("the path has a parent")).expect("the temp dir is writable");
+        std::fs::write(&source, "package demo\n\nfun main() {}\n").expect("the temp dir is writable");
+        let build = built(tmp.path(), None);
+
+        let class = main_class(&build, tmp.path()).expect("one source file declares a main");
+
+        assert_eq!(
+            class, "demo.MainKt",
+            "Kotlin names a file's top-level class after the file, with the package in front"
+        );
+    }
+
+    #[test]
+    fn the_runtime_classpath_starts_with_the_classes_the_build_produced() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = built(tmp.path(), Some("demo.MainKt"));
+
+        let classpath = runtime_classpath(&build);
+
+        assert!(
+            classpath.starts_with(&build.classes_dir.to_string_lossy().to_string()),
+            "the program's own classes have to come first, or a dependency shadows them: {classpath}"
+        );
+    }
+
+    #[test]
+    fn resources_and_the_kotlin_runtime_join_the_classpath_when_they_exist() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = built(tmp.path(), Some("demo.MainKt"));
+        std::fs::create_dir_all(build.build_dir.join("resources")).expect("the temp dir is writable");
+        let stdlib = build.preflight.toolchain.home.join("lib").join(
+            kargo_compiler::classpath::STDLIB_RUNTIME_JARS
+                .first()
+                .expect("the runtime needs at least one jar"),
+        );
+        std::fs::create_dir_all(stdlib.parent().expect("the path has a parent")).expect("the temp dir is writable");
+        std::fs::write(&stdlib, "jar").expect("the temp dir is writable");
+
+        let classpath = runtime_classpath(&build);
+
+        assert!(
+            classpath.contains("resources"),
+            "a resource the program reads at run time has to be on the classpath: {classpath}"
+        );
+        assert!(
+            classpath.contains(&stdlib.to_string_lossy().to_string()),
+            "a Kotlin program cannot start without the stdlib: {classpath}"
+        );
+    }
+
+    #[test]
+    fn a_stdlib_jar_the_toolchain_does_not_ship_is_skipped() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = built(tmp.path(), Some("demo.MainKt"));
+
+        let classpath = runtime_classpath(&build);
+
+        assert!(
+            !classpath.contains("kotlin-stdlib.jar"),
+            "a jar that is not on disk would be an unreadable classpath entry: {classpath}"
+        );
+    }
+
+    #[test]
+    fn a_java_that_cannot_be_spawned_names_the_program() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = built(tmp.path(), Some("demo.MainKt"));
+
+        let err = invoke(&build, "demo.MainKt", &[]).expect_err("there is no JDK in the temp directory");
+
+        assert!(
+            format!("{err:?}").contains("java"),
+            "the message has to name what failed to start: {err:?}"
+        );
+    }
+
+    #[test]
+    fn a_program_that_exits_non_zero_fails_with_its_own_code() {
+        let err = report(&finished(3)).expect_err("a non-zero exit is a failure");
+
+        assert!(
+            format!("{err:?}").contains('3'),
+            "the program's exit code is what the caller propagates: {err:?}"
+        );
+    }
+
+    #[test]
+    fn a_program_that_exits_zero_succeeds() {
+        assert!(
+            report(&finished(0)).is_ok(),
+            "a program that ran and returned nothing is a successful run"
+        );
+    }
     use std::path::PathBuf;
 
     /// The default JVM main source root, assembled with the platform separator
