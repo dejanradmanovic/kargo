@@ -25,5 +25,5 @@ deterministic too, so they diff cleanly in tests.
 
 ## Testing
 
-Cover transitive dependencies, version conflicts, scope propagation, and exclusions. Name tests
-for the behavior under test, with no `test_` prefix, e.g. `resolve_conflict_nearest_wins`.
+Conflict resolution is the part worth testing hardest: transitive depth, nearest-wins, scope
+propagation, and exclusions reaching the right subtree.
