@@ -1,0 +1,401 @@
+//! Phase 1 of the build: KSP and KAPT, run before the main compilation.
+//!
+//! KSP2 supports an incremental pass over changed files only; KSP1 and KAPT
+//! always run a full pass. Which of the three happens is [`super::ap_cache`]'s
+//! decision, not this module's.
+
+use std::path::{Path, PathBuf};
+
+use kargo_compiler::fingerprint;
+use kargo_compiler::plugins;
+use kargo_util::errors::KargoError;
+use kargo_util::ui;
+
+use super::ap_cache::{self, ApDecision, ApInputs};
+use super::Phase;
+
+/// Run every declared processor, unless nothing they read has changed.
+pub(super) async fn run_annotation_processing(phase: Phase<'_>, all_kotlin_dirs: &[PathBuf]) -> miette::Result<()> {
+    let Phase { ctx, processors, .. } = phase;
+    if processors.is_empty() {
+        return Ok(());
+    }
+
+    let inputs = ap_inputs(phase);
+    let fp_dir = fingerprint::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name);
+    let changed_files = match ap_cache::annotation_processing_decision(inputs, &ctx.generated_dir, &fp_dir) {
+        ApDecision::UpToDate => {
+            ui::detail("annotation processing: up-to-date (skipped)");
+            return Ok(());
+        }
+        ApDecision::FullRun => None,
+        ApDecision::Incremental(files) => Some(files),
+    };
+
+    plugins::ensure_processor_jars(processors, phase.cache).await?;
+
+    if declares(processors, plugins::ProcessorKind::Ksp) {
+        // KSP2 can process a subset; KSP1 takes the file list it is given.
+        let ap = ap_context(phase, all_kotlin_dirs, &ctx.classpath.ksp_jars);
+        run_ksp(phase, ap, changed_files.as_deref()).await?;
+    }
+
+    if declares(processors, plugins::ProcessorKind::Kapt) {
+        let ap = ap_context(phase, phase.main_sources, &ctx.classpath.kapt_jars);
+        run_kapt(phase, ap)?;
+    }
+
+    ap_cache::mark_annotation_processing_done(inputs, &fp_dir);
+    Ok(())
+}
+
+/// The phase's view of what annotation processing reads.
+fn ap_inputs<'a>(phase: Phase<'a>) -> ApInputs<'a> {
+    ApInputs {
+        sources: phase.main_sources,
+        processors: phase.processors,
+        cache: phase.cache,
+        project_dir: &phase.ctx.project_dir,
+    }
+}
+
+fn declares(processors: &[plugins::ProcessorInfo], kind: plugins::ProcessorKind) -> bool {
+    processors.iter().any(|p| p.kind == kind)
+}
+
+/// The invocation context every pass shares, differing only in which sources
+/// it reads and which scope's jars decide the processors it runs.
+fn ap_context<'a>(
+    phase: Phase<'a>,
+    sources: &'a [PathBuf],
+    processor_scope_jars: &'a [PathBuf],
+) -> plugins::ApContext<'a> {
+    let ctx = phase.ctx;
+    plugins::ApContext {
+        processors: phase.processors,
+        cache: phase.cache,
+        sources,
+        library_jars: &ctx.classpath.compile_jars,
+        processor_scope_jars,
+        all_processor_jars: &ctx.classpath.processor_jars,
+        kotlin_home: &ctx.preflight.toolchain.home,
+        jdk_home: &ctx.preflight.jdk.home,
+        project_dir: &ctx.project_dir,
+        generated_dir: &ctx.generated_dir,
+    }
+}
+
+/// Run KSP, through whichever of the two toolchains the version resolves to.
+async fn run_ksp(
+    phase: Phase<'_>,
+    ap: plugins::ApContext<'_>,
+    changed_files: Option<&[PathBuf]>,
+) -> miette::Result<()> {
+    let ctx = phase.ctx;
+    let version = plugins::resolve_ksp_version(&ctx.manifest);
+    let Some(ksp) = plugins::ensure_ksp_toolchain(ap.cache, &version).await? else {
+        return Ok(());
+    };
+
+    let ran = match ksp {
+        plugins::KspToolchain::Ksp2 { .. } => plugins::run_ksp2_standalone(
+            &ksp,
+            &ap,
+            &ctx.preflight.java_target,
+            &ctx.manifest.package.name,
+            &ctx.manifest.ksp_options,
+            changed_files,
+        )?,
+        plugins::KspToolchain::Ksp1 { .. } => {
+            let ap = plugins::ApContext {
+                sources: phase.main_sources,
+                ..ap
+            };
+            run_ksp1_pass(&ksp, &ap, &ctx.profile, &ctx.manifest.ksp_options)?;
+            true
+        }
+    };
+
+    if ran && !phase.opts.quiet {
+        ui::status("Running", ksp_label(&ksp, changed_files.is_some()));
+    }
+    Ok(())
+}
+
+fn ksp_label(ksp: &plugins::KspToolchain, incremental: bool) -> &'static str {
+    match (ksp, incremental) {
+        (plugins::KspToolchain::Ksp2 { .. }, true) => "KSP2 annotation processing (incremental)",
+        (plugins::KspToolchain::Ksp2 { .. }, false) => "KSP2 annotation processing",
+        (plugins::KspToolchain::Ksp1 { .. }, _) => "KSP1 annotation processing",
+    }
+}
+
+/// Run KAPT. Always a full pass -- it has no incremental mode.
+fn run_kapt(phase: Phase<'_>, ap: plugins::ApContext<'_>) -> miette::Result<()> {
+    let ctx = phase.ctx;
+    let generated = plugins::run_kapt_pass(
+        &ap,
+        &ctx.profile,
+        &ctx.manifest.kapt_options,
+        &ctx.preflight.java_target,
+    )?;
+    if generated && !phase.opts.quiet {
+        ui::status("Running", "KAPT annotation processing");
+    }
+    Ok(())
+}
+
+/// Run KSP1 as a separate `kotlinc` pass with `-Xplugin`.
+fn run_ksp1_pass(
+    ksp: &plugins::KspToolchain,
+    ap: &plugins::ApContext<'_>,
+    profile: &kargo_core::profile::Profile,
+    ksp_options: &std::collections::BTreeMap<String, String>,
+) -> miette::Result<()> {
+    let classes = ksp1_classes_dir(ap);
+    let Some(args) = ksp1_args(ksp, ap, profile, ksp_options) else {
+        return Ok(());
+    };
+
+    std::fs::create_dir_all(&classes).map_err(KargoError::Io)?;
+    let outcome = invoke_ksp1(ap, &args);
+
+    if let Err(e) = std::fs::remove_dir_all(&classes) {
+        tracing::warn!("Failed to remove KSP classes directory {}: {e}", classes.display());
+    }
+    outcome
+}
+
+/// The `kotlinc` argument list for a KSP1 pass, or `None` when there is
+/// nothing for it to do.
+fn ksp1_args(
+    ksp: &plugins::KspToolchain,
+    ap: &plugins::ApContext<'_>,
+    profile: &kargo_core::profile::Profile,
+    ksp_options: &std::collections::BTreeMap<String, String>,
+) -> Option<Vec<String>> {
+    let mut args = plugins::build_ksp1_args(
+        ap.processors,
+        ap.cache,
+        ksp,
+        ap.processor_scope_jars,
+        ap.generated_dir,
+        ap.project_dir,
+        ksp_options,
+    );
+    if args.is_empty() {
+        return None;
+    }
+
+    args.extend(
+        profile
+            .compiler_args
+            .iter()
+            .filter(|arg| arg.contains("Xplugin"))
+            .cloned(),
+    );
+
+    let serialization = ap
+        .kotlin_home
+        .join("lib")
+        .join("kotlinx-serialization-compiler-plugin.jar");
+    if serialization.is_file() {
+        args.push(format!("-Xplugin={}", serialization.to_string_lossy()));
+    }
+
+    if !ap.library_jars.is_empty() {
+        args.push("-classpath".to_string());
+        args.push(crate::classpath_string_with_stdlib(ap.library_jars, ap.kotlin_home));
+    }
+
+    args.push("-d".to_string());
+    args.push(ksp1_classes_dir(ap).to_string_lossy().to_string());
+
+    // A source that imports what this pass is about to generate cannot be in
+    // the pass's own input: it would not resolve yet.
+    args.extend(
+        ap.sources
+            .iter()
+            .filter(|src| !plugins::references_generated_imports(src))
+            .map(|src| src.to_string_lossy().to_string()),
+    );
+
+    Some(args)
+}
+
+/// Where a KSP1 pass puts the classes it compiles on the way to generating.
+fn ksp1_classes_dir(ap: &plugins::ApContext<'_>) -> PathBuf {
+    ap.generated_dir.join("ksp").join("ksp1_classes")
+}
+
+/// Spawn `kotlinc` for a KSP1 pass.
+///
+/// An "unresolved reference" in the output is expected rather than fatal: this
+/// pass compiles sources whose generated dependencies do not exist yet, so only
+/// another kind of error means the pass itself failed.
+fn invoke_ksp1(ap: &plugins::ApContext<'_>, args: &[String]) -> miette::Result<()> {
+    let kotlinc = kargo_toolchain::discovery::launcher(ap.kotlin_home, "kotlinc");
+    tracing::debug!("ksp1: {} {}", kotlinc.display(), args.join(" "));
+
+    let argfile = ap.generated_dir.join("ksp").join("ksp1-args.txt");
+    let argfile_arg = kargo_compiler::argfile::write(&argfile, args)?;
+
+    let output = kargo_util::process::CommandBuilder::new(kotlinc.to_string_lossy().to_string())
+        .arg(argfile_arg)
+        .exec()
+        .map_err(|e| KargoError::ProcessSpawn {
+            program: "KSP1".to_string(),
+            message: e.to_string(),
+        })?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.contains("e: ") && !stderr.contains("unresolved reference") {
+            return Err(KargoError::Compilation {
+                message: format!(
+                    "KSP1 annotation processing failed:
+{stderr}"
+                ),
+            }
+            .into());
+        }
+    }
+
+    Ok(())
+}
+
+/// The javac pass over the Java that KAPT generated.
+pub(super) struct KaptJavac<'a> {
+    /// Named in the error when the generated sources do not compile.
+    pub(super) processors: &'a [plugins::ProcessorInfo],
+    pub(super) jdk_home: &'a Path,
+    pub(super) generated_dir: &'a Path,
+    pub(super) java_source_dir: &'a Path,
+    pub(super) classes_dir: &'a Path,
+    pub(super) classpath: &'a [PathBuf],
+    pub(super) java_target: &'a str,
+}
+
+/// Compile KAPT-generated Java sources with `javac`.
+pub(super) fn compile_kapt_java(pass: &KaptJavac<'_>) -> miette::Result<()> {
+    let javac = kargo_toolchain::sdk::jdk_tool(pass.jdk_home, "javac");
+    if !javac.is_file() {
+        return Err(KargoError::MissingTool {
+            tool: "javac".to_string(),
+            path: javac.display().to_string(),
+        }
+        .into());
+    }
+
+    let mut java_files = Vec::new();
+    collect_java_files(pass.java_source_dir, &mut java_files);
+    if java_files.is_empty() {
+        return Ok(());
+    }
+
+    let args = javac_args(pass, &java_files);
+    tracing::debug!("kapt javac: {} {}", javac.display(), args.join(" "));
+
+    // javac reads the same argfile format as kotlinc, and a processor that
+    // generates a file per declaration gets a long command line the same way.
+    let argfile = pass.generated_dir.join("kapt").join("javac-args.txt");
+    let argfile_arg = kargo_compiler::argfile::write(&argfile, &args)?;
+
+    let output = kargo_util::process::CommandBuilder::new(javac.to_string_lossy().to_string())
+        .arg(argfile_arg)
+        .exec()
+        .map_err(|e| KargoError::ProcessSpawn {
+            program: "javac".to_string(),
+            message: e.to_string(),
+        })?;
+
+    if !output.status.success() {
+        ui::relay_stderr(&String::from_utf8_lossy(&output.stderr));
+        // The sources are a processor's output, not anything the user wrote, so
+        // the processor is what a reader needs named here.
+        return Err(KargoError::AnnotationProcessing {
+            processor: plugins::kapt_processor_label(pass.processors),
+            message: "the generated Java sources do not compile".into(),
+        }
+        .into());
+    }
+
+    Ok(())
+}
+
+/// The javac argument list: the classes directory joins the classpath, because
+/// the generated Java refers to the Kotlin the same pass just compiled.
+fn javac_args(pass: &KaptJavac<'_>, java_files: &[PathBuf]) -> Vec<String> {
+    let mut classpath = vec![pass.classes_dir.to_string_lossy().to_string()];
+    classpath.extend(pass.classpath.iter().map(|jar| jar.to_string_lossy().to_string()));
+
+    let mut args = vec![
+        "-classpath".to_string(),
+        classpath.join(if cfg!(windows) { ";" } else { ":" }),
+        "-d".to_string(),
+        pass.classes_dir.to_string_lossy().to_string(),
+        "-source".to_string(),
+        pass.java_target.to_string(),
+        "-target".to_string(),
+        pass.java_target.to_string(),
+    ];
+    args.extend(java_files.iter().map(|f| f.to_string_lossy().to_string()));
+    args
+}
+
+pub(super) fn collect_java_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            collect_java_files(&p, out);
+        } else if p.extension().is_some_and(|ext| ext == "java") {
+            out.push(p);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(path: &Path, content: &str) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("the temp parent directory is writable");
+        }
+        std::fs::write(path, content).expect("the temp file is writable");
+    }
+
+    #[test]
+    fn collect_java_files_recurses_and_ignores_other_extensions() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let root = tmp.path();
+        write(&root.join("A.java"), "");
+        write(&root.join("pkg").join("B.java"), "");
+        write(&root.join("pkg").join("C.kt"), "");
+        write(&root.join("notes.txt"), "");
+
+        let mut found = Vec::new();
+        collect_java_files(root, &mut found);
+        let mut names: Vec<String> = found
+            .iter()
+            .map(|p| p.file_name().unwrap_or_default().to_string_lossy().into())
+            .collect();
+        names.sort();
+
+        assert_eq!(
+            names,
+            vec!["A.java".to_string(), "B.java".to_string()],
+            "only .java files, at any depth, are javac inputs"
+        );
+    }
+
+    #[test]
+    fn collect_java_files_on_a_missing_directory_yields_nothing() {
+        let mut found = Vec::new();
+        collect_java_files(Path::new("no-such-directory-for-ops-build"), &mut found);
+        assert!(found.is_empty(), "an unreadable directory is not an error");
+    }
+}

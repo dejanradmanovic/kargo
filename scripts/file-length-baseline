@@ -4,7 +4,6 @@
 # gate. Phase 3 empties this file one split at a time.
 #
 #   <production lines> <path>
-1122 crates/kargo-ops/src/ops_build.rs
 637 crates/kargo-compiler/src/plugins/ksp.rs
 516 crates/kargo-resolver/src/resolver.rs
 489 crates/kargo-cli/src/cli.rs
