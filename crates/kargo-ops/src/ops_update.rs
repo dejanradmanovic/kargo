@@ -162,13 +162,13 @@ async fn find_updates(manifest: &Manifest, opts: &UpdateOptions) -> miette::Resu
         let allow_major = opts.major;
 
         tasks.spawn(async move {
-            let _permit = permit.acquire().await.map_err(|_| {
-                miette::miette!(
-                    "the update check was cancelled before {}:{}",
-                    candidate.group,
-                    candidate.artifact
-                )
-            })?;
+            // Deliberately terse: the semaphore lives as long as this
+            // function, so acquiring only fails once something closes it, and
+            // nothing does. An unreachable arm does not earn a built message.
+            let _permit = permit
+                .acquire()
+                .await
+                .map_err(|_| miette::miette!("the update check was cancelled"))?;
             newer_version(&client, &repos, candidate, allow_major).await
         });
     }
