@@ -674,9 +674,21 @@ mod tests {
             let tmp = tempfile::tempdir().expect("a temp dir is available");
             let ctx =
                 crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+            // Real files, because the up-to-date decision reads their
+            // modification times: an unreadable input gives mtime 0, which
+            // reads as "no marker" and forces a full run.
+            let source = tmp.path().join("src").join("Main.kt");
+            write(&source, "fun main() {}");
+            write(
+                &tmp.path().join("Kargo.toml"),
+                "[package]
+name = \"demo\"
+",
+            );
+
             Self {
                 cache: kargo_maven::cache::LocalCache::new(tmp.path()),
-                sources: vec![tmp.path().join("src").join("Main.kt")],
+                sources: vec![source],
                 opts: crate::ops_build::BuildOptions::default(),
                 processors,
                 ctx,
@@ -807,6 +819,32 @@ mod tests {
             written.contains("Xplugin"),
             "the plugin arguments are the point of the pass, got:
 {written}"
+        );
+    }
+
+    #[tokio::test]
+    async fn annotation_processing_is_skipped_when_nothing_it_reads_has_changed() {
+        let fixture = PhaseFixture::new(vec![processor(plugins::ProcessorKind::Ksp)]);
+        let phase = fixture.phase();
+        let ctx = &fixture.ctx;
+
+        // Output from a previous pass, plus the markers that pass left. With
+        // both present the decision is up-to-date, which is the one path
+        // through here that needs no toolchain.
+        let generated = ctx.generated_dir.join("ksp").join("kotlin");
+        std::fs::create_dir_all(&generated).expect("the temp dir is writable");
+        std::fs::write(generated.join("Generated.kt"), "object Generated").expect("the temp dir is writable");
+
+        let fp_dir = fingerprint::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name);
+        ap_cache::mark_annotation_processing_done(ap_inputs(phase), &fp_dir);
+
+        run_annotation_processing(phase, &[])
+            .await
+            .expect("an up-to-date pass is a success, not an error");
+
+        assert!(
+            fp_dir.join("ap.fingerprint").is_file(),
+            "the markers the decision reads have to survive a skipped pass, or the next build              would run the processors again"
         );
     }
 
