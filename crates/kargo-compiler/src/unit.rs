@@ -1,8 +1,5 @@
 //! Compilation unit: one compiler invocation with sources, classpath, and options.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use std::path::PathBuf;
 
 use kargo_core::target::KotlinTarget;
@@ -65,15 +62,24 @@ pub struct CompilationOutput {
 /// A single compiler diagnostic message.
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
+    /// Whether this stops the build.
     pub severity: DiagnosticSeverity,
+    /// What the compiler said.
     pub message: String,
+    /// The file it is about, absent for a diagnostic about the invocation
+    /// rather than any source.
     pub file: Option<String>,
+    /// The line within that file, which is what an editor jumps to.
     pub line: Option<u32>,
 }
 
+/// How much a [`Diagnostic`] matters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiagnosticSeverity {
+    /// The compilation failed.
     Error,
+    /// Compiled, but something is worth looking at.
     Warning,
+    /// Informational only.
     Info,
 }
