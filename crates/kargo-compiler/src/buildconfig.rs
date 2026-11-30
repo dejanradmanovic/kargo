@@ -8,26 +8,37 @@ use std::path::Path;
 
 use kargo_util::errors::KargoError;
 
+/// The constants a generated `BuildConfig` object declares.
+pub struct BuildConfig<'a> {
+    /// The Kotlin package for the generated file, e.g. `"com.example"`.
+    /// `None`, or empty, emits no package declaration.
+    pub kotlin_package: Option<&'a str>,
+    /// `APPLICATION_NAME`.
+    pub package_name: &'a str,
+    /// `VERSION_NAME`.
+    pub version: &'a str,
+    /// `BUILD_TYPE`: the profile the build is running under.
+    pub profile: &'a str,
+    /// `DEBUG`.
+    pub debug: bool,
+    /// Extra constants from `[build-config]` and the flavor's own.
+    ///
+    /// `${env:VAR}` references in the values are already resolved: that
+    /// happens when the manifest is loaded, not here.
+    pub custom_fields: &'a BTreeMap<String, String>,
+}
+
 /// Generate a `BuildConfig.kt` file in the given directory.
-///
-/// `kotlin_package` is the Kotlin package for the generated file
-/// (e.g. `"com.example"`). If `None`, no package declaration is emitted.
-///
-/// `custom_fields` contains user-defined key-value pairs from the
-/// `[build-config]` section in `Kargo.toml` and/or flavor build-config.
-/// Values support `${env:VAR}` interpolation (resolved before this
-/// function is called, during manifest loading).
-// #131 baseline, not a reviewed exception: delete with the refactor.
-#[allow(clippy::too_many_arguments)]
-pub fn generate(
-    output_dir: &Path,
-    kotlin_package: Option<&str>,
-    package_name: &str,
-    version: &str,
-    profile: &str,
-    debug: bool,
-    custom_fields: &BTreeMap<String, String>,
-) -> miette::Result<std::path::PathBuf> {
+pub fn generate(output_dir: &Path, config: &BuildConfig<'_>) -> miette::Result<std::path::PathBuf> {
+    let BuildConfig {
+        kotlin_package,
+        package_name,
+        version,
+        profile,
+        debug,
+        custom_fields,
+    } = *config;
+
     std::fs::create_dir_all(output_dir).map_err(KargoError::Io)?;
 
     let mut lines = Vec::new();

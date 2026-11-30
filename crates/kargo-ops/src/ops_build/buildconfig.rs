@@ -22,12 +22,14 @@ pub(super) fn generate_build_config(ctx: &crate::BuildContext, profile_name: &st
 
     kargo_compiler::buildconfig::generate(
         &ctx.generated_dir,
-        kotlin_package.as_deref(),
-        &ctx.manifest.package.name,
-        &ctx.manifest.package.version,
-        profile_name,
-        is_debug,
-        &fields,
+        &kargo_compiler::buildconfig::BuildConfig {
+            kotlin_package: kotlin_package.as_deref(),
+            package_name: &ctx.manifest.package.name,
+            version: &ctx.manifest.package.version,
+            profile: profile_name,
+            debug: is_debug,
+            custom_fields: &fields,
+        },
     )
 }
 
