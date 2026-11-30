@@ -1,0 +1,463 @@
+//! What a build needs before it starts, and the errors when it is not there.
+//!
+//! Strict, unlike the scaffolding path: every missing piece is an error that
+//! names what to install. Each requirement takes what was discovered rather
+//! than discovering it, so the decision can be exercised on a machine that
+//! has none of it.
+
+use std::path::Path;
+
+use kargo_core::config::GlobalConfig;
+use kargo_core::defaults::DEFAULT_ANDROID_COMPILE_SDK;
+use kargo_core::manifest::Manifest;
+use kargo_toolchain::discovery::ToolchainPaths;
+use kargo_toolchain::sdk;
+use kargo_toolchain::version::KotlinVersion;
+use kargo_util::errors::KargoError;
+use kargo_util::ui;
+
+use super::load_config;
+
+/// Result of a successful preflight check.
+pub struct PreflightResult {
+    /// The Kotlin compiler the build will run.
+    pub toolchain: ToolchainPaths,
+    /// The JDK it will run on, which satisfies `java_target`.
+    pub jdk: sdk::JdkInfo,
+    /// The release the bytecode targets, from `java-target` or the default.
+    pub java_target: String,
+    /// Present only when a target needs it.
+    pub android_sdk: Option<sdk::AndroidSdkInfo>,
+    /// Present only when an Apple target needs it.
+    pub xcode: Option<sdk::XcodeInfo>,
+}
+
+/// Verify that every toolchain and SDK the project needs is available.
+///
+/// Unlike `post_scaffold`, a missing piece is an error naming what to install.
+/// The Kotlin compiler is downloaded when `auto_download` is set in the global
+/// config; a JDK or an SDK is never installed from here.
+pub async fn preflight(project_dir: &Path) -> miette::Result<PreflightResult> {
+    let manifest = load_manifest(project_dir)?;
+    let config = load_config();
+    let configured_jdk = config.toolchain.jdk.as_deref();
+    let java_target = declared_java_target(&manifest);
+    let required: u32 = java_target.parse().unwrap_or(21);
+
+    Ok(PreflightResult {
+        toolchain: require_toolchain(&manifest, &config).await?,
+        jdk: require_jdk(
+            sdk::discover_jdk_for_target(configured_jdk, required),
+            configured_jdk,
+            java_target,
+        )?,
+        android_sdk: match manifest.targets.get("android") {
+            Some(target) => Some(require_android_sdk(sdk::discover_android_sdk(), target.compile_sdk)?),
+            None => None,
+        },
+        xcode: match wants_apple(&manifest) {
+            true => Some(require_xcode(sdk::discover_xcode())?),
+            false => None,
+        },
+        java_target: java_target.to_string(),
+    })
+}
+
+/// The `java-target` the first target to declare one asks for, else 21.
+fn declared_java_target(manifest: &Manifest) -> &str {
+    manifest
+        .targets
+        .values()
+        .find_map(|target| target.java_target.as_deref())
+        .unwrap_or("21")
+}
+
+/// Whether any target compiles for an Apple platform.
+fn wants_apple(manifest: &Manifest) -> bool {
+    manifest
+        .targets
+        .keys()
+        .any(|name| name.starts_with("ios") || name.starts_with("macos"))
+}
+
+async fn require_toolchain(manifest: &Manifest, config: &GlobalConfig) -> miette::Result<ToolchainPaths> {
+    let declared = &manifest.package.kotlin;
+    let version: KotlinVersion = declared.parse().map_err(|e| KargoError::Toolchain {
+        message: format!("Invalid kotlin version '{declared}': {e}"),
+    })?;
+
+    kargo_toolchain::discovery::resolve_toolchain(
+        &version,
+        config.toolchain.auto_download,
+        config.toolchain.kotlin_mirror.as_deref(),
+    )
+    .await
+}
+
+/// The JDK that satisfies the project's `java-target`.
+///
+/// Looking for any other JDK is left until the error path, so the usual case
+/// does not pay for a second search.
+fn require_jdk(
+    satisfying: Option<sdk::JdkInfo>,
+    configured: Option<&str>,
+    java_target: &str,
+) -> miette::Result<sdk::JdkInfo> {
+    satisfying.ok_or_else(|| missing_jdk(sdk::discover_jdk(configured).as_ref(), java_target).into())
+}
+
+/// The error for a missing JDK, naming one that is present but too old.
+///
+/// Having JDK 17 when the project needs 21 is the common case, and plain "no
+/// JDK found" sends the user looking for something they already have.
+fn missing_jdk(any: Option<&sdk::JdkInfo>, java_target: &str) -> KargoError {
+    let hint = match any {
+        Some(found) => format!(
+            "\n  Found JDK {} at {}, but java-target requires >= {java_target}.",
+            found.version,
+            found.home.display()
+        ),
+        None => String::new(),
+    };
+
+    KargoError::Toolchain {
+        message: format!(
+            "No JDK >= {java_target} found. Kotlin requires a compatible JDK.{hint}\n  \
+             Set JAVA_HOME, configure [toolchain].jdk in ~/.kargo/config.toml,\n  \
+             or install one with: kargo toolchain install --jdk {java_target}"
+        ),
+    }
+}
+
+/// The Android SDK, with the platform the project compiles against.
+fn require_android_sdk(
+    discovered: Option<sdk::AndroidSdkInfo>,
+    declared_compile_sdk: Option<u32>,
+) -> miette::Result<sdk::AndroidSdkInfo> {
+    let compile_sdk = declared_compile_sdk.unwrap_or(DEFAULT_ANDROID_COMPILE_SDK);
+
+    let info = discovered.ok_or_else(|| KargoError::Toolchain {
+        message: format!(
+            "Android SDK not found (required for android target, compile-sdk {compile_sdk}).\n  \
+             Set ANDROID_HOME or install with: kargo toolchain install --android"
+        ),
+    })?;
+
+    if !sdk::has_platform(&info, compile_sdk) {
+        sdk::ensure_android_components(&info, compile_sdk)?;
+    }
+    Ok(info)
+}
+
+/// Xcode, which an iOS or macOS target cannot be built without.
+fn require_xcode(discovered: Option<sdk::XcodeInfo>) -> miette::Result<sdk::XcodeInfo> {
+    discovered.ok_or_else(|| {
+        KargoError::Toolchain {
+            message: "Xcode not found (required for iOS/macOS targets).\n  \
+                      Install from the App Store or run: xcode-select --install"
+                .to_string(),
+        }
+        .into()
+    })
+}
+
+/// Print a summary of the preflight result.
+pub fn print_preflight_summary(result: &PreflightResult) {
+    ui::note(&format!(
+        "Kotlin {} at {}",
+        result.toolchain.version,
+        result.toolchain.home.display()
+    ));
+    ui::note(&format!(
+        "JDK {} at {} (java-target: {})",
+        result.jdk.version,
+        result.jdk.home.display(),
+        result.java_target,
+    ));
+    if let Some(ref android) = result.android_sdk {
+        let platforms: Vec<String> = android.installed_platforms.iter().map(|p| p.to_string()).collect();
+        ui::note(&format!(
+            "Android SDK at {} (platforms: {})",
+            android.home.display(),
+            if platforms.is_empty() {
+                "none".to_string()
+            } else {
+                platforms.join(", ")
+            }
+        ));
+    }
+    if let Some(ref xcode) = result.xcode {
+        let ver = xcode.version.as_deref().unwrap_or("unknown");
+        ui::note(&format!("Xcode {ver} at {}", xcode.sdk_path.display()));
+    }
+}
+
+fn load_manifest(project_dir: &Path) -> miette::Result<Manifest> {
+    let manifest_path = kargo_util::fs::find_ancestor_with(project_dir, "Kargo.toml")
+        .map(|d| d.join("Kargo.toml"))
+        .ok_or_else(|| KargoError::Toolchain {
+            message: "No Kargo.toml found in this directory or any parent".to_string(),
+        })?;
+
+    Manifest::from_path(&manifest_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    const MANIFEST: &str = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n";
+
+    fn write(path: &Path, bytes: &[u8]) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("the temp parent directory is writable");
+        }
+        std::fs::write(path, bytes).expect("the temp file is writable");
+    }
+
+    fn preflight_result() -> PreflightResult {
+        PreflightResult {
+            toolchain: ToolchainPaths {
+                home: PathBuf::from("/kotlin/2.3.0"),
+                version: "2.3.0".parse().expect("a literal Kotlin version parses"),
+                kotlinc: PathBuf::from("/kotlin/2.3.0/bin/kotlinc"),
+                kotlin_native: None,
+            },
+            jdk: sdk::JdkInfo {
+                home: PathBuf::from("/jdk/21"),
+                version: "21".to_string(),
+            },
+            java_target: "21".to_string(),
+            android_sdk: None,
+            xcode: None,
+        }
+    }
+
+    #[test]
+    fn load_manifest_reads_the_manifest_in_the_given_directory() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        write(&tmp.path().join("Kargo.toml"), MANIFEST.as_bytes());
+
+        let manifest = load_manifest(tmp.path()).expect("the manifest is valid");
+
+        assert_eq!(manifest.package.name, "demo");
+    }
+
+    #[test]
+    fn load_manifest_walks_up_to_the_project_root() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        write(&tmp.path().join("Kargo.toml"), MANIFEST.as_bytes());
+        let nested = tmp.path().join("src").join("main").join("kotlin");
+        std::fs::create_dir_all(&nested).expect("the temp dir is writable");
+
+        let manifest = load_manifest(&nested).expect("a build run from a subdirectory finds the project");
+
+        assert_eq!(manifest.package.name, "demo");
+    }
+
+    #[test]
+    fn load_manifest_outside_a_project_says_so() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        let err = load_manifest(tmp.path()).expect_err("there is no project here");
+
+        assert!(
+            err.to_string().contains("Kargo.toml"),
+            "the message has to name the file that is missing: {err}"
+        );
+    }
+
+    #[test]
+    fn load_manifest_propagates_a_parse_error() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        write(&tmp.path().join("Kargo.toml"), b"[package\nname =");
+
+        assert!(
+            load_manifest(tmp.path()).is_err(),
+            "a malformed manifest is an error, not a default project"
+        );
+    }
+
+    #[test]
+    fn print_preflight_summary_handles_a_jvm_only_result() {
+        // `ui::note` writes to stderr, so this asserts only that every branch
+        // formats without panicking.
+        print_preflight_summary(&preflight_result());
+    }
+
+    #[test]
+    fn print_preflight_summary_handles_android_and_xcode() {
+        print_preflight_summary(&PreflightResult {
+            android_sdk: Some(sdk::AndroidSdkInfo {
+                home: PathBuf::from("/android-sdk"),
+                has_cmdline_tools: true,
+                installed_platforms: vec![34, 35],
+                installed_build_tools: vec!["35.0.0".to_string()],
+            }),
+            xcode: Some(sdk::XcodeInfo {
+                sdk_path: PathBuf::from("/Applications/Xcode.app"),
+                version: None,
+            }),
+            ..preflight_result()
+        });
+    }
+
+    #[test]
+    fn print_preflight_summary_handles_an_android_sdk_with_no_platforms() {
+        print_preflight_summary(&PreflightResult {
+            android_sdk: Some(sdk::AndroidSdkInfo {
+                home: PathBuf::from("/android-sdk"),
+                has_cmdline_tools: false,
+                installed_platforms: vec![],
+                installed_build_tools: vec![],
+            }),
+            ..preflight_result()
+        });
+    }
+
+    fn manifest(body: &str) -> Manifest {
+        Manifest::parse_toml(&format!(
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n{body}"
+        ))
+        .expect("the fixture manifest is valid TOML")
+    }
+
+    fn jdk(version: &str) -> sdk::JdkInfo {
+        sdk::JdkInfo {
+            home: PathBuf::from(format!("/opt/jdk-{version}")),
+            version: version.to_string(),
+        }
+    }
+
+    #[test]
+    fn the_java_target_comes_from_the_first_target_that_declares_one() {
+        let declared = manifest("[targets.jvm]\njava-target = \"17\"\n");
+
+        assert_eq!(declared_java_target(&declared), "17");
+        assert_eq!(
+            declared_java_target(&manifest("[targets.jvm]\n")),
+            "21",
+            "a project that says nothing targets the default release"
+        );
+    }
+
+    #[test]
+    fn an_apple_target_is_recognised_by_its_name() {
+        assert!(wants_apple(&manifest("[targets.iosArm64]\n")), "iosArm64 needs Xcode");
+        assert!(wants_apple(&manifest("[targets.macosX64]\n")), "macosX64 needs Xcode");
+        assert!(
+            !wants_apple(&manifest("[targets.jvm]\n[targets.android]\n")),
+            "a JVM and Android project must not require Xcode to build"
+        );
+    }
+
+    #[test]
+    fn a_jdk_that_satisfies_the_target_is_the_one_used() {
+        let found = require_jdk(Some(jdk("21")), None, "21").expect("a satisfying JDK is what preflight wants");
+
+        assert_eq!(found.version, "21");
+    }
+
+    #[test]
+    fn a_jdk_that_is_present_but_too_old_is_named_in_the_error() {
+        let err = missing_jdk(Some(&jdk("17")), "21");
+        let message = err.to_string();
+
+        assert!(
+            message.contains("Found JDK 17"),
+            "the user has a JDK, and not saying so sends them looking for one they have: {message}"
+        );
+        assert!(
+            message.contains("requires >= 21"),
+            "the message has to say what is wrong with the one they have: {message}"
+        );
+        assert!(
+            message.contains("kargo toolchain install --jdk 21"),
+            "the next step is a command, so the error gives it: {message}"
+        );
+    }
+
+    #[test]
+    fn no_jdk_at_all_is_reported_without_a_hint() {
+        let message = missing_jdk(None, "21").to_string();
+
+        assert!(
+            !message.contains("Found JDK"),
+            "there is nothing to point at, and a hint about nothing would read as a bug: {message}"
+        );
+        assert!(
+            message.contains("Set JAVA_HOME"),
+            "the three ways to fix it are the whole value of this error: {message}"
+        );
+    }
+
+    #[test]
+    fn a_missing_android_sdk_names_the_compile_sdk_it_was_needed_for() {
+        let err = require_android_sdk(None, Some(33)).expect_err("an android target cannot build without the SDK");
+        let message = err.to_string();
+
+        assert!(
+            message.contains("compile-sdk 33"),
+            "which platform was wanted decides what the user installs: {message}"
+        );
+        assert!(
+            message.contains("ANDROID_HOME"),
+            "the usual cause is an unset ANDROID_HOME: {message}"
+        );
+    }
+
+    #[test]
+    fn an_android_sdk_with_the_platform_already_there_is_used_as_is() {
+        let installed = sdk::AndroidSdkInfo {
+            home: PathBuf::from("/opt/android"),
+            has_cmdline_tools: true,
+            installed_platforms: vec![34],
+            installed_build_tools: vec!["34.0.0".to_string()],
+        };
+
+        let info = require_android_sdk(Some(installed), Some(34)).expect("the platform is installed");
+
+        assert_eq!(info.home, PathBuf::from("/opt/android"));
+    }
+
+    #[test]
+    fn a_missing_xcode_says_how_to_get_it() {
+        let message = require_xcode(None)
+            .expect_err("an Apple target cannot build without Xcode")
+            .to_string();
+
+        assert!(
+            message.contains("xcode-select --install"),
+            "the command is the next step, and it is not obvious: {message}"
+        );
+    }
+
+    #[test]
+    fn an_xcode_that_is_there_is_used_as_is() {
+        let discovered = sdk::XcodeInfo {
+            sdk_path: PathBuf::from("/Applications/Xcode.app/sdk"),
+            version: Some("16.0".to_string()),
+        };
+
+        let info = require_xcode(Some(discovered)).expect("Xcode is installed");
+
+        assert_eq!(info.version.as_deref(), Some("16.0"));
+    }
+
+    #[tokio::test]
+    async fn an_unparseable_kotlin_version_fails_before_any_download() {
+        let declared = manifest("");
+        let mut broken = declared;
+        broken.package.kotlin = "not-a-version".to_string();
+
+        let err = require_toolchain(&broken, &GlobalConfig::default())
+            .await
+            .expect_err("a version that cannot be parsed cannot be resolved");
+
+        assert!(
+            format!("{err:?}").contains("not-a-version"),
+            "the message has to quote what would not parse: {err:?}"
+        );
+    }
+}

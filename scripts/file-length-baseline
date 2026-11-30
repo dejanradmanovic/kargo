@@ -7,7 +7,6 @@
 637 crates/kargo-compiler/src/plugins/ksp.rs
 489 crates/kargo-cli/src/cli.rs
 485 crates/kargo-toolchain/src/sdk/jdk.rs
-482 crates/kargo-ops/src/ops_setup.rs
 482 crates/kargo-core/src/manifest.rs
 460 crates/kargo-compiler/src/plugins/kapt.rs
 454 crates/kargo-ops/src/ops_self_update.rs

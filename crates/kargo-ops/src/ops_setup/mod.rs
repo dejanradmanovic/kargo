@@ -1,172 +1,29 @@
 //! Toolchain and SDK setup shared by `new`, `init`, and `build`.
 //!
-//! Two entry points:
-//! - [`post_scaffold`] — interactive, best-effort (used by `new`/`init`)
-//! - [`preflight`] — strict, returns errors if something is missing (used by `build`)
+//! Two entry points, and the difference is what they do when something is
+//! missing:
+//!
+//! - [`post_scaffold`] is best-effort and warns, so `new` and `init` always
+//!   leave a project behind
+//! - [`preflight`] is strict and returns an error naming what to install,
+//!   because `build` cannot produce anything without it
+//!
+//! The strict path lives in `preflight`; this module is the scaffolding one.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
+mod preflight;
+
+pub use preflight::{preflight, print_preflight_summary, PreflightResult};
 
 use std::path::Path;
 
 use kargo_core::config::GlobalConfig;
 use kargo_core::defaults::DEFAULT_ANDROID_COMPILE_SDK;
 use kargo_core::manifest::Manifest;
-use kargo_toolchain::discovery::ToolchainPaths;
 use kargo_toolchain::install;
 use kargo_toolchain::sdk;
 use kargo_toolchain::version::KotlinVersion;
 use kargo_util::errors::KargoError;
 use kargo_util::ui;
-
-// Pre-build preflight (strict)
-
-/// Result of a successful preflight check.
-pub struct PreflightResult {
-    pub toolchain: ToolchainPaths,
-    pub jdk: sdk::JdkInfo,
-    pub java_target: String,
-    pub android_sdk: Option<sdk::AndroidSdkInfo>,
-    pub xcode: Option<sdk::XcodeInfo>,
-}
-
-/// Verify that all required toolchains and SDKs are available before building.
-///
-/// Unlike `post_scaffold`, this function returns hard errors when something
-/// critical is missing. It will auto-download the Kotlin compiler if
-/// `auto_download` is enabled in the global config, but will not interactively
-/// prompt the user for JDK/SDK installation — those must already be present.
-// #131 baseline, not a reviewed exception: delete with the refactor.
-#[allow(clippy::too_many_lines)]
-pub async fn preflight(project_dir: &Path) -> miette::Result<PreflightResult> {
-    let manifest = load_manifest(project_dir)?;
-    let config = match GlobalConfig::load() {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::warn!("Failed to load global config, using defaults: {e}");
-            GlobalConfig::default()
-        }
-    };
-    let mirror = config.toolchain.kotlin_mirror.as_deref();
-
-    // 1. Kotlin compiler
-    let version: KotlinVersion = manifest.package.kotlin.parse().map_err(|e| KargoError::Toolchain {
-        message: format!("Invalid kotlin version '{}': {e}", manifest.package.kotlin),
-    })?;
-
-    let toolchain =
-        kargo_toolchain::discovery::resolve_toolchain(&version, config.toolchain.auto_download, mirror).await?;
-
-    // 2. JDK (always required for Kotlin compilation)
-    let java_target = manifest
-        .targets
-        .values()
-        .find_map(|tc| tc.java_target.as_deref())
-        .unwrap_or("21");
-    let required_major: u32 = java_target.parse().unwrap_or(21);
-
-    let jdk = sdk::discover_jdk_for_target(config.toolchain.jdk.as_deref(), required_major).ok_or_else(|| {
-        // Check if there's *any* JDK to give a better error message
-        let hint = match sdk::discover_jdk(config.toolchain.jdk.as_deref()) {
-            Some(found) => format!(
-                "\n  Found JDK {} at {}, but java-target requires >= {java_target}.",
-                found.version,
-                found.home.display()
-            ),
-            None => String::new(),
-        };
-        KargoError::Toolchain {
-            message: format!(
-                "No JDK >= {java_target} found. Kotlin requires a compatible JDK.{hint}\n  \
-                 Set JAVA_HOME, configure [toolchain].jdk in ~/.kargo/config.toml,\n  \
-                 or install one with: kargo toolchain install --jdk {java_target}"
-            ),
-        }
-    })?;
-
-    // 3. Target-specific checks
-    let has_android = manifest.targets.keys().any(|k| k == "android");
-    let has_apple = manifest
-        .targets
-        .keys()
-        .any(|k| k.starts_with("ios") || k.starts_with("macos"));
-
-    let android_sdk = if has_android {
-        let compile_sdk = manifest
-            .targets
-            .get("android")
-            .and_then(|tc| tc.compile_sdk)
-            .unwrap_or(DEFAULT_ANDROID_COMPILE_SDK);
-
-        let info = sdk::discover_android_sdk().ok_or_else(|| KargoError::Toolchain {
-            message: format!(
-                "Android SDK not found (required for android target, compile-sdk {compile_sdk}).\n  \
-                 Set ANDROID_HOME or install with: kargo toolchain install --android"
-            ),
-        })?;
-
-        // Validate that the required platform is installed; auto-install if possible
-        if !sdk::has_platform(&info, compile_sdk) {
-            sdk::ensure_android_components(&info, compile_sdk)?;
-        }
-
-        Some(info)
-    } else {
-        None
-    };
-
-    let xcode = if has_apple {
-        let info = sdk::discover_xcode().ok_or_else(|| KargoError::Toolchain {
-            message: "Xcode not found (required for iOS/macOS targets).\n  \
-                      Install from the App Store or run: xcode-select --install"
-                .to_string(),
-        })?;
-        Some(info)
-    } else {
-        None
-    };
-
-    Ok(PreflightResult {
-        toolchain,
-        jdk,
-        java_target: java_target.to_string(),
-        android_sdk,
-        xcode,
-    })
-}
-
-/// Print a summary of the preflight result.
-pub fn print_preflight_summary(result: &PreflightResult) {
-    ui::note(&format!(
-        "Kotlin {} at {}",
-        result.toolchain.version,
-        result.toolchain.home.display()
-    ));
-    ui::note(&format!(
-        "JDK {} at {} (java-target: {})",
-        result.jdk.version,
-        result.jdk.home.display(),
-        result.java_target,
-    ));
-    if let Some(ref android) = result.android_sdk {
-        let platforms: Vec<String> = android.installed_platforms.iter().map(|p| p.to_string()).collect();
-        ui::note(&format!(
-            "Android SDK at {} (platforms: {})",
-            android.home.display(),
-            if platforms.is_empty() {
-                "none".to_string()
-            } else {
-                platforms.join(", ")
-            }
-        ));
-    }
-    if let Some(ref xcode) = result.xcode {
-        let ver = xcode.version.as_deref().unwrap_or("unknown");
-        ui::note(&format!("Xcode {ver} at {}", xcode.sdk_path.display()));
-    }
-}
-
-// Post-scaffold (interactive, best-effort)
 
 /// Run toolchain and SDK setup after project scaffolding.
 ///
@@ -181,13 +38,7 @@ pub async fn post_scaffold(project_dir: &Path) {
         return;
     }
 
-    let config = match GlobalConfig::load() {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::warn!("Failed to load global config, using defaults: {e}");
-            GlobalConfig::default()
-        }
-    };
+    let config = load_config();
     let mirror = config.toolchain.kotlin_mirror.as_deref();
 
     setup_kotlin(&manifest_path, &config, mirror).await;
@@ -210,16 +61,15 @@ pub async fn post_scaffold(project_dir: &Path) {
     ui::status_success("Ready", "run `kargo build` to compile");
 }
 
-// Helpers
-
-fn load_manifest(project_dir: &Path) -> miette::Result<Manifest> {
-    let manifest_path = kargo_util::fs::find_ancestor_with(project_dir, "Kargo.toml")
-        .map(|d| d.join("Kargo.toml"))
-        .ok_or_else(|| KargoError::Toolchain {
-            message: "No Kargo.toml found in this directory or any parent".to_string(),
-        })?;
-
-    Manifest::from_path(&manifest_path)
+/// The global config, or the defaults when it cannot be read.
+///
+/// A config that will not parse must not stop a build that needs nothing
+/// from it.
+pub(super) fn load_config() -> GlobalConfig {
+    GlobalConfig::load().unwrap_or_else(|e| {
+        tracing::warn!("Failed to load global config, using defaults: {e}");
+        GlobalConfig::default()
+    })
 }
 
 async fn setup_kotlin(manifest_path: &Path, config: &GlobalConfig, mirror: Option<&str>) {
@@ -484,7 +334,6 @@ fn verify_cached_checksums(project_dir: &Path, lockfile: &kargo_core::lockfile::
 mod tests {
     use super::*;
     use kargo_core::lockfile::{LockedPackage, Lockfile};
-    use std::path::PathBuf;
 
     const MANIFEST: &str = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n";
     const JAR_BYTES: &[u8] = b"jar!";
@@ -522,51 +371,6 @@ mod tests {
             targets: vec![],
             dependencies: vec![],
         }
-    }
-
-    #[test]
-    fn load_manifest_reads_the_manifest_in_the_given_directory() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        write(&tmp.path().join("Kargo.toml"), MANIFEST.as_bytes());
-
-        let manifest = load_manifest(tmp.path()).expect("the manifest is valid");
-
-        assert_eq!(manifest.package.name, "demo");
-    }
-
-    #[test]
-    fn load_manifest_walks_up_to_the_project_root() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        write(&tmp.path().join("Kargo.toml"), MANIFEST.as_bytes());
-        let nested = tmp.path().join("src").join("main").join("kotlin");
-        std::fs::create_dir_all(&nested).expect("the temp dir is writable");
-
-        let manifest = load_manifest(&nested).expect("a build run from a subdirectory finds the project");
-
-        assert_eq!(manifest.package.name, "demo");
-    }
-
-    #[test]
-    fn load_manifest_outside_a_project_says_so() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-
-        let err = load_manifest(tmp.path()).expect_err("there is no project here");
-
-        assert!(
-            err.to_string().contains("Kargo.toml"),
-            "the message has to name the file that is missing: {err}"
-        );
-    }
-
-    #[test]
-    fn load_manifest_propagates_a_parse_error() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        write(&tmp.path().join("Kargo.toml"), b"[package\nname =");
-
-        assert!(
-            load_manifest(tmp.path()).is_err(),
-            "a malformed manifest is an error, not a default project"
-        );
     }
 
     #[test]
@@ -646,60 +450,5 @@ mod tests {
         // Best-effort by design: scaffolding has already happened by the time
         // this runs, so a missing manifest is a no-op rather than a failure.
         post_scaffold(tmp.path()).await;
-    }
-
-    fn preflight_result() -> PreflightResult {
-        PreflightResult {
-            toolchain: ToolchainPaths {
-                home: PathBuf::from("/kotlin/2.3.0"),
-                version: "2.3.0".parse().expect("a literal Kotlin version parses"),
-                kotlinc: PathBuf::from("/kotlin/2.3.0/bin/kotlinc"),
-                kotlin_native: None,
-            },
-            jdk: sdk::JdkInfo {
-                home: PathBuf::from("/jdk/21"),
-                version: "21".to_string(),
-            },
-            java_target: "21".to_string(),
-            android_sdk: None,
-            xcode: None,
-        }
-    }
-
-    #[test]
-    fn print_preflight_summary_handles_a_jvm_only_result() {
-        // `ui::note` writes to stderr, so this asserts only that every branch
-        // formats without panicking.
-        print_preflight_summary(&preflight_result());
-    }
-
-    #[test]
-    fn print_preflight_summary_handles_android_and_xcode() {
-        print_preflight_summary(&PreflightResult {
-            android_sdk: Some(sdk::AndroidSdkInfo {
-                home: PathBuf::from("/android-sdk"),
-                has_cmdline_tools: true,
-                installed_platforms: vec![34, 35],
-                installed_build_tools: vec!["35.0.0".to_string()],
-            }),
-            xcode: Some(sdk::XcodeInfo {
-                sdk_path: PathBuf::from("/Applications/Xcode.app"),
-                version: None,
-            }),
-            ..preflight_result()
-        });
-    }
-
-    #[test]
-    fn print_preflight_summary_handles_an_android_sdk_with_no_platforms() {
-        print_preflight_summary(&PreflightResult {
-            android_sdk: Some(sdk::AndroidSdkInfo {
-                home: PathBuf::from("/android-sdk"),
-                has_cmdline_tools: false,
-                installed_platforms: vec![],
-                installed_build_tools: vec![],
-            }),
-            ..preflight_result()
-        });
     }
 }
