@@ -3,9 +3,6 @@
 //! Checks the latest release tag, compares with the running version, and
 //! downloads + replaces the binary if a newer version is available.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -24,8 +21,6 @@ const GITHUB_API_BASE: &str = "https://api.github.com";
 /// the directory holding the archives.
 const CHECKSUMS_ASSET: &str = "sha256sums.txt";
 
-// GitHub API types
-
 #[derive(Debug, Deserialize)]
 struct GhRelease {
     tag_name: String,
@@ -38,14 +33,18 @@ struct GhAsset {
     browser_download_url: String,
 }
 
-// Public types
-
 /// Information about an available update.
 #[derive(Debug)]
 pub struct UpdateInfo {
+    /// The version running now.
     pub current: Version,
+    /// The newest release found, which is newer than `current` or there
+    /// would be no `UpdateInfo`.
     pub latest: Version,
+    /// Where to download the binary for this platform.
     pub asset_url: String,
+    /// The asset's filename, which is also the name its checksum is
+    /// recorded under.
     pub asset_name: String,
     /// `None` when the release publishes no `sha256sums.txt`, which
     /// `apply_update` refuses to install over.
@@ -60,8 +59,6 @@ pub enum UpdateCheck {
     /// Already on the latest (or newer) version.
     UpToDate(Version),
 }
-
-// Public API
 
 /// Query GitHub Releases for the latest version and compare with `current`.
 pub async fn check_for_update(current_version: &str) -> miette::Result<UpdateCheck> {
@@ -151,8 +148,6 @@ pub async fn apply_update(info: &UpdateInfo) -> miette::Result<()> {
     // The caller reports the new version; saying it twice reads like two updates.
     Ok(())
 }
-
-// Internals
 
 /// Check the downloaded archive against the release's `sha256sums.txt`.
 ///
