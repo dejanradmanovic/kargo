@@ -1,97 +1,121 @@
 //! Self-management operations: info, clean, update.
 
 use std::fs;
+use std::path::Path;
 
 use miette::Result;
 
 use kargo_core::config::GlobalConfig;
 use kargo_toolchain::install;
 use kargo_toolchain::sdk;
+use kargo_toolchain::version::KotlinVersion;
 use kargo_util::fs::dir_size;
 use kargo_util::ui;
 
 use crate::ops_self_update::{self, UpdateCheck};
 
 /// `self info` is a report in full, so every line is stdout.
-// #131 baseline, not a reviewed exception: delete with the refactor.
-#[allow(clippy::too_many_lines)]
 pub fn cmd_info(pkg_version: &str) -> Result<()> {
     ui::data(&format!("Kargo {pkg_version}"));
     ui::data("");
 
-    let config_path = GlobalConfig::default_path();
-    ui::data(&format!(
-        "  Config:         {} {}",
-        config_path.display(),
-        if config_path.is_file() {
-            "(exists)"
-        } else {
-            "(not created)"
-        }
-    ));
-
-    let cache_dir = kargo_util::dirs_path().join("cache");
-    let cache_size = dir_size(&cache_dir);
-    ui::data(&format!(
-        "  Cache:          {} ({})",
-        cache_dir.display(),
-        format_bytes(cache_size)
-    ));
-
-    let toolchains = install::list_installed();
-    let default = install::get_default();
-    ui::data(&format!("  Toolchains:     {} installed", toolchains.len()));
-    if let Some(ref d) = default {
-        ui::data(&format!("  Default Kotlin: {d}"));
+    for line in info_lines() {
+        ui::data(&line);
     }
-    for v in &toolchains {
-        let marker = if Some(v) == default.as_ref() { " *" } else { "" };
-        ui::data(&format!("    - {v}{marker}"));
+    Ok(())
+}
+
+/// Every line of the report but the version header, in order.
+fn info_lines() -> Vec<String> {
+    let mut lines = vec![
+        config_line(&GlobalConfig::default_path()),
+        cache_line(&kargo_util::dirs_path().join("cache")),
+    ];
+    lines.extend(toolchain_lines(&install::list_installed(), install::get_default()));
+    lines.extend(managed_jdk_lines(&sdk::list_installed_jdks()));
+    lines.extend(discovered_lines());
+    lines
+}
+
+fn config_line(path: &Path) -> String {
+    let state = if path.is_file() { "(exists)" } else { "(not created)" };
+    format!("  Config:         {} {state}", path.display())
+}
+
+fn cache_line(dir: &Path) -> String {
+    format!("  Cache:          {} ({})", dir.display(), format_bytes(dir_size(dir)))
+}
+
+/// The Kotlin toolchains Kargo installed, with the default marked.
+fn toolchain_lines(installed: &[KotlinVersion], default: Option<KotlinVersion>) -> Vec<String> {
+    let mut lines = vec![format!("  Toolchains:     {} installed", installed.len())];
+
+    if let Some(ref version) = default {
+        lines.push(format!("  Default Kotlin: {version}"));
+    }
+    lines.extend(installed.iter().map(|version| {
+        let marker = if Some(version) == default.as_ref() { " *" } else { "" };
+        format!("    - {version}{marker}")
+    }));
+    lines
+}
+
+/// The JDKs Kargo installed. Empty when it installed none, since a header
+/// over nothing says less than its absence does.
+fn managed_jdk_lines(jdks: &[sdk::JdkInfo]) -> Vec<String> {
+    if jdks.is_empty() {
+        return Vec::new();
     }
 
-    let jdks = sdk::list_installed_jdks();
-    if !jdks.is_empty() {
-        ui::data(&format!("  Managed JDKs:   {} installed", jdks.len()));
-        for jdk in &jdks {
-            ui::data(&format!("    - JDK {} at {}", jdk.version, jdk.home.display()));
-        }
-    }
+    let mut lines = vec![format!("  Managed JDKs:   {} installed", jdks.len())];
+    lines.extend(
+        jdks.iter()
+            .map(|jdk| format!("    - JDK {} at {}", jdk.version, jdk.home.display())),
+    );
+    lines
+}
 
-    let config = match GlobalConfig::load() {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::warn!("Failed to load global config, using defaults: {e}");
-            GlobalConfig::default()
-        }
-    };
+/// What the machine already had, as opposed to what Kargo installed.
+fn discovered_lines() -> Vec<String> {
+    let config = GlobalConfig::load().unwrap_or_else(|e| {
+        tracing::warn!("Failed to load global config, using defaults: {e}");
+        GlobalConfig::default()
+    });
+
+    let mut lines = Vec::new();
     if let Some(jdk) = sdk::discover_jdk(config.toolchain.jdk.as_deref()) {
-        ui::data(&format!("  System JDK:     {} at {}", jdk.version, jdk.home.display()));
+        lines.push(format!("  System JDK:     {} at {}", jdk.version, jdk.home.display()));
     }
-
     if let Some(android) = sdk::discover_android_sdk() {
+        lines.extend(android_lines(&android));
+    }
+    if let Some(xcode) = sdk::discover_xcode() {
+        lines.push(xcode_line(&xcode));
+    }
+    lines
+}
+
+/// The Android SDK's root, and what it has installed under it.
+fn android_lines(android: &sdk::AndroidSdkInfo) -> Vec<String> {
+    let mut lines = vec![format!("  Android SDK:    {}", android.home.display())];
+
+    if !android.installed_platforms.is_empty() {
         let platforms: Vec<String> = android
             .installed_platforms
             .iter()
-            .map(|p| format!("android-{p}"))
+            .map(|platform| format!("android-{platform}"))
             .collect();
-        ui::data(&format!("  Android SDK:    {}", android.home.display()));
-        if !platforms.is_empty() {
-            ui::data(&format!("    Platforms:    {}", platforms.join(", ")));
-        }
-        if !android.installed_build_tools.is_empty() {
-            ui::data(&format!(
-                "    Build tools: {}",
-                android.installed_build_tools.join(", ")
-            ));
-        }
+        lines.push(format!("    Platforms:    {}", platforms.join(", ")));
     }
-
-    if let Some(xcode) = sdk::discover_xcode() {
-        let ver = xcode.version.as_deref().unwrap_or("unknown");
-        ui::data(&format!("  Xcode:          {} ({})", xcode.sdk_path.display(), ver));
+    if !android.installed_build_tools.is_empty() {
+        lines.push(format!("    Build tools: {}", android.installed_build_tools.join(", ")));
     }
+    lines
+}
 
-    Ok(())
+fn xcode_line(xcode: &sdk::XcodeInfo) -> String {
+    let version = xcode.version.as_deref().unwrap_or("unknown");
+    format!("  Xcode:          {} ({version})", xcode.sdk_path.display())
 }
 
 /// `kargo self clean`: remove the global caches and report what that freed.
@@ -168,6 +192,145 @@ fn format_bytes(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn the_config_line_says_whether_the_file_is_there_yet() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let path = tmp.path().join("config.toml");
+
+        assert!(
+            config_line(&path).ends_with("(not created)"),
+            "a config that has never been written is not an error, and the report says so"
+        );
+
+        std::fs::write(&path, "").expect("the temp dir is writable");
+        assert!(
+            config_line(&path).ends_with("(exists)"),
+            "once written, the report points at the file to edit"
+        );
+    }
+
+    #[test]
+    fn the_cache_line_reports_the_size_of_what_is_there() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        std::fs::write(tmp.path().join("blob"), [0u8; 2048]).expect("the temp dir is writable");
+
+        let line = cache_line(tmp.path());
+
+        assert!(
+            line.contains("KB") || line.contains("2.0"),
+            "the size is why a user reads this line: {line}"
+        );
+    }
+
+    #[test]
+    fn the_default_toolchain_is_named_and_marked() {
+        let installed = vec![KotlinVersion::new(2, 2, 0), KotlinVersion::new(2, 3, 0)];
+        let default = Some(KotlinVersion::new(2, 3, 0));
+
+        let lines = toolchain_lines(&installed, default);
+
+        assert_eq!(lines[0], "  Toolchains:     2 installed");
+        assert_eq!(
+            lines[1], "  Default Kotlin: 2.3.0",
+            "the default is called out before the list"
+        );
+        assert_eq!(
+            lines.iter().filter(|line| line.ends_with(" *")).count(),
+            1,
+            "exactly one installed toolchain is the default: {lines:?}"
+        );
+        assert!(
+            lines.iter().any(|line| line.trim() == "- 2.2.0"),
+            "a toolchain that is not the default is still installed: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn no_default_toolchain_leaves_the_list_unmarked() {
+        let lines = toolchain_lines(&[KotlinVersion::new(2, 3, 0)], None);
+
+        assert_eq!(lines.len(), 2, "a count and one entry, with no default line: {lines:?}");
+        assert!(
+            !lines.iter().any(|line| line.contains('*')),
+            "nothing is the default, so nothing is marked: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn managed_jdks_are_reported_only_when_there_are_some() {
+        assert!(
+            managed_jdk_lines(&[]).is_empty(),
+            "a header over an empty list says less than its absence does"
+        );
+
+        let jdks = vec![sdk::JdkInfo {
+            home: PathBuf::from("/opt/jdk-21"),
+            version: "21".to_string(),
+        }];
+        let lines = managed_jdk_lines(&jdks);
+
+        assert_eq!(lines.len(), 2, "a count and one entry: {lines:?}");
+        assert!(
+            lines[1].contains("JDK 21") && lines[1].contains("jdk-21"),
+            "the version and where it is are both needed to use it: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn an_android_sdk_with_nothing_installed_is_still_reported() {
+        let android = sdk::AndroidSdkInfo {
+            home: PathBuf::from("/opt/android"),
+            has_cmdline_tools: true,
+            installed_platforms: Vec::new(),
+            installed_build_tools: Vec::new(),
+        };
+
+        let lines = android_lines(&android);
+
+        assert_eq!(
+            lines.len(),
+            1,
+            "an SDK root with no packages is worth reporting: it is where they would go: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn android_platforms_and_build_tools_are_listed_when_present() {
+        let android = sdk::AndroidSdkInfo {
+            home: PathBuf::from("/opt/android"),
+            has_cmdline_tools: true,
+            installed_platforms: vec![34, 35],
+            installed_build_tools: vec!["34.0.0".to_string()],
+        };
+
+        let lines = android_lines(&android);
+
+        assert!(
+            lines.iter().any(|line| line.contains("android-34, android-35")),
+            "a platform is named the way the manifest names it: {lines:?}"
+        );
+        assert!(
+            lines.iter().any(|line| line.contains("34.0.0")),
+            "the build tools version decides what the build can target: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn an_xcode_without_a_readable_version_still_reports_its_path() {
+        let xcode = sdk::XcodeInfo {
+            sdk_path: PathBuf::from("/Applications/Xcode.app/sdk"),
+            version: None,
+        };
+
+        let line = xcode_line(&xcode);
+
+        assert!(
+            line.contains("(unknown)") && line.contains("Xcode.app"),
+            "the path is usable even when `xcodebuild -version` was not readable: {line}"
+        );
+    }
 
     #[test]
     fn format_bytes_switches_unit_at_each_power_of_1024() {
