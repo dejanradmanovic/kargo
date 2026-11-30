@@ -328,3 +328,62 @@ async fn the_install_asks_sdkmanager_for_the_licenses_and_the_packages() {
         "adb comes from platform-tools, so running on a device needs it: {log}"
     );
 }
+
+/// Unix only, for the same reason as the test above: the tool is a script,
+/// and whether it can run at all is a permission bit.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_sdkmanager_that_cannot_be_executed_fails_the_install() {
+    let _guard = exclusive().await;
+    reset_sdk();
+    let server = MockServer::start().await;
+    let url = serve_zip(
+        &server,
+        zip_of(&[Entry {
+            path: "cmdline-tools/bin/sdkmanager",
+            mode: 0o644,
+            body: b"#!/bin/sh\nexit 0\n",
+        }]),
+    )
+    .await;
+
+    let err = install_android_sdk_from(&url, 34)
+        .await
+        .expect_err("a tool that is there but will not run is a failure, not a warning");
+
+    assert!(
+        format!("{err:?}").contains("sdkmanager"),
+        "the message has to name the tool that would not run, or there is nothing to fix: {err:?}"
+    );
+}
+
+/// Unix only, for the same reason as the tests above.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_sdkmanager_that_exits_non_zero_warns_and_leaves_the_sdk_usable() {
+    let _guard = exclusive().await;
+    reset_sdk();
+    let server = MockServer::start().await;
+    let url = serve_zip(
+        &server,
+        zip_of(&[Entry {
+            path: "cmdline-tools/bin/sdkmanager",
+            mode: 0o755,
+            body: b"#!/bin/sh\nexit 1\n",
+        }]),
+    )
+    .await;
+
+    let info = install_android_sdk_from(&url, 34)
+        .await
+        .expect("a package that will not install still leaves the tools that did");
+
+    assert!(
+        info.has_cmdline_tools,
+        "the command-line tools are installed before any package is, and they stay"
+    );
+    assert!(
+        info.installed_platforms.is_empty(),
+        "no package installed, so the inventory has no platform to report"
+    );
+}
