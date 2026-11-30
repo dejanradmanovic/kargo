@@ -4,10 +4,10 @@
 //! chain that previously needed Google's CDN to reach. `KARGO_HOME` points the
 //! install at a temporary directory.
 //!
-//! No `sdkmanager` exists in the served archive, so the install takes the
-//! "manual setup may be required" branch rather than shelling out to a tool
-//! that is not there. That is the branch a user on a machine with a partial
-//! download actually hits.
+//! Most of the archives served here ship no `sdkmanager`, so the install
+//! takes the "manual setup may be required" branch rather than shelling out
+//! to a tool that is not there -- the branch a user with a partial download
+//! actually hits. One test ships a fake one and checks what it is asked for.
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -48,24 +48,46 @@ fn reset_sdk() {
     }
 }
 
-/// Google ships the tools inside a `cmdline-tools/` wrapper directory, which
-/// the install has to flatten away. `entries` are paths relative to that
-/// wrapper.
-fn cmdline_tools_zip(entries: &[&str]) -> Vec<u8> {
+/// One file to put in a test archive.
+struct Entry<'a> {
+    path: &'a str,
+    /// The mode the extraction is expected to carry across, which is what
+    /// makes an unpacked tool runnable.
+    mode: u32,
+    body: &'a [u8],
+}
+
+fn zip_of(entries: &[Entry<'_>]) -> Vec<u8> {
     use std::io::Write;
 
     let mut buffer = std::io::Cursor::new(Vec::new());
     {
         let mut zip = zip::ZipWriter::new(&mut buffer);
-        let options = zip::write::SimpleFileOptions::default();
         for entry in entries {
-            zip.start_file(format!("cmdline-tools/{entry}"), options)
-                .expect("a zip entry can be started");
-            zip.write_all(b"tool").expect("a zip entry can be written");
+            let options = zip::write::SimpleFileOptions::default().unix_permissions(entry.mode);
+            zip.start_file(entry.path, options).expect("a zip entry can be started");
+            zip.write_all(entry.body).expect("a zip entry can be written");
         }
         zip.finish().expect("the zip can be finalised");
     }
     buffer.into_inner()
+}
+
+/// Google ships the tools inside a `cmdline-tools/` wrapper directory, which
+/// the install has to flatten away. `entries` are paths relative to that
+/// wrapper.
+fn cmdline_tools_zip(entries: &[&str]) -> Vec<u8> {
+    let wrapped: Vec<String> = entries.iter().map(|entry| format!("cmdline-tools/{entry}")).collect();
+    zip_of(
+        &wrapped
+            .iter()
+            .map(|path| Entry {
+                path,
+                mode: 0o644,
+                body: b"tool",
+            })
+            .collect::<Vec<_>>(),
+    )
 }
 
 async fn serve_zip(server: &MockServer, bytes: Vec<u8>) -> String {
@@ -230,5 +252,77 @@ async fn the_install_prompt_refuses_to_guess_non_interactively() {
     assert!(
         !managed_android_sdk_dir().join("cmdline-tools").exists(),
         "nothing should have been downloaded"
+    );
+}
+
+#[tokio::test]
+async fn an_archive_without_the_wrapper_directory_installs_as_it_is() {
+    let _guard = exclusive().await;
+    reset_sdk();
+    let server = MockServer::start().await;
+    let url = serve_zip(
+        &server,
+        zip_of(&[Entry {
+            path: "bin/sdkmanager",
+            mode: 0o644,
+            body: b"tool",
+        }]),
+    )
+    .await;
+
+    install_android_sdk_from(&url, 34).await.expect("the install succeeds");
+
+    assert!(
+        managed_android_sdk_dir()
+            .join("cmdline-tools")
+            .join("latest")
+            .join("bin")
+            .join("sdkmanager")
+            .is_file(),
+        "an archive that ships no wrapper directory has nothing to flatten, and must install as it is"
+    );
+}
+
+/// Unix only: the fake tool is a shell script, and its executable bit is what
+/// makes it one. The Windows path looks for `sdkmanager.bat`, and the "not
+/// found" branch it takes is what every other test here covers.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_install_asks_sdkmanager_for_the_licenses_and_the_packages() {
+    let _guard = exclusive().await;
+    reset_sdk();
+    let server = MockServer::start().await;
+    let script = b"#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$ANDROID_HOME/sdkmanager.log\"\n";
+    let url = serve_zip(
+        &server,
+        zip_of(&[Entry {
+            path: "cmdline-tools/bin/sdkmanager",
+            mode: 0o755,
+            body: script,
+        }]),
+    )
+    .await;
+
+    install_android_sdk_from(&url, 34)
+        .await
+        .expect("the install runs the tool it just unpacked");
+
+    let log = std::fs::read_to_string(managed_android_sdk_dir().join("sdkmanager.log"))
+        .expect("the fake sdkmanager records every call it is given");
+    assert!(
+        log.contains("--licenses"),
+        "sdkmanager refuses to install a package until its licenses are accepted: {log}"
+    );
+    assert!(
+        log.contains("platforms;android-34"),
+        "the platform installed has to be the compile SDK the caller asked for: {log}"
+    );
+    assert!(
+        log.contains("build-tools;"),
+        "aapt2 and d8 come from build-tools, so a build needs it: {log}"
+    );
+    assert!(
+        log.contains("platform-tools"),
+        "adb comes from platform-tools, so running on a device needs it: {log}"
     );
 }

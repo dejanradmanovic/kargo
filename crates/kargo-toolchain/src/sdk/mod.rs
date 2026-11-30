@@ -106,16 +106,49 @@ mod tests {
 
     /// Build a zip at `path` from `(entry name, contents)` pairs.
     fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
+        write_zip_with(path, entries, zip::write::SimpleFileOptions::default());
+    }
+
+    fn write_zip_with(path: &Path, entries: &[(&str, &[u8])], options: zip::write::SimpleFileOptions) {
         use std::io::Write;
         let file = fs::File::create(path).expect("the temp file is writable");
         let mut writer = zip::ZipWriter::new(file);
         for (name, contents) in entries {
-            writer
-                .start_file(*name, zip::write::SimpleFileOptions::default())
-                .expect("a zip entry can be started");
+            writer.start_file(*name, options).expect("a zip entry can be started");
             writer.write_all(contents).expect("a zip entry is writable");
         }
         writer.finish().expect("the zip can be finalised");
+    }
+
+    #[test]
+    fn extracting_an_entry_whose_bytes_are_corrupt_fails() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let zip_path = tmp.path().join("corrupt.zip");
+        // Stored, not deflated, so the payload is in the file verbatim and a
+        // test can rewrite one byte of it.
+        write_zip_with(
+            &zip_path,
+            &[("tool.txt", b"original contents")],
+            zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+        );
+
+        // Leave the header's checksum describing what the payload used to be,
+        // which is what a truncated download looks like.
+        let mut bytes = fs::read(&zip_path).expect("the zip was just written");
+        let at = bytes
+            .windows(8)
+            .position(|window| window == b"original")
+            .expect("a small entry is stored verbatim");
+        bytes[at] = b'X';
+        fs::write(&zip_path, &bytes).expect("the temp dir is writable");
+
+        let err = extract_zip_to(&zip_path, &tmp.path().join("out"))
+            .expect_err("an entry that does not match its checksum cannot be extracted");
+
+        assert!(
+            err.to_string().contains("Extract error"),
+            "the message has to name the extraction, not the archive it opened fine: {err}"
+        );
     }
 
     #[test]
