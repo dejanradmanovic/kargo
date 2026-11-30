@@ -6,7 +6,6 @@
 #   <production lines> <path>
 1122 crates/kargo-ops/src/ops_build.rs
 637 crates/kargo-compiler/src/plugins/ksp.rs
-516 crates/kargo-resolver/src/resolver.rs
 489 crates/kargo-cli/src/cli.rs
 485 crates/kargo-toolchain/src/sdk/jdk.rs
 482 crates/kargo-ops/src/ops_setup.rs
