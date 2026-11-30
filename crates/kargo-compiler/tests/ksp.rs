@@ -12,7 +12,7 @@ use kargo_compiler::plugins::ksp::{
 use kargo_compiler::plugins::{ProcessorInfo, ProcessorKind};
 use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
-use support::write;
+use support::{write, ApProject};
 
 const KSP_GROUP: &str = "com.google.devtools.ksp";
 
@@ -224,16 +224,11 @@ fn ksp1_setup(project: &Path) -> (KspToolchain, Vec<ProcessorInfo>) {
 fn build_ksp1_args_declares_the_plugin_and_every_output_dir() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     let project = tmp.path();
-    let generated = project.join("generated");
     let (toolchain, processors) = ksp1_setup(project);
 
     let args = build_ksp1_args(
-        &processors,
-        &LocalCache::new(project),
         &toolchain,
-        &[],
-        &generated,
-        project,
+        &ApProject::new(project, LocalCache::new(project)).ap(&processors),
         &BTreeMap::new(),
     );
 
@@ -273,12 +268,8 @@ fn build_ksp1_args_creates_the_output_directories_it_names() {
     let (toolchain, processors) = ksp1_setup(project);
 
     build_ksp1_args(
-        &processors,
-        &LocalCache::new(project),
         &toolchain,
-        &[],
-        &generated,
-        project,
+        &ApProject::new(project, LocalCache::new(project)).ap(&processors),
         &BTreeMap::new(),
     );
 
@@ -300,12 +291,8 @@ fn build_ksp1_args_forwards_processor_options() {
     options.insert("KOIN_CONFIG_CHECK".to_string(), "true".to_string());
 
     let args = build_ksp1_args(
-        &processors,
-        &LocalCache::new(project),
         &toolchain,
-        &[],
-        &project.join("generated"),
-        project,
+        &ApProject::new(project, LocalCache::new(project)).ap(&processors),
         &options,
     );
 
@@ -327,12 +314,10 @@ fn build_ksp1_args_adds_the_processor_scope_jars_once() {
     let extra = cache_jar(project, "com.example", "scope-only", "1.0.0");
 
     let args = build_ksp1_args(
-        &processors,
-        &cache,
         &toolchain,
-        &[already_on_the_classpath, extra],
-        &project.join("generated"),
-        project,
+        &ApProject::new(project, LocalCache::new(project))
+            .with_scope_jars(&[already_on_the_classpath, extra])
+            .ap(&processors),
         &BTreeMap::new(),
     );
 
@@ -376,12 +361,8 @@ fn build_ksp1_args_is_empty_for_a_ksp2_toolchain() {
     };
 
     let args = build_ksp1_args(
-        &processors,
-        &LocalCache::new(project),
         &ksp2,
-        &[],
-        &project.join("generated"),
-        project,
+        &ApProject::new(project, LocalCache::new(project)).ap(&processors),
         &BTreeMap::new(),
     );
 
@@ -399,12 +380,8 @@ fn build_ksp1_args_is_empty_without_a_ksp_processor() {
     let kapt_only = vec![processor(ProcessorKind::Kapt, "dagger-compiler")];
 
     let args = build_ksp1_args(
-        &kapt_only,
-        &LocalCache::new(project),
         &toolchain,
-        &[],
-        &project.join("generated"),
-        project,
+        &ApProject::new(project, LocalCache::new(project)).ap(&kapt_only),
         &BTreeMap::new(),
     );
 
@@ -421,12 +398,8 @@ fn build_ksp1_args_is_empty_when_no_processor_jar_is_cached() {
     };
 
     let args = build_ksp1_args(
-        &[processor(ProcessorKind::Ksp, "never-downloaded")],
-        &LocalCache::new(project),
         &toolchain,
-        &[],
-        &project.join("generated"),
-        project,
+        &ApProject::new(project, LocalCache::new(project)).ap(&[processor(ProcessorKind::Ksp, "never-downloaded")]),
         &BTreeMap::new(),
     );
 
