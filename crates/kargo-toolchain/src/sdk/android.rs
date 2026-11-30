@@ -196,67 +196,64 @@ pub async fn install_android_sdk(compile_sdk: u32) -> miette::Result<AndroidSdkI
 /// The URL is a parameter rather than being derived inside, so the download,
 /// the extraction and the wrapper-directory flattening can be driven against a
 /// local server.
-// #131 baseline, not a reviewed exception: delete with the refactor.
-#[allow(clippy::too_many_lines)]
 pub async fn install_android_sdk_from(cmdline_url: &str, compile_sdk: u32) -> miette::Result<AndroidSdkInfo> {
     let sdk_home = managed_android_sdk_dir();
     kargo_util::fs::ensure_dir(&sdk_home).map_err(KargoError::Io)?;
 
     ui::status("Installing", "Android SDK");
+    unpack_cmdline_tools(cmdline_url, &sdk_home).await?;
+    install_packages(&sdk_home, compile_sdk)?;
 
+    ui::status("Installed", &format!("Android SDK at {}", sdk_home.display()));
+    Ok(inventory_android_sdk(&sdk_home))
+}
+
+/// Download and unpack the command-line tools into `cmdline-tools/latest`.
+async fn unpack_cmdline_tools(cmdline_url: &str, sdk_home: &Path) -> miette::Result<()> {
     let tmp_dir = tempfile::tempdir().map_err(KargoError::Io)?;
     let zip_path = tmp_dir.path().join("cmdline-tools.zip");
     download::download_file(cmdline_url, &zip_path).await?;
 
-    let cmdline_dest = sdk_home.join("cmdline-tools").join("latest");
-    kargo_util::fs::ensure_dir(&cmdline_dest).map_err(KargoError::Io)?;
-    super::extract_zip_to(&zip_path, &cmdline_dest)?;
+    let dest = sdk_home.join("cmdline-tools").join("latest");
+    kargo_util::fs::ensure_dir(&dest).map_err(KargoError::Io)?;
+    super::extract_zip_to(&zip_path, &dest)?;
+    flatten_wrapper_dir(&dest)
+}
 
-    // The zip contains a `cmdline-tools/` wrapper dir — flatten it
-    let inner = cmdline_dest.join("cmdline-tools");
-    if inner.is_dir() {
-        for entry in fs::read_dir(&inner).map_err(KargoError::Io)? {
-            let entry = entry.map_err(KargoError::Io)?;
-            let target = cmdline_dest.join(entry.file_name());
-            if !target.exists() {
-                fs::rename(entry.path(), target).map_err(KargoError::Io)?;
-            }
-        }
-        if let Err(e) = fs::remove_dir_all(&inner) {
-            tracing::warn!(
-                "Failed to remove Android SDK cmdline-tools inner directory {}: {e}",
-                inner.display()
-            );
+/// Lift the archive's own `cmdline-tools/` wrapper directory away.
+///
+/// Without this the tools land at `cmdline-tools/latest/cmdline-tools/bin`,
+/// one level deeper than everything reading `ANDROID_HOME` looks for them.
+fn flatten_wrapper_dir(dest: &Path) -> miette::Result<()> {
+    let inner = dest.join("cmdline-tools");
+    if !inner.is_dir() {
+        return Ok(());
+    }
+
+    for entry in fs::read_dir(&inner).map_err(KargoError::Io)? {
+        let entry = entry.map_err(KargoError::Io)?;
+        let target = dest.join(entry.file_name());
+        if !target.exists() {
+            fs::rename(entry.path(), target).map_err(KargoError::Io)?;
         }
     }
 
-    let sdkmanager = sdkmanager_path(&sdk_home);
-    if sdkmanager.exists() {
-        ui::note("accepting Android SDK licenses");
-        accept_licenses(&sdkmanager, &sdk_home);
-
-        ui::status(
-            "Installing",
-            &format!("platform android-{compile_sdk}, build-tools, platform-tools"),
+    if let Err(e) = fs::remove_dir_all(&inner) {
+        tracing::warn!(
+            "Failed to remove Android SDK cmdline-tools inner directory {}: {e}",
+            inner.display()
         );
-        let status = Command::new(&sdkmanager)
-            .args([
-                &format!("platforms;android-{compile_sdk}"),
-                &format!("build-tools;{DEFAULT_BUILD_TOOLS_VERSION}"),
-                "platform-tools",
-            ])
-            .env("ANDROID_HOME", &sdk_home)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map_err(|e| KargoError::Toolchain {
-                message: format!("sdkmanager failed: {e}"),
-            })?;
+    }
+    Ok(())
+}
 
-        if !status.success() {
-            ui::status_warn("Warning", "sdkmanager exited with a non-zero status");
-        }
-    } else {
+/// Accept the licenses, then install the platform and the two tool packages.
+///
+/// A missing `sdkmanager` is a warning rather than an error: the SDK root is
+/// in place and a user can finish the setup by hand.
+fn install_packages(sdk_home: &Path, compile_sdk: u32) -> miette::Result<()> {
+    let sdkmanager = sdkmanager_path(sdk_home);
+    if !sdkmanager.exists() {
         ui::status_warn(
             "Warning",
             &format!(
@@ -264,13 +261,35 @@ pub async fn install_android_sdk_from(cmdline_url: &str, compile_sdk: u32) -> mi
                 sdkmanager.display()
             ),
         );
+        return Ok(());
     }
 
-    ui::status("Installed", &format!("Android SDK at {}", sdk_home.display()));
-    Ok(inventory_android_sdk(&sdk_home))
-}
+    ui::note("accepting Android SDK licenses");
+    accept_licenses(&sdkmanager, sdk_home);
 
-// Helpers
+    ui::status(
+        "Installing",
+        &format!("platform android-{compile_sdk}, build-tools, platform-tools"),
+    );
+    let status = Command::new(&sdkmanager)
+        .args([
+            &format!("platforms;android-{compile_sdk}"),
+            &format!("build-tools;{DEFAULT_BUILD_TOOLS_VERSION}"),
+            "platform-tools",
+        ])
+        .env("ANDROID_HOME", sdk_home)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| KargoError::Toolchain {
+            message: format!("sdkmanager failed: {e}"),
+        })?;
+
+    if !status.success() {
+        ui::status_warn("Warning", "sdkmanager exited with a non-zero status");
+    }
+    Ok(())
+}
 
 fn sdkmanager_path(sdk_home: &Path) -> PathBuf {
     let bin = if cfg!(windows) { "sdkmanager.bat" } else { "sdkmanager" };

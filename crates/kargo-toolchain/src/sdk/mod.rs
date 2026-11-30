@@ -16,11 +16,6 @@ use std::process::Command;
 
 use kargo_util::errors::KargoError;
 
-// #131 baseline, not a reviewed exception: delete with the refactor. Only the
-// `cfg(unix)` permissions block reaches depth 6, so this fires on Linux and
-// macOS but not on Windows -- do not remove it because a Windows clippy run
-// looks clean.
-#[allow(clippy::excessive_nesting)]
 fn extract_zip_to(zip_path: &Path, dest: &Path) -> miette::Result<()> {
     let file = fs::File::open(zip_path).map_err(KargoError::Io)?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| KargoError::Toolchain {
@@ -46,27 +41,44 @@ fn extract_zip_to(zip_path: &Path, dest: &Path) -> miette::Result<()> {
         if entry.is_dir() {
             fs::create_dir_all(&out_path).map_err(KargoError::Io)?;
         } else {
-            if let Some(parent) = out_path.parent() {
-                fs::create_dir_all(parent).map_err(KargoError::Io)?;
-            }
-            let mut out = fs::File::create(&out_path).map_err(KargoError::Io)?;
-            std::io::copy(&mut entry, &mut out).map_err(|e| KargoError::Toolchain {
-                message: format!("Extract error: {e}"),
-            })?;
-
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                if let Some(mode) = entry.unix_mode() {
-                    if let Err(e) = fs::set_permissions(&out_path, fs::Permissions::from_mode(mode)) {
-                        tracing::warn!("Failed to set permissions on {}: {e}", out_path.display());
-                    }
-                }
-            }
+            let mode = entry.unix_mode();
+            write_entry(&mut entry, &out_path, mode)?;
         }
     }
     Ok(())
 }
+
+/// Write one file entry, with its parent directories and its mode.
+fn write_entry(entry: &mut impl std::io::Read, out_path: &Path, unix_mode: Option<u32>) -> miette::Result<()> {
+    if let Some(parent) = out_path.parent() {
+        fs::create_dir_all(parent).map_err(KargoError::Io)?;
+    }
+
+    let mut out = fs::File::create(out_path).map_err(KargoError::Io)?;
+    std::io::copy(entry, &mut out).map_err(|e| KargoError::Toolchain {
+        message: format!("Extract error: {e}"),
+    })?;
+
+    restore_mode(out_path, unix_mode);
+    Ok(())
+}
+
+/// Carry the entry's permission bits across, which is what leaves an
+/// extracted `sdkmanager` executable.
+#[cfg(unix)]
+fn restore_mode(out_path: &Path, unix_mode: Option<u32>) {
+    use std::os::unix::fs::PermissionsExt;
+
+    if let Some(mode) = unix_mode {
+        if let Err(e) = fs::set_permissions(out_path, fs::Permissions::from_mode(mode)) {
+            tracing::warn!("Failed to set permissions on {}: {e}", out_path.display());
+        }
+    }
+}
+
+/// Windows has no permission bits for an archive to carry.
+#[cfg(not(unix))]
+fn restore_mode(_out_path: &Path, _unix_mode: Option<u32>) {}
 
 fn extract_tarball_to(tar_gz_path: &Path, dest: &Path) -> miette::Result<()> {
     fs::create_dir_all(dest).map_err(KargoError::Io)?;
