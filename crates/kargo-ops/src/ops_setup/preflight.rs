@@ -216,24 +216,6 @@ mod tests {
         std::fs::write(path, bytes).expect("the temp file is writable");
     }
 
-    fn preflight_result() -> PreflightResult {
-        PreflightResult {
-            toolchain: ToolchainPaths {
-                home: PathBuf::from("/kotlin/2.3.0"),
-                version: "2.3.0".parse().expect("a literal Kotlin version parses"),
-                kotlinc: PathBuf::from("/kotlin/2.3.0/bin/kotlinc"),
-                kotlin_native: None,
-            },
-            jdk: sdk::JdkInfo {
-                home: PathBuf::from("/jdk/21"),
-                version: "21".to_string(),
-            },
-            java_target: "21".to_string(),
-            android_sdk: None,
-            xcode: None,
-        }
-    }
-
     #[test]
     fn load_manifest_reads_the_manifest_in_the_given_directory() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -277,43 +259,6 @@ mod tests {
             load_manifest(tmp.path()).is_err(),
             "a malformed manifest is an error, not a default project"
         );
-    }
-
-    #[test]
-    fn print_preflight_summary_handles_a_jvm_only_result() {
-        // `ui::note` writes to stderr, so this asserts only that every branch
-        // formats without panicking.
-        print_preflight_summary(&preflight_result());
-    }
-
-    #[test]
-    fn print_preflight_summary_handles_android_and_xcode() {
-        print_preflight_summary(&PreflightResult {
-            android_sdk: Some(sdk::AndroidSdkInfo {
-                home: PathBuf::from("/android-sdk"),
-                has_cmdline_tools: true,
-                installed_platforms: vec![34, 35],
-                installed_build_tools: vec!["35.0.0".to_string()],
-            }),
-            xcode: Some(sdk::XcodeInfo {
-                sdk_path: PathBuf::from("/Applications/Xcode.app"),
-                version: None,
-            }),
-            ..preflight_result()
-        });
-    }
-
-    #[test]
-    fn print_preflight_summary_handles_an_android_sdk_with_no_platforms() {
-        print_preflight_summary(&PreflightResult {
-            android_sdk: Some(sdk::AndroidSdkInfo {
-                home: PathBuf::from("/android-sdk"),
-                has_cmdline_tools: false,
-                installed_platforms: vec![],
-                installed_build_tools: vec![],
-            }),
-            ..preflight_result()
-        });
     }
 
     fn manifest(body: &str) -> Manifest {

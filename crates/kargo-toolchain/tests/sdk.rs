@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use kargo_toolchain::sdk::{self, AndroidSdkInfo};
+use kargo_toolchain::sdk::{self, AndroidSdkInfo, JdkDistribution};
 
 fn android_info(platforms: Vec<u32>) -> AndroidSdkInfo {
     AndroidSdkInfo {
@@ -28,6 +28,25 @@ fn a_jdk_tool_resolves_under_bin_with_the_platform_suffix() {
         cfg!(windows),
         "an `is_file()` guard on the bare name fails on Windows, which is why \
          the suffix is resolved here: {name}"
+    );
+}
+
+#[test]
+fn each_distribution_has_its_own_name() {
+    let names: Vec<String> = [
+        JdkDistribution::Temurin,
+        JdkDistribution::Corretto,
+        JdkDistribution::Zulu,
+    ]
+    .iter()
+    .map(|d| d.to_string())
+    .collect();
+
+    assert_eq!(
+        names,
+        vec!["Eclipse Temurin", "Amazon Corretto", "Azul Zulu"],
+        "the vendor name is what the install prompt offers, so it is the \
+         full one a user would recognise"
     );
 }
 

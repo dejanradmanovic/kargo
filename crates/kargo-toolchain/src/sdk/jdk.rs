@@ -494,18 +494,6 @@ mod tests {
     }
 
     #[test]
-    fn jdk_tool_uses_the_platform_executable_suffix() {
-        let tool = jdk_tool(Path::new("/opt/jdk"), "javac");
-        let name = tool.file_name().unwrap().to_string_lossy().to_string();
-        if cfg!(windows) {
-            assert_eq!(name, "javac.exe", "Windows needs the suffix to exist on disk");
-        } else {
-            assert_eq!(name, "javac");
-        }
-        assert!(tool.ends_with(Path::new("bin").join(&name)), "{tool:?}");
-    }
-
-    #[test]
     fn flatten_promotes_the_single_directory_an_archive_unpacked_into() {
         let tmp = tempfile::tempdir().unwrap();
         let dest = tmp.path().join("temurin-25");
@@ -621,25 +609,6 @@ mod tests {
                 "nothing quoted means no version to believe: {output:?}"
             );
         }
-    }
-
-    #[test]
-    fn each_distribution_has_its_own_name() {
-        let names: Vec<String> = [
-            JdkDistribution::Temurin,
-            JdkDistribution::Corretto,
-            JdkDistribution::Zulu,
-        ]
-        .iter()
-        .map(|d| d.to_string())
-        .collect();
-
-        assert_eq!(
-            names,
-            vec!["Eclipse Temurin", "Amazon Corretto", "Azul Zulu"],
-            "the vendor name is what the install prompt offers, so it is the \
-             full one a user would recognise"
-        );
     }
 
     /// The URL for a distribution, or `None` on a platform with no build.

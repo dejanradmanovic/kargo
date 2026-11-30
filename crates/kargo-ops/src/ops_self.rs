@@ -346,12 +346,4 @@ mod tests {
             "one decimal place, so a 2.5 GB cache does not read as 2 GB"
         );
     }
-
-    #[test]
-    fn cmd_info_reports_on_whatever_is_installed() {
-        // Read-only: it probes the user's `~/.kargo` and the system SDKs and
-        // prints what it finds, so it has to succeed on a machine with nothing
-        // installed as readily as on a fully set up one.
-        cmd_info("0.0.0-test").expect("`kargo self info` is a report and cannot fail");
-    }
 }

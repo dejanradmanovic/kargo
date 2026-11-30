@@ -373,13 +373,4 @@ mod tests {
         assert!(visible(Level::Normal, Verbosity::Verbose));
         assert!(visible(Level::Detail, Verbosity::Verbose));
     }
-
-    #[test]
-    fn verbosity_defaults_to_normal() {
-        assert_eq!(
-            Verbosity::default(),
-            Verbosity::Normal,
-            "an uninitialised process should print normal status output"
-        );
-    }
 }

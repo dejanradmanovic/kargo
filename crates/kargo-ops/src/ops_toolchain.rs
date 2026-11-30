@@ -534,13 +534,10 @@ mod tests {
         assert_eq!(requested.from, "argument");
     }
 
-    /// Every test here is read-only: nothing is installed or removed, so they
-    /// run against whatever the machine happens to have.
-    #[test]
-    fn cmd_list_reports_whatever_is_installed() {
-        cmd_list().expect("listing toolchains is a report and cannot fail");
-    }
-
+    /// Read-only, and inline because the branch it covers is the one where
+    /// `try_load_project_manifest` finds nothing. The rest of `cmd_install`,
+    /// `cmd_list` and `cmd_remove` is covered in `tests/ops_toolchain_local.rs`
+    /// against a temporary `KARGO_HOME`.
     #[tokio::test]
     async fn cmd_install_with_no_version_and_no_sdk_flag_is_a_usage_error() {
         if try_load_project_manifest().is_some() {
@@ -558,36 +555,5 @@ mod tests {
             msg.contains("kargo toolchain install"),
             "the help has to show the forms that do work: {msg}"
         );
-    }
-
-    #[tokio::test]
-    async fn cmd_install_rejects_an_unparseable_version_before_downloading() {
-        let err = cmd_install(Some("not-a-version"), None, None)
-            .await
-            .expect_err("a version that cannot be parsed cannot be fetched");
-
-        assert!(
-            err.to_string().contains("not-a-version"),
-            "the message quotes what was passed: {err}"
-        );
-    }
-
-    #[test]
-    fn cmd_remove_with_no_arguments_is_a_usage_error() {
-        let err = cmd_remove(None, None, false).expect_err("`kargo toolchain remove` on its own cannot guess a target");
-        let msg = format!("{err:?}");
-
-        assert!(
-            msg.contains("kargo toolchain remove"),
-            "the help has to show the forms that do work: {msg}"
-        );
-    }
-
-    #[test]
-    fn cmd_remove_rejects_an_unparseable_version_before_deleting_anything() {
-        let err = cmd_remove(Some("2.x"), None, false)
-            .expect_err("a version that cannot be parsed names no installed toolchain");
-
-        assert!(err.to_string().contains("2.x"), "got: {err}");
     }
 }
