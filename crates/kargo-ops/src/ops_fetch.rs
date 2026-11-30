@@ -23,21 +23,22 @@ const MAX_CONCURRENT_DOWNLOADS: usize = 8;
 pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
     use kargo_util::ui::{spinner, status};
 
-    let manifest_path = project_root.join("Kargo.toml");
-    let manifest = Manifest::from_path(&manifest_path)?;
+    let manifest = Manifest::from_path(&project_root.join("Kargo.toml"))?;
     let repos = resolver::build_repos(&manifest);
     let cache = LocalCache::new(project_root);
 
-    let lockfile_path = project_root.join("Kargo.lock");
-    let existing_lock = if lockfile_path.is_file() {
-        Lockfile::from_path(&lockfile_path).ok()
-    } else {
-        None
-    };
+    let existing_lock = crate::load_lockfile(project_root);
 
     let sp = spinner("Resolving dependencies...");
     let client = download::build_client()?;
-    let result = resolver::resolve(&manifest, &repos, &cache, existing_lock.as_ref(), &client).await?;
+    let result = resolver::resolve(&resolver::Request {
+        manifest: &manifest,
+        repos: &repos,
+        cache: &cache,
+        lockfile: existing_lock.as_ref(),
+        client: &client,
+    })
+    .await?;
     sp.finish_and_clear();
 
     if !result.conflicts.is_empty() && verbose {
@@ -226,9 +227,8 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
 
     let pruned = cache.prune(&keep);
 
-    let lock_packages = resolution_to_lockfile_packages(&result, &checksums);
-    let lockfile = Lockfile::generate(lock_packages);
-    lockfile.write_to(&lockfile_path)?;
+    let lockfile = Lockfile::generate(resolution_to_lockfile_packages(&result, &checksums));
+    lockfile.write_to(&project_root.join("Kargo.lock"))?;
 
     if downloaded > 0 || pruned > 0 || verbose {
         status(

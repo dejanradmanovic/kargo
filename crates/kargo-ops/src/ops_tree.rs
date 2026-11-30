@@ -5,7 +5,6 @@
 
 use std::path::Path;
 
-use kargo_core::lockfile::Lockfile;
 use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
 use kargo_maven::download;
@@ -165,16 +164,18 @@ pub async fn tree(project_root: &Path, opts: &TreeOptions) -> miette::Result<()>
     let repos = resolver::build_repos(&manifest);
     let cache = LocalCache::new(project_root);
 
-    let lockfile_path = project_root.join("Kargo.lock");
-    let existing_lock = if lockfile_path.is_file() {
-        Lockfile::from_path(&lockfile_path).ok()
-    } else {
-        None
-    };
+    let existing_lock = crate::load_lockfile(project_root);
 
     let sp = ui::spinner("Resolving dependencies...");
     let client = download::build_client()?;
-    let result = resolver::resolve(&manifest, &repos, &cache, existing_lock.as_ref(), &client).await?;
+    let result = resolver::resolve(&resolver::Request {
+        manifest: &manifest,
+        repos: &repos,
+        cache: &cache,
+        lockfile: existing_lock.as_ref(),
+        client: &client,
+    })
+    .await?;
     sp.finish_and_clear();
 
     emit(render(&result, &cache, opts));

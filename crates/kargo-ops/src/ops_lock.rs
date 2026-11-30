@@ -25,7 +25,14 @@ pub async fn lock(project_root: &Path, verbose: bool) -> miette::Result<()> {
     let client = download::build_client()?;
 
     // Force fresh resolution (no lockfile fast-path)
-    let result = resolver::resolve(&manifest, &repos, &cache, None, &client).await?;
+    let result = resolver::resolve(&resolver::Request {
+        manifest: &manifest,
+        repos: &repos,
+        cache: &cache,
+        lockfile: None,
+        client: &client,
+    })
+    .await?;
     sp.finish_and_clear();
 
     if !result.conflicts.is_empty() && verbose {
