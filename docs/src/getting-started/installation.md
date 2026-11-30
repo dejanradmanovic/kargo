@@ -182,14 +182,54 @@ on Windows hosts.
 
 ## Shell completions
 
-> **Status:** ⚪ Planned.
+> **Status:** 🟢 Implemented.
+
+`kargo completions <shell>` writes a completion script to stdout. The script is
+generated from the installed binary's own command surface, so regenerate it
+after upgrading kargo. `bash`, `zsh`, `fish`, `powershell` and `elvish` are
+accepted.
+
+**bash** — system-wide, or `~/.local/share/bash-completion/completions/kargo`
+for one user:
 
 ```bash
-kargo completions bash > /etc/bash_completion.d/kargo
-kargo completions zsh  > ~/.zfunc/_kargo
-kargo completions fish > ~/.config/fish/completions/kargo.fish
-kargo completions powershell | Out-String | Invoke-Expression
+kargo completions bash | sudo tee /etc/bash_completion.d/kargo > /dev/null
 ```
+
+**zsh** — the file goes in a directory on `$fpath`, and the name must be
+`_kargo`:
+
+```bash
+mkdir -p ~/.zfunc
+kargo completions zsh > ~/.zfunc/_kargo
+```
+
+Then make sure `~/.zshrc` has `fpath=(~/.zfunc $fpath)` *before* its
+`compinit` line, and start a new shell.
+
+**fish** — loaded automatically from the completions directory:
+
+```bash
+kargo completions fish > ~/.config/fish/completions/kargo.fish
+```
+
+**powershell** — append to your profile so it loads in every session:
+
+```powershell
+kargo completions powershell | Out-String | Invoke-Expression   # this session
+kargo completions powershell | Add-Content -Path $PROFILE       # every session
+```
+
+`$PROFILE` may not exist yet; `New-Item -Type File -Force $PROFILE` creates it.
+
+**elvish** — append to `~/.config/elvish/rc.elv`:
+
+```bash
+kargo completions elvish >> ~/.config/elvish/rc.elv
+```
+
+Completions cover kargo's own commands and flags. Subcommands provided by
+plugins are not completed yet.
 
 ## Next steps
 

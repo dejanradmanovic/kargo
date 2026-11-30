@@ -117,7 +117,7 @@ Last reviewed against the source tree at version **0.2.0**.
 | [`kargo migrate`](guide/from-gradle.md#automated-migration) | ⚪ | |
 | [`kargo doc`](reference/commands.md#kargo-doc) | ⚪ | |
 | [`kargo repl`](reference/commands.md#kargo-repl) / [`kargo script`](reference/commands.md#kargo-script) | ⚪ | |
-| [`kargo completions`](reference/commands.md#kargo-completions) | ⚪ | |
+| [`kargo completions`](reference/commands.md#kargo-completions) | 🟢 | bash, zsh, fish, powershell, elvish. Static scripts; plugin subcommands are not completed. |
 | [Workspaces](guide/workspaces.md) | 🟡 | `[workspace]` parses; member builds are not orchestrated. |
 
 ## Roadmap
@@ -135,7 +135,7 @@ Phases are delivery order, not dates.
 | 7. Plugins and hooks | Hook lifecycle, subcommand discovery, script plugins | ⚪ Planned |
 | 8. Packaging | Fat JAR, Docker, XCFramework, signing, publishing | ⚪ Planned |
 | 9. Security and insight | Offline hardening, dependency insights, audit policy | ⚪ Planned |
-| 10. IDE and DX | `metadata`, LSP, `doctor`, `migrate`, completions | ⚪ Planned |
+| 10. IDE and DX | `metadata`, LSP, `doctor`, `migrate`, completions | 🟡 In progress |
 
 ## Keeping this honest
 

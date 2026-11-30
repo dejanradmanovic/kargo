@@ -19,6 +19,7 @@ kargo-ops.workspace = true
 kargo-core.workspace = true
 kargo-util.workspace = true
 clap.workspace = true
+clap_complete.workspace = true
 toml.workspace = true
 tokio.workspace = true
 notify.workspace = true
