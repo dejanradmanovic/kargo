@@ -45,10 +45,13 @@ pub async fn cmd_install(
         install_kotlin(&requested).await?;
     }
     if let Some(requested) = jdk_version {
-        install_jdk(&jdk_request(requested, manifest.as_ref())).await?;
+        let requested = jdk_request(requested, manifest.as_ref());
+        let required = requested.version.parse().unwrap_or(21);
+        install_jdk(sdk::discover_jdk_for_target(None, required), &requested).await?;
     }
     if let Some(requested) = android_version {
-        install_android(&android_request(requested, manifest.as_ref())).await?;
+        let requested = android_request(requested, manifest.as_ref());
+        install_android(sdk::discover_android_sdk(), &requested).await?;
     }
 
     Ok(())
@@ -164,12 +167,15 @@ async fn install_kotlin(requested: &Requested<String>) -> Result<()> {
     Ok(())
 }
 
-/// Install a JDK only when nothing on the machine already satisfies it.
-async fn install_jdk(requested: &Requested<String>) -> Result<()> {
+/// Install a JDK only when nothing already on the machine satisfies it.
+///
+/// What is already there is passed in rather than discovered here, so the
+/// decision can be exercised without one.
+async fn install_jdk(discovered: Option<sdk::JdkInfo>, requested: &Requested<String>) -> Result<()> {
     let from = requested.from;
     let required: u32 = requested.version.parse().unwrap_or(21);
 
-    match sdk::discover_jdk_for_target(None, required) {
+    match discovered {
         Some(existing) => ui::note(&format!(
             "JDK {} already available at {} (satisfies >= {required}, from {from})",
             existing.version,
@@ -184,10 +190,13 @@ async fn install_jdk(requested: &Requested<String>) -> Result<()> {
 }
 
 /// Install the Android platform, into an existing SDK where there is one.
-async fn install_android(requested: &Requested<u32>) -> Result<()> {
+///
+/// The SDK is passed in rather than discovered here, for the same reason as
+/// in `install_jdk`.
+async fn install_android(discovered: Option<sdk::AndroidSdkInfo>, requested: &Requested<u32>) -> Result<()> {
     let (compile_sdk, from) = (requested.version, requested.from);
 
-    let Some(info) = sdk::discover_android_sdk() else {
+    let Some(info) = discovered else {
         ui::status(
             "Installing",
             &format!("Android SDK with compile-sdk {compile_sdk} (from {from})"),
@@ -351,6 +360,57 @@ mod tests {
             "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n{body}"
         ))
         .expect("the fixture manifest is valid TOML")
+    }
+
+    #[tokio::test]
+    async fn a_jdk_that_is_already_there_is_not_installed_again() {
+        let requested = Requested {
+            version: "21".to_string(),
+            from: "default",
+        };
+        let existing = sdk::JdkInfo {
+            home: std::path::PathBuf::from("/opt/jdk-21"),
+            version: "21".to_string(),
+        };
+
+        install_jdk(Some(existing), &requested)
+            .await
+            .expect("a JDK that satisfies the target needs no install");
+    }
+
+    #[tokio::test]
+    async fn a_platform_that_is_already_installed_is_left_alone() {
+        let requested = Requested {
+            version: 34,
+            from: "argument",
+        };
+        let installed = sdk::AndroidSdkInfo {
+            home: std::path::PathBuf::from("/opt/android"),
+            has_cmdline_tools: true,
+            installed_platforms: vec![34],
+            installed_build_tools: vec!["34.0.0".to_string()],
+        };
+
+        install_android(Some(installed), &requested)
+            .await
+            .expect("the platform is there, so there is nothing to install");
+    }
+
+    #[tokio::test]
+    async fn a_missing_android_sdk_cannot_be_installed_without_someone_to_ask() {
+        let requested = Requested {
+            version: 35,
+            from: "default",
+        };
+
+        let err = install_android(None, &requested)
+            .await
+            .expect_err("the install prompt has nobody to prompt under a test runner");
+
+        assert!(
+            format!("{err:?}").contains("Android SDK"),
+            "the failure has to say what could not be installed: {err:?}"
+        );
     }
 
     #[test]
