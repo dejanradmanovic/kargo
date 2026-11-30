@@ -133,3 +133,78 @@ fn configured_jobs() -> u32 {
         }
     }
 }
+
+#[cfg(test)]
+pub(super) mod fixture {
+    //! A `Session` over a temporary directory.
+    //!
+    //! A real one needs a completed build, a toolchain and a JDK, so the
+    //! classpath and launcher logic had no way to be tested. `BuildResult`'s
+    //! fields are all public, so one can be described directly.
+
+    use std::path::{Path, PathBuf};
+
+    use kargo_compiler::classpath::Classpath;
+    use kargo_compiler::source_set_discovery::DiscoveredSources;
+    use kargo_core::lockfile::Lockfile;
+    use kargo_core::manifest::Manifest;
+    use kargo_core::target::KotlinTarget;
+
+    use super::Session;
+    use crate::ops_build::BuildResult;
+    use crate::ops_setup::PreflightResult;
+
+    pub(super) fn build_result(root: &Path, test_jars: Vec<PathBuf>) -> BuildResult {
+        let build_dir = root.join("build").join("jvm").join("dev");
+        let toolchain = kargo_toolchain::discovery::ToolchainPaths {
+            home: root.join("kotlin"),
+            version: kargo_toolchain::version::KotlinVersion::new(2, 3, 0),
+            kotlinc: root.join("kotlin").join("bin").join("kotlinc"),
+            kotlin_native: None,
+        };
+
+        BuildResult {
+            target: KotlinTarget::Jvm,
+            profile_name: "dev".to_string(),
+            classes_dir: build_dir.join("classes"),
+            build_dir,
+            output_jar: None,
+            success: true,
+            manifest: Manifest::parse_toml("[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n")
+                .expect("the fixture parses"),
+            lockfile: Lockfile { package: vec![] },
+            preflight: PreflightResult {
+                jdk: kargo_toolchain::sdk::JdkInfo {
+                    home: root.join("jdk"),
+                    version: "21".to_string(),
+                },
+                java_target: "21".to_string(),
+                android_sdk: None,
+                xcode: None,
+                toolchain,
+            },
+            classpath: Classpath {
+                compile_jars: vec![],
+                test_jars,
+                processor_jars: vec![],
+                ksp_jars: vec![],
+                kapt_jars: vec![],
+            },
+            discovered: DiscoveredSources {
+                main_sources: vec![],
+                test_sources: vec![],
+            },
+        }
+    }
+
+    pub(super) fn session<'a>(root: &'a Path, build: &'a BuildResult) -> Session<'a> {
+        Session {
+            build,
+            project_dir: root,
+            test_classes_dir: build.build_dir.join("test-classes"),
+            junit_standalone: None,
+            filter: None,
+            jobs: 1,
+        }
+    }
+}

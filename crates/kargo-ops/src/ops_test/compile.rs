@@ -151,3 +151,79 @@ fn invoke_compiler(session: &Session<'_>, unit: &CompilationUnit) -> miette::Res
     }
     .into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ops_test::fixture::{build_result, session};
+
+    #[test]
+    fn the_test_classpath_starts_at_the_main_classes() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+
+        let jars = test_runtime_jars(&session);
+
+        assert_eq!(
+            jars.first(),
+            Some(&build.classes_dir),
+            "test code is compiled against the main output, so it comes first"
+        );
+    }
+
+    #[test]
+    fn the_test_classpath_carries_the_test_scope_jars() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let junit = tmp.path().join("junit.jar");
+        let build = build_result(tmp.path(), vec![junit.clone()]);
+        let session = session(tmp.path(), &build);
+
+        assert!(
+            test_runtime_jars(&session).contains(&junit),
+            "a test-scope dependency has to reach the test compile"
+        );
+    }
+
+    #[test]
+    fn the_annotation_processors_output_is_on_the_test_classpath() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+        let generated = build.build_dir.join("generated").join("ksp").join("classes");
+        std::fs::create_dir_all(&generated).expect("the temp dir is writable");
+
+        assert!(
+            test_runtime_jars(&session).contains(&generated),
+            "a test referring to generated code cannot compile without it"
+        );
+    }
+
+    #[test]
+    fn the_fetched_launcher_joins_the_test_classpath() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let mut session = session(tmp.path(), &build);
+        let launcher = tmp.path().join("junit-platform-console-standalone.jar");
+        session.junit_standalone = Some(launcher.clone());
+
+        assert!(
+            test_runtime_jars(&session).contains(&launcher),
+            "the annotations the launcher provides have to be on the compile path too"
+        );
+    }
+
+    #[test]
+    fn the_unit_is_marked_as_a_test_unit_and_writes_to_the_test_classes() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+        let source = tmp.path().join("AppTest.kt");
+
+        let unit = assemble_unit(&session, vec![source.clone()]);
+
+        assert!(unit.is_test, "the compiler treats a test unit differently");
+        assert_eq!(unit.output_dir, session.test_classes_dir);
+        assert_eq!(unit.sources, vec![source]);
+    }
+}

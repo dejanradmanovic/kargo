@@ -141,3 +141,161 @@ fn run_each_main(
         .into()
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::os::raw::c_int;
+
+    use super::*;
+    use crate::ops_test::fixture::{build_result, session};
+
+    fn unit(classpath: Vec<PathBuf>, sources: Vec<PathBuf>) -> kargo_compiler::unit::CompilationUnit {
+        kargo_compiler::unit::CompilationUnit {
+            name: "test".into(),
+            target: kargo_core::target::KotlinTarget::Jvm,
+            sources,
+            resource_dirs: vec![],
+            classpath,
+            output_dir: PathBuf::from("out"),
+            compiler_args: vec![],
+            is_test: true,
+            generated_sources: vec![],
+            processor_jars: vec![],
+        }
+    }
+
+    fn exited(code: c_int) -> Output {
+        // `ExitStatus` cannot be constructed directly, so a real process
+        // supplies one. `cmd /c exit N` and `sh -c exit N` are the two shells
+        // guaranteed to be present on the platforms CI runs.
+        let output = if cfg!(windows) {
+            std::process::Command::new("cmd")
+                .args(["/c", &format!("exit {code}")])
+                .output()
+        } else {
+            std::process::Command::new("sh")
+                .args(["-c", &format!("exit {code}")])
+                .output()
+        };
+        output.expect("a shell is available to produce an exit status")
+    }
+
+    #[test]
+    fn the_run_classpath_puts_the_test_classes_before_the_main_ones() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+        let unit = unit(vec![build.classes_dir.clone(), PathBuf::from("dep.jar")], vec![]);
+
+        let classpath = run_classpath(&session, &unit);
+        let entries: Vec<&str> = classpath.split(if cfg!(windows) { ';' } else { ':' }).collect();
+
+        assert_eq!(
+            entries[0],
+            session.test_classes_dir.to_string_lossy(),
+            "a test class must shadow a main class of the same name, so it comes first"
+        );
+        assert_eq!(entries[1], build.classes_dir.to_string_lossy());
+    }
+
+    #[test]
+    fn the_run_classpath_carries_the_dependencies_the_unit_compiled_against() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+        let unit = unit(vec![build.classes_dir.clone(), PathBuf::from("junit.jar")], vec![]);
+
+        let classpath = run_classpath(&session, &unit);
+
+        assert!(
+            classpath.contains("junit.jar"),
+            "a test compiled against a jar cannot run without it, got: {classpath}"
+        );
+    }
+
+    #[test]
+    fn the_run_classpath_includes_the_resources_only_once_they_exist() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+        let unit = unit(vec![build.classes_dir.clone()], vec![]);
+
+        let without = run_classpath(&session, &unit);
+        std::fs::create_dir_all(build.build_dir.join("resources")).expect("the temp dir is writable");
+        let with = run_classpath(&session, &unit);
+
+        assert!(
+            !without.contains("resources"),
+            "a directory that does not exist must not go on the classpath"
+        );
+        assert!(with.contains("resources"), "once it exists, the tests need to read it");
+    }
+
+    #[test]
+    fn the_launcher_the_project_resolved_is_preferred() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let resolved = tmp.path().join("junit-platform-console-standalone-1.11.4.jar");
+        let build = build_result(tmp.path(), vec![resolved.clone()]);
+        let mut session = session(tmp.path(), &build);
+        session.junit_standalone = Some(tmp.path().join("fetched.jar"));
+
+        assert_eq!(
+            launcher_jar(&session),
+            Some(resolved),
+            "the version the project resolved wins over the one kargo fetched for it"
+        );
+    }
+
+    #[test]
+    fn the_fetched_launcher_is_used_when_the_project_resolved_none() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![PathBuf::from("kotlin-test.jar")]);
+        let mut session = session(tmp.path(), &build);
+        let fetched = tmp.path().join("fetched.jar");
+        session.junit_standalone = Some(fetched.clone());
+
+        assert_eq!(launcher_jar(&session), Some(fetched));
+    }
+
+    #[test]
+    fn there_is_no_launcher_when_neither_supplied_one() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+
+        assert!(
+            launcher_jar(&session).is_none(),
+            "without a launcher the run falls back to each `fun main()`"
+        );
+    }
+
+    #[test]
+    fn a_passing_run_is_reported_as_success() {
+        report(&exited(0)).expect("a zero exit is a passing test run");
+    }
+
+    #[test]
+    fn a_failing_run_carries_its_exit_code_into_the_error() {
+        let err = report(&exited(3)).expect_err("a non-zero exit is a test failure");
+
+        assert!(
+            format!("{err:?}").contains('3'),
+            "the exit code is what tells a user how the run failed, got: {err:?}"
+        );
+    }
+
+    #[test]
+    fn running_without_an_entry_point_says_how_to_add_one() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+
+        let err = run_each_main(&session, &unit(vec![], vec![]), "cp")
+            .expect_err("a project with no tests and no launcher cannot run anything");
+
+        assert!(
+            format!("{err:?}").contains("fun main()"),
+            "the error has to name the two ways to make tests runnable, got: {err:?}"
+        );
+    }
+}
