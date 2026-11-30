@@ -383,6 +383,119 @@ fn is_prerelease(version: &str) -> bool {
 mod tests {
     use super::*;
 
+    fn options(dep: Option<&str>) -> UpdateOptions {
+        UpdateOptions {
+            dep: dep.map(Into::into),
+            ..UpdateOptions::default()
+        }
+    }
+
+    #[test]
+    fn the_kotlin_version_is_always_a_candidate() {
+        let manifest = manifest("");
+
+        let candidates = candidates(&manifest, &options(None));
+
+        assert!(
+            candidates.iter().any(|c| c.section == "package.kotlin"),
+            "the compiler version is upgraded the same way a dependency is, so it is checked too"
+        );
+    }
+
+    #[test]
+    fn every_declared_dependency_becomes_a_candidate_with_its_section() {
+        let manifest = manifest(
+            "[dependencies]\nguava = \"com.google.guava:guava:33.0.0\"\n\
+             [dev-dependencies]\nmockk = \"io.mockk:mockk:1.13.0\"\n",
+        );
+
+        let candidates = candidates(&manifest, &options(None));
+        let sections: Vec<&str> = candidates.iter().map(|c| c.section.as_str()).collect();
+
+        assert!(
+            sections.contains(&"dependencies"),
+            "a candidate without its section would be written back to the wrong key"
+        );
+        assert!(sections.contains(&"dev-dependencies"));
+    }
+
+    #[test]
+    fn the_dep_filter_narrows_the_candidates_to_one() {
+        let manifest = manifest(
+            "[dependencies]\nguava = \"com.google.guava:guava:33.0.0\"\n\
+             okhttp = \"com.squareup.okhttp3:okhttp:4.12.0\"\n",
+        );
+
+        let candidates = candidates(&manifest, &options(Some("guava")));
+
+        assert_eq!(candidates.len(), 1, "`--dep guava` checks guava and nothing else");
+        assert_eq!(candidates[0].artifact, "guava");
+    }
+
+    #[test]
+    fn a_dep_filter_matching_nothing_leaves_no_candidates() {
+        let manifest = manifest("[dependencies]\nguava = \"com.google.guava:guava:33.0.0\"\n");
+
+        assert!(
+            candidates(&manifest, &options(Some("nonexistent"))).is_empty(),
+            "a filter naming nothing checks nothing rather than everything"
+        );
+    }
+
+    #[test]
+    fn rewriting_the_manifest_keeps_its_comments_and_layout() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let path = tmp.path().join("Kargo.toml");
+        std::fs::write(
+            &path,
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n\n\
+             # keep this comment\n[dependencies]\nguava = \"com.google.guava:guava:33.0.0\"\n",
+        )
+        .expect("the temp dir is writable");
+
+        rewrite_manifest(
+            &path,
+            &[UpdateEntry {
+                key: "guava".into(),
+                group: "com.google.guava".into(),
+                artifact: "guava".into(),
+                old_version: "33.0.0".into(),
+                new_version: "34.0.0".into(),
+                section: "dependencies".into(),
+            }],
+        )
+        .expect("the manifest is writable");
+
+        let written = std::fs::read_to_string(&path).expect("the manifest is readable");
+        assert!(
+            written.contains("guava:34.0.0"),
+            "the new version has to reach the file, got:\n{written}"
+        );
+        assert!(
+            written.contains("# keep this comment"),
+            "the rewrite goes through toml_edit precisely so a user's comments survive"
+        );
+    }
+
+    #[test]
+    fn rewriting_an_unparseable_manifest_fails_without_touching_it() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let path = tmp.path().join("Kargo.toml");
+        std::fs::write(&path, "[package\nname = broken").expect("the temp dir is writable");
+
+        let err = rewrite_manifest(&path, &[]).expect_err("a manifest that does not parse cannot be rewritten");
+
+        assert!(
+            format!("{err:?}").contains("Kargo.toml"),
+            "the error has to name the file, got: {err:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("the file is readable"),
+            "[package\nname = broken",
+            "a failed rewrite must leave the original intact rather than half-written"
+        );
+    }
+
     #[test]
     fn find_update_same_major() {
         let versions = vec![
