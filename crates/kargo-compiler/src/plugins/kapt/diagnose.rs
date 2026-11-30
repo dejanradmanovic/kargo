@@ -1,252 +1,22 @@
-//! KAPT (Kotlin Annotation Processing Tool) execution.
+//! Turning kapt's output into an error a user can act on.
 //!
-//! One `kotlinc` pass in `stubsAndApt` mode before the main compilation: the
-//! plugin writes a Java stub per Kotlin source, javac runs the processors over
-//! the stubs, and what they generate lands in `generated/kapt/sources` for the
-//! main compilation to pick up.
-//!
-//! KAPT is deprecated upstream in favour of [`ksp`](super::ksp), which is the
-//! path to prefer.
+//! kapt reports a processor failure in its own prose and then exits non-zero
+//! without naming which processor failed, so the only way to attribute a
+//! failure is to read the output back. A processor that failed to *load* is
+//! worse: kapt says so and carries on with a zero exit, which would otherwise
+//! look like a pass that simply generated nothing.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use kargo_util::errors::KargoError;
 
-use super::{ProcessorInfo, ProcessorKind};
-use crate::classpath::classpath_string_with_stdlib;
-use kargo_util::ui;
-
-const KAPT_PLUGIN_ID: &str = "org.jetbrains.kotlin.kapt3";
-
-/// Where a KAPT pass writes, under a target's `generated/` directory.
-pub struct KaptPaths {
-    /// Sources the processors generated. Joins the main compilation.
-    pub sources: PathBuf,
-    /// Classes javac emitted while processing. Not used for the build output.
-    pub classes: PathBuf,
-    /// Java stubs generated from the Kotlin sources. Kept, because they are
-    /// what a processor sees when it misreads a declaration.
-    pub stubs: PathBuf,
-}
-
-impl KaptPaths {
-    /// Derive the layout from a target's `generated/` directory.
-    pub fn new(generated_dir: &std::path::Path) -> Self {
-        let root = generated_dir.join("kapt");
-        Self {
-            sources: root.join("sources"),
-            classes: root.join("classes"),
-            stubs: root.join("stubs"),
-        }
-    }
-}
-
-/// Run the KAPT pass. Returns whether any processor generated sources.
-// #131 baseline, not a reviewed exception: delete with the refactor.
-#[allow(clippy::cognitive_complexity, clippy::too_many_lines)]
-pub fn run_kapt_pass(
-    ap: &super::ApContext<'_>,
-    profile: &kargo_core::profile::Profile,
-    kapt_options: &BTreeMap<String, String>,
-    java_target: &str,
-) -> miette::Result<bool> {
-    let kapt_procs: Vec<&ProcessorInfo> = ap.processors.iter().filter(|p| p.kind == ProcessorKind::Kapt).collect();
-
-    if kapt_procs.is_empty() {
-        return Ok(false);
-    }
-
-    let declared_jars: Vec<PathBuf> = kapt_procs
-        .iter()
-        .filter_map(|p| ap.cache.get_jar(&p.group, &p.artifact, &p.version, None))
-        .collect();
-
-    if declared_jars.is_empty() {
-        return Ok(false);
-    }
-
-    let kapt_plugin_jar = ap.kotlin_home.join("lib").join("kotlin-annotation-processing.jar");
-    if !kapt_plugin_jar.is_file() {
-        return Err(KargoError::MissingTool {
-            tool: "KAPT plugin JAR".to_string(),
-            path: kapt_plugin_jar.display().to_string(),
-        }
-        .into());
-    }
-
-    // Discovery looks at these and no others, so a KSP processor in the same
-    // build never runs as a javax one.
-    let mut kapt_jars = declared_jars;
-    for jar in ap.processor_scope_jars {
-        if !kapt_jars.contains(jar) {
-            kapt_jars.push(jar.clone());
-        }
-    }
-
-    // Loading is wider than discovery, and every part of it is load-bearing: a
-    // JAR two processors need resolves into one scope, a processor's own
-    // dependency often resolves as `compile`, and a processor written in Kotlin
-    // needs the stdlib that ships with the toolchain.
-    let mut processor_classpath = kapt_jars.clone();
-    for jar in ap.all_processor_jars.iter().chain(ap.library_jars) {
-        if !processor_classpath.contains(jar) {
-            processor_classpath.push(jar.clone());
-        }
-    }
-    let processor_classpath = crate::classpath::with_stdlib(&processor_classpath, ap.kotlin_home);
-
-    let paths = KaptPaths::new(ap.generated_dir);
-    for dir in [&paths.sources, &paths.classes, &paths.stubs] {
-        // Every pass is a full pass, so a file generated for a declaration that
-        // has since been deleted would otherwise keep compiling into the build.
-        if dir.is_dir() {
-            if let Err(e) = std::fs::remove_dir_all(dir) {
-                tracing::warn!("Failed to clear KAPT directory {}: {e}", dir.display());
-            }
-        }
-        if let Err(e) = std::fs::create_dir_all(dir) {
-            tracing::warn!("Failed to create KAPT directory {}: {e}", dir.display());
-        }
-    }
-
-    let mut args = vec![format!("-Xplugin={}", kapt_plugin_jar.to_string_lossy())];
-
-    // `apclasspath` takes one JAR per occurrence — the plugin reads each value
-    // as a single path, so a separator-joined list is one unopenable entry.
-    for jar in &processor_classpath {
-        args.push(plugin_option("apclasspath", &jar.to_string_lossy()));
-    }
-
-    args.push(plugin_option("sources", &paths.sources.to_string_lossy()));
-    args.push(plugin_option("classes", &paths.classes.to_string_lossy()));
-    args.push(plugin_option("stubs", &paths.stubs.to_string_lossy()));
-    args.push(plugin_option("aptMode", "stubsAndApt"));
-    // Without this, a reference to a generated type — the reason to reach for
-    // KAPT at all — stays an `error.NonExistentClass` stub and fails to resolve.
-    args.push(plugin_option("correctErrorTypes", "true"));
-    // Diagnostics against the Kotlin source, not the stub nobody wrote.
-    args.push(plugin_option("mapDiagnosticLocations", "true"));
-    // With the explicit `processors` list below, this is what keeps a processor
-    // some unrelated dependency registers from running.
-    args.push(plugin_option("includeCompileClasspath", "false"));
-
-    let processor_classes = discover_processor_classes(&kapt_jars);
-    if !processor_classes.is_empty() {
-        let names: Vec<&str> = processor_classes.iter().map(|(c, _)| c.as_str()).collect();
-        args.push(plugin_option("processors", &names.join(",")));
-    }
-
-    for (key, value) in kapt_options {
-        args.push(plugin_option("apOption", &format!("{key}={value}")));
-    }
-
-    for arg in &profile.compiler_args {
-        if arg.contains("Xplugin") {
-            args.push(arg.clone());
-        }
-    }
-
-    args.push("-jvm-target".to_string());
-    args.push(java_target.to_string());
-
-    if !ap.library_jars.is_empty() {
-        args.push("-classpath".to_string());
-        args.push(classpath_string_with_stdlib(ap.library_jars, ap.kotlin_home));
-    }
-
-    // `stubsAndApt` stops before code generation, so nothing the build uses
-    // lands here. kotlinc still insists on an output destination.
-    let throwaway = ap.generated_dir.join("kapt").join("kapt_classes");
-    if let Err(e) = std::fs::create_dir_all(&throwaway) {
-        tracing::warn!("Failed to create KAPT throwaway directory {}: {e}", throwaway.display());
-    }
-    args.push("-d".to_string());
-    args.push(throwaway.to_string_lossy().to_string());
-
-    if ap.sources.is_empty() {
-        return Ok(false);
-    }
-    for src in ap.sources {
-        args.push(src.to_string_lossy().to_string());
-    }
-
-    let kotlinc = kargo_toolchain::discovery::launcher(ap.kotlin_home, "kotlinc");
-    tracing::debug!("kapt: {} {}", kotlinc.display(), args.join(" "));
-
-    // An argfile, not the command line: one `apclasspath` per JAR passes
-    // Windows' 8191-character limit at about two dozen dependencies.
-    let argfile = ap.generated_dir.join("kapt").join("kapt-args.txt");
-    let argfile_arg = crate::argfile::write(&argfile, &args)?;
-
-    let output = kargo_util::process::CommandBuilder::new(kotlinc.to_string_lossy().to_string())
-        .arg(argfile_arg)
-        .exec()
-        .map_err(|e| KargoError::ProcessSpawn {
-            program: "kapt".to_string(),
-            message: e.to_string(),
-        })?;
-
-    let stdout_text = String::from_utf8_lossy(&output.stdout);
-    let stderr_text = String::from_utf8_lossy(&output.stderr);
-    let combined = format!("{stdout_text}\n{stderr_text}");
-
-    if let Err(e) = std::fs::remove_dir_all(&throwaway) {
-        tracing::warn!("Failed to remove KAPT throwaway directory {}: {e}", throwaway.display());
-    }
-
-    if !output.status.success() {
-        // kapt's own output, relayed so its diagnostics reach the user intact.
-        ui::relay_stderr(&stdout_text);
-        ui::relay_stderr(&stderr_text);
-        return Err(classify_failure(&combined, &kapt_procs, &processor_classes).into());
-    }
-
-    if let Some(err) = unloadable_processor(&combined, &kapt_procs, &processor_classes) {
-        return Err(err.into());
-    }
-
-    Ok(paths.sources.is_dir() && walkdir_has_java(&paths.sources))
-}
-
-// Helpers
-
-fn plugin_option(key: &str, value: &str) -> String {
-    format!("-P=plugin:{KAPT_PLUGIN_ID}:{key}={value}")
-}
-
-/// Annotation processor classes declared by the JARs on the processor
-/// classpath, each paired with the JAR that registered it.
-fn discover_processor_classes(jars: &[PathBuf]) -> Vec<(String, PathBuf)> {
-    let mut classes = Vec::new();
-    for jar in jars {
-        let Ok(file) = std::fs::File::open(jar) else {
-            continue;
-        };
-        let Ok(mut archive) = zip::ZipArchive::new(file) else {
-            continue;
-        };
-        let Ok(mut entry) = archive.by_name("META-INF/services/javax.annotation.processing.Processor") else {
-            continue;
-        };
-        let mut buf = String::new();
-        if std::io::Read::read_to_string(&mut entry, &mut buf).is_ok() {
-            for line in buf.lines() {
-                let trimmed = line.trim();
-                if !trimmed.is_empty() && !trimmed.starts_with('#') {
-                    classes.push((trimmed.to_string(), jar.clone()));
-                }
-            }
-        }
-    }
-    classes
-}
+use super::super::{ProcessorInfo, ProcessorKind};
 
 /// Turn a failed KAPT pass into an error that names what failed.
 ///
 /// A processor error and a Kotlin error come out of the same `kotlinc`
 /// invocation, so the output decides which of the two this was.
-fn classify_failure(
+pub(super) fn classify_failure(
     output: &str,
     processors: &[&ProcessorInfo],
     processor_classes: &[(String, PathBuf)],
@@ -359,7 +129,7 @@ fn attribute(
 ///
 /// kapt warns and then generates nothing, so the build otherwise fails much
 /// later on references to code that was never written.
-fn unloadable_processor(
+pub(super) fn unloadable_processor(
     output: &str,
     processors: &[&ProcessorInfo],
     processor_classes: &[(String, PathBuf)],
@@ -439,25 +209,6 @@ fn truncate(line: &str) -> String {
     format!("{kept}…")
 }
 
-/// Whether `dir` holds a `.java` file at any depth. KAPT only needs a javac pass when it generated
-/// Java.
-pub fn walkdir_has_java(dir: &std::path::Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    for entry in entries.flatten() {
-        let p = entry.path();
-        if p.is_dir() {
-            if walkdir_has_java(&p) {
-                return true;
-            }
-        } else if p.extension().is_some_and(|ext| ext == "java") {
-            return true;
-        }
-    }
-    false
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -478,14 +229,6 @@ mod tests {
 
     fn metadata() -> ProcessorInfo {
         processor("kotlin-metadata-jvm", "org.jetbrains.kotlin", "kotlin-metadata-jvm")
-    }
-
-    #[test]
-    fn plugin_options_carry_the_kapt_plugin_id() {
-        assert_eq!(
-            plugin_option("aptMode", "stubsAndApt"),
-            "-P=plugin:org.jetbrains.kotlin.kapt3:aptMode=stubsAndApt"
-        );
     }
 
     #[test]
@@ -746,95 +489,6 @@ mod tests {
     }
 
     /// Write a JAR declaring `classes` through the service-loader file kapt reads.
-    fn jar_declaring(path: &std::path::Path, services: Option<&str>) {
-        use std::io::Write;
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).expect("the temp dir is writable");
-        }
-        let file = std::fs::File::create(path).expect("the temp file is writable");
-        let mut zip = zip::ZipWriter::new(file);
-        let options = zip::write::SimpleFileOptions::default();
-        zip.start_file("META-INF/MANIFEST.MF", options)
-            .expect("a zip entry can be started");
-        zip.write_all(b"Manifest-Version: 1.0\n").expect("writable");
-        if let Some(services) = services {
-            zip.start_file("META-INF/services/javax.annotation.processing.Processor", options)
-                .expect("a zip entry can be started");
-            zip.write_all(services.as_bytes()).expect("writable");
-        }
-        zip.finish().expect("the zip can be finalised");
-    }
-
-    #[test]
-    fn processor_classes_are_read_from_the_service_loader_file() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let jar = tmp.path().join("dagger-compiler-2.51.jar");
-        jar_declaring(
-            &jar,
-            Some(
-                "# the processors this jar registers\n\
-                 dagger.internal.codegen.ComponentProcessor\n\
-                 \n\
-                 dagger.internal.codegen.ModuleProcessor\n",
-            ),
-        );
-
-        let classes = discover_processor_classes(std::slice::from_ref(&jar));
-
-        assert_eq!(
-            classes,
-            vec![
-                ("dagger.internal.codegen.ComponentProcessor".to_string(), jar.clone()),
-                ("dagger.internal.codegen.ModuleProcessor".to_string(), jar),
-            ],
-            "comments and blank lines are not class names"
-        );
-    }
-
-    #[test]
-    fn a_jar_registering_no_processor_contributes_nothing() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let jar = tmp.path().join("plain-lib-1.0.jar");
-        jar_declaring(&jar, None);
-
-        assert!(
-            discover_processor_classes(&[jar]).is_empty(),
-            "an ordinary dependency on the processor path registers nothing"
-        );
-    }
-
-    #[test]
-    fn an_unreadable_or_corrupt_jar_is_skipped() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let corrupt = tmp.path().join("corrupt.jar");
-        std::fs::write(&corrupt, b"not a zip").expect("the temp file is writable");
-
-        let classes = discover_processor_classes(&[corrupt, tmp.path().join("absent.jar")]);
-
-        assert!(
-            classes.is_empty(),
-            "attribution is best-effort, so a bad JAR must not fail the build"
-        );
-    }
-
-    #[test]
-    fn classes_from_several_jars_keep_their_own_jar() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let first = tmp.path().join("dagger-compiler-2.51.jar");
-        let second = tmp.path().join("auto-value-1.10.jar");
-        jar_declaring(&first, Some("dagger.internal.codegen.ComponentProcessor\n"));
-        jar_declaring(&second, Some("com.google.auto.value.processor.AutoValueProcessor\n"));
-
-        let classes = discover_processor_classes(&[first.clone(), second.clone()]);
-
-        assert_eq!(classes.len(), 2);
-        assert_eq!(classes[0].1, first);
-        assert_eq!(
-            classes[1].1, second,
-            "each class has to carry the JAR it came from, or attribution picks \
-             the wrong processor"
-        );
-    }
 
     #[test]
     fn a_stack_trace_attributes_the_failure_to_the_processor_that_threw() {
