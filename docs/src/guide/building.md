@@ -11,8 +11,9 @@ kargo check      # type-check only, no artifacts
 kargo clean      # delete outputs
 ```
 
-`kargo check` is the one to bind to a keystroke. It skips code generation and
-artifact assembly, so it answers "does this compile" in a fraction of a build.
+`kargo check` is the one to bind to a keystroke. It skips artifact assembly and
+discards the classes it produces, so it answers "does this compile" in a
+fraction of a build.
 
 ## Building
 
@@ -90,6 +91,10 @@ kargo check
 
 Runs the compiler front end — resolution, type checking, diagnostics — without
 writing artifacts. Use it in editors, pre-commit hooks, and the fast lane of CI.
+
+It checks the same sources a build compiles, which means it generates
+`BuildConfig.kt` and runs the `[ksp]` and `[kapt]` processors first. Both are
+cached, so only the first `check` on a clean tree pays for them.
 
 ## Cleaning
 

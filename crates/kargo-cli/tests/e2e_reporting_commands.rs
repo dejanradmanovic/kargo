@@ -37,6 +37,53 @@ fn check_type_checks_without_producing_a_jar() {
             .exists(),
         "`check` exists so you can type-check without packaging"
     );
+    assert!(
+        run.combined().contains("[jvm dev]") && run.combined().contains("source file(s)"),
+        "the closing line names the variant and the file count, so a slow check leaves a number \
+         to compare against the next one:\n{}",
+        run.combined()
+    );
+}
+
+/// The `[build-config]` half of kargo#180: `check` used to type-check without
+/// the sources the build generates, so a project reading `BuildConfig` got
+/// phantom unresolved references from the one command meant to be run most.
+#[test]
+fn check_sees_the_generated_build_config() {
+    require_e2e!("check_sees_the_generated_build_config");
+
+    let project = copy_sample("ktor-sample");
+    let run = kargo_ok(project.path(), &["check"]);
+
+    let out = run.combined();
+    assert!(
+        !out.contains("unresolved reference"),
+        "`ServiceConfig` reads BuildConfig, and a check that skipped generating it reported the \
+         reference as unresolved:\n{out}"
+    );
+    assert!(out.contains("check passed"), "{out}");
+}
+
+/// The annotation-processing half of kargo#180: `check` now runs the same
+/// preparation the build does, so a project importing what KSP generates
+/// type-checks without a build having been run first.
+#[test]
+fn check_sees_what_ksp_generates() {
+    require_e2e!("check_sees_what_ksp_generates");
+
+    let project = copy_sample("ksp-sample");
+    let run = kargo_ok(project.path(), &["check"]);
+
+    let out = run.combined();
+    assert!(
+        !out.contains("unresolved reference"),
+        "Main.kt imports the module Koin's processor generates:\n{out}"
+    );
+    assert!(out.contains("check passed"), "{out}");
+    assert!(
+        support::generated(project.path()).join("BuildConfig.kt").is_file(),
+        "`check` generates into the build directory the same way a build does"
+    );
 }
 
 #[test]

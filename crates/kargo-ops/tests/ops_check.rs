@@ -4,9 +4,11 @@
 //! The `file:line:` prefix is the part editors parse, so it is worth pinning.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use kargo_compiler::unit::{CompilationOutput, Diagnostic, DiagnosticSeverity};
-use kargo_ops::ops_check::{format_diagnostic, report};
+use kargo_core::target::KotlinTarget;
+use kargo_ops::ops_check::{format_diagnostic, outcome_summary, report, Checked};
 
 fn diagnostic(severity: DiagnosticSeverity, message: &str, file: Option<&str>, line: Option<u32>) -> Diagnostic {
     Diagnostic {
@@ -22,6 +24,15 @@ fn output(success: bool, diagnostics: Vec<Diagnostic>) -> CompilationOutput {
         classes_dir: PathBuf::from("build/check-output"),
         success,
         diagnostics,
+    }
+}
+
+fn checked() -> Checked<'static> {
+    Checked {
+        sources: 3,
+        target: KotlinTarget::Jvm,
+        profile: "dev",
+        elapsed: Duration::from_millis(1500),
     }
 }
 
@@ -100,7 +111,7 @@ fn a_line_without_a_file_is_dropped_rather_than_printed_alone() {
 
 #[test]
 fn a_successful_check_is_ok() {
-    report(&output(true, vec![])).expect("a successful check with no diagnostics passes");
+    report(&output(true, vec![]), &checked()).expect("a successful check with no diagnostics passes");
 }
 
 #[test]
@@ -115,7 +126,7 @@ fn warnings_do_not_fail_a_successful_check() {
         )],
     );
 
-    report(&out).expect("a warning is reported but does not fail the check");
+    report(&out, &checked()).expect("a warning is reported but does not fail the check");
 }
 
 #[test]
@@ -130,7 +141,7 @@ fn a_failed_check_reports_a_compilation_error() {
         )],
     );
 
-    let err = report(&out).expect_err("a failed check must not return Ok");
+    let err = report(&out, &checked()).expect_err("a failed check must not return Ok");
     assert!(
         err.to_string().contains("type-check failed"),
         "the error should say the check failed, got: {err}"
@@ -139,7 +150,30 @@ fn a_failed_check_reports_a_compilation_error() {
 
 #[test]
 fn a_failed_check_with_no_diagnostics_still_fails() {
-    let err =
-        report(&output(false, vec![])).expect_err("the verdict comes from `success`, not from the diagnostic count");
+    let err = report(&output(false, vec![]), &checked())
+        .expect_err("the verdict comes from `success`, not from the diagnostic count");
     assert!(err.to_string().contains("type-check failed"));
+}
+
+#[test]
+fn the_outcome_names_the_verdict_the_file_count_the_variant_and_the_time() {
+    let summary = outcome_summary(&checked());
+
+    assert_eq!(
+        summary, "check passed: 3 source file(s) [jvm dev] in 1.50s",
+        "the line is shaped like the build's so two runs can be compared, and it has to say \
+         what was checked -- a project with more than one target has more than one answer"
+    );
+}
+
+#[test]
+fn the_outcome_reports_the_variant_it_was_given() {
+    let summary = outcome_summary(&Checked {
+        sources: 14,
+        target: KotlinTarget::Js,
+        profile: "release",
+        elapsed: Duration::from_millis(8300),
+    });
+
+    assert_eq!(summary, "check passed: 14 source file(s) [js release] in 8.30s");
 }

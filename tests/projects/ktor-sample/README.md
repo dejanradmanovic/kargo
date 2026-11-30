@@ -56,6 +56,6 @@ One manifest entry is a workaround, commented where it sits: the pinned
 on versions that do not run together
 ([#181](https://github.com/dejanradmanovic/kargo/issues/181)).
 
-`kargo check` fails here with `unresolved reference 'BuildConfig'`: the check
-path does not generate the sources the build does
-([#180](https://github.com/dejanradmanovic/kargo/issues/180)). Use `kargo build`.
+That is the only one. `kargo check` used to fail here with `unresolved
+reference 'BuildConfig'` and no longer does: it generates the same sources the
+build does ([#180](https://github.com/dejanradmanovic/kargo/issues/180)).
