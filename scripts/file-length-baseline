@@ -15,4 +15,3 @@
 454 crates/kargo-ops/src/ops_self_update.rs
 414 crates/kargo-ops/src/ops_fetch.rs
 411 crates/kargo-maven/src/pom.rs
-407 crates/kargo-ops/src/ops_test.rs
