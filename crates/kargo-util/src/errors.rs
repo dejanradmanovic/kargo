@@ -8,9 +8,6 @@
 //! [`KargoError::exit_code`] maps a failure onto the process exit status, so
 //! scripts can branch on the kind of failure rather than parsing output.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use miette::Diagnostic;
 use thiserror::Error;
 
@@ -46,7 +43,10 @@ pub enum KargoError {
         code(kargo::fs),
         help("Check that the path exists, is writable, and that the disk is not full")
     )]
-    Fs { message: String },
+    Fs {
+        /// What failed, including the path it failed on.
+        message: String,
+    },
 
     /// Invalid or malformed manifest (e.g. Kargo.toml).
     #[error("Manifest error: {message}")]
@@ -54,7 +54,10 @@ pub enum KargoError {
         code(kargo::manifest),
         help("Check Kargo.toml against the manifest reference: https://dejanradmanovic.github.io/kargo/reference/manifest.html")
     )]
-    Manifest { message: String },
+    Manifest {
+        /// What is wrong, naming the key or section where possible.
+        message: String,
+    },
 
     /// The lockfile could not be read, parsed, or written.
     #[error("Lockfile error: {message}")]
@@ -62,7 +65,10 @@ pub enum KargoError {
         code(kargo::lockfile),
         help("Delete Kargo.lock and run `kargo lock` to regenerate it")
     )]
-    Lockfile { message: String },
+    Lockfile {
+        /// What is wrong, and which of read, parse or write it was.
+        message: String,
+    },
 
     /// The global config at `~/.kargo/config.toml` is unusable.
     #[error("Config error: {message}")]
@@ -70,7 +76,10 @@ pub enum KargoError {
         code(kargo::config),
         help("Check ~/.kargo/config.toml, or delete it to fall back to the defaults")
     )]
-    Config { message: String },
+    Config {
+        /// What is wrong with the file, as the parser reported it.
+        message: String,
+    },
 
     /// A project template could not be read or rendered.
     #[error("Template error: {message}")]
@@ -78,12 +87,20 @@ pub enum KargoError {
         code(kargo::template),
         help("This is a bug in Kargo; please report it at https://github.com/dejanradmanovic/kargo/issues")
     )]
-    Template { message: String },
+    Template {
+        /// What failed: reading the template, or rendering it.
+        message: String,
+    },
 
     /// The requested template does not exist.
     #[error("Unknown template `{name}`")]
     #[diagnostic(code(kargo::unknown_template), help("Available templates: {available}"))]
-    UnknownTemplate { name: String, available: String },
+    UnknownTemplate {
+        /// The template that was asked for.
+        name: String,
+        /// The ones that exist, comma-separated, for the help line.
+        available: String,
+    },
 
     /// The target path is already occupied.
     #[error("{what} already exists")]
@@ -91,12 +108,20 @@ pub enum KargoError {
         code(kargo::already_exists),
         help("Pick a different name, or run `kargo init` inside an existing directory")
     )]
-    AlreadyExists { what: String },
+    AlreadyExists {
+        /// The path that is already there.
+        what: String,
+    },
 
     /// The command was invoked incorrectly.
     #[error("{message}")]
     #[diagnostic(code(kargo::usage), help("{help}"))]
-    Usage { message: String, help: String },
+    Usage {
+        /// What was wrong with the invocation.
+        message: String,
+        /// The correct forms, one per line.
+        help: String,
+    },
 
     /// Dependency resolution failed (version conflicts, missing deps, etc.).
     #[error("Dependency resolution failed: {message}")]
@@ -104,7 +129,10 @@ pub enum KargoError {
         code(kargo::resolution),
         help("Run `kargo tree --conflicts` to see how versions were resolved")
     )]
-    Resolution { message: String },
+    Resolution {
+        /// Which coordinate could not be resolved, and why.
+        message: String,
+    },
 
     /// A dependency was named that the manifest does not declare.
     #[error("Dependency `{name}` is not in Kargo.toml")]
@@ -112,7 +140,10 @@ pub enum KargoError {
         code(kargo::dependency_not_found),
         help("Dependencies are addressed by manifest key, not coordinate; `kargo tree` lists them")
     )]
-    DependencyNotFound { name: String },
+    DependencyNotFound {
+        /// The dependency key as the caller spelled it.
+        name: String,
+    },
 
     /// A Maven repository returned something unparseable.
     #[error("Maven metadata error: {message}")]
@@ -120,7 +151,10 @@ pub enum KargoError {
         code(kargo::maven_metadata),
         help("The repository may have returned a malformed or partial response; retry, or use --offline to work from the cache")
     )]
-    MavenMetadata { message: String },
+    MavenMetadata {
+        /// What could not be parsed, and from which repository.
+        message: String,
+    },
 
     /// A downloaded or cached artifact did not match its expected checksum.
     #[error("{message}")]
@@ -128,7 +162,10 @@ pub enum KargoError {
         code(kargo::checksum),
         help("The cached artifact may be corrupt; delete .kargo/dependencies and run `kargo fetch` to re-download")
     )]
-    Checksum { message: String },
+    Checksum {
+        /// The coordinate, the expected digest and the actual one.
+        message: String,
+    },
 
     /// A self-update download could not be verified against the checksums the
     /// release publishes. Distinct from `Checksum`, whose next step is to clear
@@ -140,7 +177,10 @@ pub enum KargoError {
         code(kargo::self_update_integrity),
         help("The update was not installed. Download it yourself from https://github.com/dejanradmanovic/kargo/releases/latest and check it against sha256sums.txt before replacing the binary")
     )]
-    SelfUpdateIntegrity { message: String },
+    SelfUpdateIntegrity {
+        /// Which asset failed, and what was expected of it.
+        message: String,
+    },
 
     /// Network request or download failed.
     #[error("Network error: {message}")]
@@ -148,7 +188,10 @@ pub enum KargoError {
         code(kargo::network),
         help("Check your connection and proxy settings, or use --offline to build from the cache")
     )]
-    Network { message: String },
+    Network {
+        /// The URL and what went wrong reaching it.
+        message: String,
+    },
 
     /// Toolchain (Kotlin/Java) discovery or configuration failed.
     #[error("Toolchain error: {message}")]
@@ -156,7 +199,10 @@ pub enum KargoError {
         code(kargo::toolchain),
         help("Run `kargo toolchain list` to see what is installed, or `kargo self info` for the full environment")
     )]
-    Toolchain { message: String },
+    Toolchain {
+        /// What is missing or unusable, and which version was wanted.
+        message: String,
+    },
 
     /// An executable or JAR that a build step needs is missing.
     #[error("{tool} not found at {path}")]
@@ -164,7 +210,12 @@ pub enum KargoError {
         code(kargo::missing_tool),
         help("Run `kargo toolchain install` to repair the toolchain, or set JAVA_HOME if this is a JDK tool")
     )]
-    MissingTool { tool: String, path: String },
+    MissingTool {
+        /// The tool's name, as a user would install it.
+        tool: String,
+        /// Where it was looked for, so a wrong `home` is visible.
+        path: String,
+    },
 
     /// A child process could not be started.
     #[error("Failed to run {program}: {message}")]
@@ -172,7 +223,12 @@ pub enum KargoError {
         code(kargo::process_spawn),
         help("Check that {program} is executable and on PATH; `kargo self info` shows the paths Kargo resolved")
     )]
-    ProcessSpawn { program: String, message: String },
+    ProcessSpawn {
+        /// The program that could not be started.
+        program: String,
+        /// The operating system's reason.
+        message: String,
+    },
 
     /// Compilation of Kotlin or native code failed.
     #[error("Compilation failed: {message}")]
@@ -180,7 +236,10 @@ pub enum KargoError {
         code(kargo::compilation),
         help("Fix the diagnostics printed above; `kargo check` re-runs the type-check alone")
     )]
-    Compilation { message: String },
+    Compilation {
+        /// The compiler's own diagnostics, relayed.
+        message: String,
+    },
 
     /// An annotation processor reported an error, or crashed.
     ///
@@ -191,7 +250,12 @@ pub enum KargoError {
         code(kargo::annotation_processing),
         help("Fix the processor diagnostics printed above. {processor} is declared in Kargo.toml; `kargo tree` shows what it pulls in")
     )]
-    AnnotationProcessing { processor: String, message: String },
+    AnnotationProcessing {
+        /// The processor that failed, so the user knows what to remove.
+        processor: String,
+        /// What it reported, or how it crashed.
+        message: String,
+    },
 
     /// Tests ran and did not pass.
     #[error("{message}")]
@@ -199,12 +263,20 @@ pub enum KargoError {
         code(kargo::test_failure),
         help("Re-run a single test with `kargo test --filter <name>`")
     )]
-    TestFailure { message: String },
+    TestFailure {
+        /// A summary of what failed; the run's own output is relayed separately.
+        message: String,
+    },
 
     /// No tests were discovered or matched.
     #[error("{message}")]
     #[diagnostic(code(kargo::no_tests), help("{help}"))]
-    NoTestsFound { message: String, help: String },
+    NoTestsFound {
+        /// What was searched: the filter, or the source set.
+        message: String,
+        /// How to widen the search.
+        help: String,
+    },
 
     /// `kargo run` could not determine what to execute.
     #[error("Could not determine the main class")]
@@ -220,7 +292,10 @@ pub enum KargoError {
     /// pass it through, rather than flattening every failure to 1.
     #[error("Program exited with code {code}")]
     #[diagnostic(code(kargo::program_failed))]
-    ProgramFailed { code: i32 },
+    ProgramFailed {
+        /// The child's exit status, passed through unchanged.
+        code: i32,
+    },
 
     /// A version string could not be parsed.
     #[error("{message}")]
@@ -228,7 +303,10 @@ pub enum KargoError {
         code(kargo::version),
         help("Versions must be semver, e.g. 2.0.21; see https://semver.org")
     )]
-    Version { message: String },
+    Version {
+        /// The string that would not parse, and what was expected.
+        message: String,
+    },
 
     /// The command or target parses but is not built yet.
     ///
@@ -236,13 +314,21 @@ pub enum KargoError {
     /// needs; the status page alone does not tell them what to do right now.
     #[error("{what} is not implemented yet")]
     #[diagnostic(code(kargo::not_implemented), help("{help}"))]
-    NotImplemented { what: String, help: String },
+    NotImplemented {
+        /// The command or target that is not built yet.
+        what: String,
+        /// What works instead, right now.
+        help: String,
+    },
 
     /// Catch-all. Prefer a variant above: it can name a next step, and this
     /// cannot.
     #[error("{message}")]
     #[diagnostic(code(kargo::error))]
-    Generic { message: String },
+    Generic {
+        /// The whole message, since there is no structure to carry.
+        message: String,
+    },
 }
 
 impl KargoError {
