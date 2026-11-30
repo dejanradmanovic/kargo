@@ -322,7 +322,8 @@ fn extract_severity(vuln: &OsvVuln) -> String {
                 .split('/')
                 .next()
                 .and_then(|s| {
-                    // CVSS v3 vector string: extract base score
+                    // A `score` that opens with `CVSS:` is the whole vector
+                    // rather than a number, so there is nothing to parse.
                     if s.starts_with("CVSS:") {
                         None
                     } else {
@@ -332,7 +333,6 @@ fn extract_severity(vuln: &OsvVuln) -> String {
                 .unwrap_or(0.0);
 
             if score == 0.0 {
-                // Try to extract from the full vector string
                 return cvss_to_severity(&sev.score);
             }
 

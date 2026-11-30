@@ -7,7 +7,6 @@ use kargo_util::errors::KargoError;
 use kargo_util::ui;
 
 pub(super) fn package_output(ctx: &crate::BuildContext, compiled: bool) -> miette::Result<Option<PathBuf>> {
-    // Copy resources
     let resource_dirs: Vec<PathBuf> = ctx
         .discovered
         .main_sources
@@ -38,8 +37,6 @@ pub(super) fn package_output(ctx: &crate::BuildContext, compiled: bool) -> miett
         }
     }
 }
-
-// BuildConfig generation
 
 pub(super) fn copy_resources(resource_dirs: &[PathBuf], target: &Path) {
     for dir in resource_dirs {

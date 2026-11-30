@@ -145,7 +145,6 @@ impl DependencyGraph {
         if let Some(&idx) = self.index.get(key) {
             return Some(idx);
         }
-        // Partial match: find the first node whose artifact name matches
         for (full_key, &idx) in &self.index {
             let artifact = full_key.split(':').nth(1).unwrap_or("");
             if artifact == key {

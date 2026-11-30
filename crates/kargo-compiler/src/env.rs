@@ -46,53 +46,12 @@ pub struct BuildFacts<'a> {
 impl BuildEnv {
     /// Build the environment variable set for a compilation.
     pub fn new(facts: &BuildFacts<'_>) -> Self {
-        let BuildFacts {
-            manifest,
-            project_root,
-            build_dir,
-            target_name,
-            profile,
-            kotlin_version,
-            toolchain_dir,
-            jobs,
-        } = *facts;
-
-        let mut vars = HashMap::new();
-
-        // Package variables
-        vars.insert("KARGO_MANIFEST_DIR".into(), project_root.to_string_lossy().into());
-        vars.insert("KARGO_PKG_NAME".into(), manifest.package.name.clone());
-        vars.insert("KARGO_PKG_VERSION".into(), manifest.package.version.clone());
-
-        if let Some((major, rest)) = manifest.package.version.split_once('.') {
-            vars.insert("KARGO_PKG_VERSION_MAJOR".into(), major.into());
-            if let Some((minor, patch)) = rest.split_once('.') {
-                vars.insert("KARGO_PKG_VERSION_MINOR".into(), minor.into());
-                vars.insert("KARGO_PKG_VERSION_PATCH".into(), patch.into());
-            }
-        }
-
-        if let Some(desc) = &manifest.package.description {
-            vars.insert("KARGO_PKG_DESCRIPTION".into(), desc.clone());
-        }
-        if !manifest.package.authors.is_empty() {
-            vars.insert("KARGO_PKG_AUTHORS".into(), manifest.package.authors.join(", "));
-        }
-        if let Some(repo) = &manifest.package.repository {
-            vars.insert("KARGO_PKG_REPOSITORY".into(), repo.clone());
-        }
-
-        // Build context variables
-        vars.insert("KARGO_BUILD_DIR".into(), build_dir.to_string_lossy().into());
-        vars.insert("KARGO_TARGET".into(), target_name.into());
-        vars.insert("KARGO_PROFILE".into(), profile.into());
-        vars.insert("KARGO_JOBS".into(), jobs.to_string());
-        vars.insert("KARGO_KOTLIN_VERSION".into(), kotlin_version.into());
-        vars.insert("KARGO_TOOLCHAIN_DIR".into(), toolchain_dir.to_string_lossy().into());
+        let mut vars = package_vars(facts.manifest, facts.project_root);
+        vars.extend(build_context_vars(facts));
 
         Self {
             vars,
-            build_dir: build_dir.to_path_buf(),
+            build_dir: facts.build_dir.to_path_buf(),
         }
     }
 
@@ -126,4 +85,54 @@ impl BuildEnv {
     pub fn cache_dir(project_root: &Path) -> PathBuf {
         project_root.join(".kargo").join("dependencies")
     }
+}
+
+/// What `[package]` contributes: identity, version and the optional metadata.
+///
+/// The version is also split into its parts, so a hook can branch on a major
+/// without parsing the string itself. A version that is not `major.minor.patch`
+/// contributes only the parts it has.
+fn package_vars(manifest: &Manifest, project_root: &Path) -> HashMap<String, String> {
+    let package = &manifest.package;
+    let mut vars = HashMap::new();
+
+    vars.insert("KARGO_MANIFEST_DIR".into(), project_root.to_string_lossy().into());
+    vars.insert("KARGO_PKG_NAME".into(), package.name.clone());
+    vars.insert("KARGO_PKG_VERSION".into(), package.version.clone());
+
+    if let Some((major, rest)) = package.version.split_once('.') {
+        vars.insert("KARGO_PKG_VERSION_MAJOR".into(), major.into());
+        if let Some((minor, patch)) = rest.split_once('.') {
+            vars.insert("KARGO_PKG_VERSION_MINOR".into(), minor.into());
+            vars.insert("KARGO_PKG_VERSION_PATCH".into(), patch.into());
+        }
+    }
+
+    if let Some(desc) = &package.description {
+        vars.insert("KARGO_PKG_DESCRIPTION".into(), desc.clone());
+    }
+    if !package.authors.is_empty() {
+        vars.insert("KARGO_PKG_AUTHORS".into(), package.authors.join(", "));
+    }
+    if let Some(repo) = &package.repository {
+        vars.insert("KARGO_PKG_REPOSITORY".into(), repo.clone());
+    }
+
+    vars
+}
+
+/// What this particular build contributes: where it writes, what it targets,
+/// and the toolchain and parallelism it was given.
+fn build_context_vars(facts: &BuildFacts<'_>) -> HashMap<String, String> {
+    HashMap::from([
+        ("KARGO_BUILD_DIR".into(), facts.build_dir.to_string_lossy().into()),
+        ("KARGO_TARGET".into(), facts.target_name.into()),
+        ("KARGO_PROFILE".into(), facts.profile.into()),
+        ("KARGO_JOBS".into(), facts.jobs.to_string()),
+        ("KARGO_KOTLIN_VERSION".into(), facts.kotlin_version.into()),
+        (
+            "KARGO_TOOLCHAIN_DIR".into(),
+            facts.toolchain_dir.to_string_lossy().into(),
+        ),
+    ])
 }

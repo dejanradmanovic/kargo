@@ -160,20 +160,30 @@ pub fn detect_compiler_plugins(lockfile: &Lockfile, kotlin_home: &Path, compiler
 }
 
 pub(super) fn print_diagnostics(diagnostics: &[kargo_compiler::unit::Diagnostic]) {
-    use kargo_compiler::unit::DiagnosticSeverity;
     for d in diagnostics {
-        let prefix = match d.severity {
-            DiagnosticSeverity::Error => "error",
-            DiagnosticSeverity::Warning => "warning",
-            DiagnosticSeverity::Info => "info",
-        };
-        let location = match (&d.file, d.line) {
-            (Some(f), Some(l)) => format!("{f}:{l}: "),
-            (Some(f), None) => format!("{f}: "),
-            _ => String::new(),
-        };
-        ui::diagnostic(&format!("{location}{prefix}: {}", d.message));
+        ui::diagnostic(&diagnostic_line(d));
     }
+}
+
+/// One diagnostic in the `file:line: severity: message` shape editors parse.
+///
+/// A diagnostic missing its line, or its file as well, drops that much of the
+/// prefix rather than printing a placeholder an editor would try to jump to.
+fn diagnostic_line(d: &kargo_compiler::unit::Diagnostic) -> String {
+    use kargo_compiler::unit::DiagnosticSeverity;
+
+    let severity = match d.severity {
+        DiagnosticSeverity::Error => "error",
+        DiagnosticSeverity::Warning => "warning",
+        DiagnosticSeverity::Info => "info",
+    };
+    let location = match (&d.file, d.line) {
+        (Some(f), Some(l)) => format!("{f}:{l}: "),
+        (Some(f), None) => format!("{f}: "),
+        _ => String::new(),
+    };
+
+    format!("{location}{severity}: {}", d.message)
 }
 
 /// Collect generated source directories and individual files for compilation.
@@ -217,8 +227,6 @@ pub(super) fn collect_generated_sources(generated_dir: &Path) -> (Vec<PathBuf>, 
 
     (dirs, files)
 }
-
-// Annotation processing: two-tier skip logic (mtime + content fingerprint)
 
 #[cfg(test)]
 mod tests {
@@ -363,30 +371,50 @@ mod tests {
     }
 
     #[test]
-    fn print_diagnostics_accepts_every_severity_and_location_shape() {
+    fn a_diagnostic_line_carries_the_location_the_severity_and_the_message() {
         use kargo_compiler::unit::{Diagnostic, DiagnosticSeverity};
 
-        // `ui::diagnostic` writes to stderr, so this asserts only that each
-        // shape is formatted without panicking.
-        print_diagnostics(&[
-            Diagnostic {
-                severity: DiagnosticSeverity::Error,
-                message: "unresolved reference".into(),
-                file: Some("Main.kt".into()),
-                line: Some(7),
-            },
-            Diagnostic {
-                severity: DiagnosticSeverity::Warning,
-                message: "unused variable".into(),
-                file: Some("Main.kt".into()),
-                line: None,
-            },
-            Diagnostic {
-                severity: DiagnosticSeverity::Info,
-                message: "note".into(),
-                file: None,
-                line: None,
-            },
-        ]);
+        let line = diagnostic_line(&Diagnostic {
+            severity: DiagnosticSeverity::Error,
+            message: "unresolved reference".into(),
+            file: Some("Main.kt".into()),
+            line: Some(7),
+        });
+
+        assert_eq!(
+            line, "Main.kt:7: error: unresolved reference",
+            "editors parse this shape to jump to the failure"
+        );
+    }
+
+    #[test]
+    fn a_diagnostic_without_a_line_keeps_only_its_file() {
+        use kargo_compiler::unit::{Diagnostic, DiagnosticSeverity};
+
+        let line = diagnostic_line(&Diagnostic {
+            severity: DiagnosticSeverity::Warning,
+            message: "unused variable".into(),
+            file: Some("Main.kt".into()),
+            line: None,
+        });
+
+        assert_eq!(
+            line, "Main.kt: warning: unused variable",
+            "a zero placeholder would send an editor to the wrong line"
+        );
+    }
+
+    #[test]
+    fn a_diagnostic_with_no_location_is_just_the_severity_and_message() {
+        use kargo_compiler::unit::{Diagnostic, DiagnosticSeverity};
+
+        let line = diagnostic_line(&Diagnostic {
+            severity: DiagnosticSeverity::Info,
+            message: "note".into(),
+            file: None,
+            line: None,
+        });
+
+        assert_eq!(line, "info: note", "no file means no location prefix at all");
     }
 }

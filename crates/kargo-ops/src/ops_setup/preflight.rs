@@ -163,33 +163,51 @@ fn require_xcode(discovered: Option<sdk::XcodeInfo>) -> miette::Result<sdk::Xcod
 
 /// Print a summary of the preflight result.
 pub fn print_preflight_summary(result: &PreflightResult) {
-    ui::note(&format!(
-        "Kotlin {} at {}",
-        result.toolchain.version,
-        result.toolchain.home.display()
-    ));
-    ui::note(&format!(
-        "JDK {} at {} (java-target: {})",
-        result.jdk.version,
-        result.jdk.home.display(),
-        result.java_target,
-    ));
+    for line in preflight_summary_lines(result) {
+        ui::note(&line);
+    }
+}
+
+/// One line per toolchain and SDK the build will use.
+///
+/// Only what this build actually needs is reported, so a JVM-only project says
+/// nothing about Android or Xcode. Where a value is absent but the SDK is
+/// present, the line says so rather than omitting it: an Android SDK with no
+/// platforms installed is the state a build is about to fail on, and silence
+/// there reads as "fine".
+pub fn preflight_summary_lines(result: &PreflightResult) -> Vec<String> {
+    let mut lines = vec![
+        format!(
+            "Kotlin {} at {}",
+            result.toolchain.version,
+            result.toolchain.home.display()
+        ),
+        format!(
+            "JDK {} at {} (java-target: {})",
+            result.jdk.version,
+            result.jdk.home.display(),
+            result.java_target,
+        ),
+    ];
+
     if let Some(ref android) = result.android_sdk {
         let platforms: Vec<String> = android.installed_platforms.iter().map(|p| p.to_string()).collect();
-        ui::note(&format!(
-            "Android SDK at {} (platforms: {})",
-            android.home.display(),
-            if platforms.is_empty() {
-                "none".to_string()
-            } else {
-                platforms.join(", ")
-            }
+        let platforms = match platforms.is_empty() {
+            true => "none".to_string(),
+            false => platforms.join(", "),
+        };
+        lines.push(format!(
+            "Android SDK at {} (platforms: {platforms})",
+            android.home.display()
         ));
     }
+
     if let Some(ref xcode) = result.xcode {
-        let ver = xcode.version.as_deref().unwrap_or("unknown");
-        ui::note(&format!("Xcode {ver} at {}", xcode.sdk_path.display()));
+        let version = xcode.version.as_deref().unwrap_or("unknown");
+        lines.push(format!("Xcode {version} at {}", xcode.sdk_path.display()));
     }
+
+    lines
 }
 
 fn load_manifest(project_dir: &Path) -> miette::Result<Manifest> {

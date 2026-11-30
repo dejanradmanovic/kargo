@@ -15,7 +15,7 @@ mod lockfile;
 mod preflight;
 
 pub use lockfile::ensure_lockfile;
-pub use preflight::{preflight, print_preflight_summary, PreflightResult};
+pub use preflight::{preflight, preflight_summary_lines, print_preflight_summary, PreflightResult};
 
 use std::path::Path;
 
@@ -119,7 +119,6 @@ async fn setup_jdk(config: &GlobalConfig, manifest: &Manifest) {
             ));
         }
         None => {
-            // Check if there's a JDK but wrong version
             if let Some(found) = sdk::discover_jdk(config.toolchain.jdk.as_deref()) {
                 ui::status_warn(
                     "Warning",

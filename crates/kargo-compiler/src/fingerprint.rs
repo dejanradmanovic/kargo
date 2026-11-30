@@ -41,7 +41,6 @@ pub fn compute(unit: &CompilationUnit, kotlin_version: &str) -> Fingerprint {
 
     hash_settings(&mut hasher, unit, kotlin_version);
 
-    // Source file contents
     let mut all_sources = unit.all_sources();
     all_sources.sort();
     for src in &all_sources {
@@ -107,14 +106,14 @@ fn hash_settings(hasher: &mut Sha256, unit: &CompilationUnit, kotlin_version: &s
     });
     hasher.update(b"\n");
 
-    // Compiler args
     for arg in &unit.compiler_args {
         hasher.update(b"arg:");
         hasher.update(arg.as_bytes());
         hasher.update(b"\n");
     }
 
-    // Classpath JAR filenames (not contents — too expensive)
+    // Filenames only: hashing every JAR's bytes costs more than the
+    // staleness it would catch.
     let mut cp: Vec<String> = unit
         .classpath
         .iter()
@@ -142,8 +141,6 @@ fn hash_processor_jars(hasher: &mut Sha256, unit: &CompilationUnit) {
         hasher.update(b"\n");
     }
 }
-
-// Mtime fast-path
 
 /// Compute the maximum modification time across all source files in a unit.
 /// Returns nanoseconds since the epoch, or 0 if no files have metadata.
@@ -225,8 +222,6 @@ pub fn save_mtime(fp_dir: &Path, unit_name: &str, mtime: u64, source_count: usiz
     })
 }
 
-// Settings marker
-
 /// Path where the settings hash is stored for a given unit.
 ///
 /// A file of its own rather than another field in the mtime marker, so that a
@@ -258,8 +253,6 @@ pub fn save_settings(fp_dir: &Path, unit_name: &str, hash: &str) -> miette::Resu
         .into()
     })
 }
-
-// Full fingerprint persistence
 
 /// Path where a fingerprint is stored for a given unit.
 pub fn fingerprint_path(fp_dir: &Path, unit_name: &str) -> PathBuf {

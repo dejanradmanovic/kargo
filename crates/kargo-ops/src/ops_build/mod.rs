@@ -176,20 +176,7 @@ fn report_outcome(
     output_jar: Option<&Path>,
     elapsed: Duration,
 ) {
-    let what = if compilation.compiled {
-        format!("{} source file(s)", compilation.main_unit.sources.len())
-    } else {
-        "up-to-date".to_string()
-    };
-    ui::status(
-        "Finished",
-        &format!(
-            "{what} [{} {}] in {:.2}s",
-            phase.ctx.target,
-            phase.ctx.profile_name,
-            elapsed.as_secs_f64()
-        ),
-    );
+    ui::status("Finished", &outcome_summary(phase, compilation, elapsed));
 
     if let Some(jar) = output_jar {
         ui::status_info("Output", &jar.display().to_string());
@@ -199,6 +186,25 @@ fn report_outcome(
         ui::note("timing breakdown:");
         ui::note(&format!("  total: {:.2}s", elapsed.as_secs_f64()));
     }
+}
+
+/// What the `Finished` line says: what was done, for which target and profile,
+/// and how long it took.
+///
+/// A build that compiled nothing says `up-to-date` rather than `0 source
+/// file(s)`, so a no-op build does not read as one that found no sources.
+fn outcome_summary(phase: Phase<'_>, compilation: &compile::CompilationOutput, elapsed: Duration) -> String {
+    let what = match compilation.compiled {
+        true => format!("{} source file(s)", compilation.main_unit.sources.len()),
+        false => "up-to-date".to_string(),
+    };
+
+    format!(
+        "{what} [{} {}] in {:.2}s",
+        phase.ctx.target,
+        phase.ctx.profile_name,
+        elapsed.as_secs_f64()
+    )
 }
 
 #[cfg(test)]
@@ -337,9 +343,12 @@ mod tests {
         };
         let jar = ctx.build_dir.join("output").join("demo-0.1.0.jar");
 
-        // Writes through `ui`, which goes to stderr; this asserts that every
-        // branch -- compiled, a jar to name, timings requested -- is reachable
-        // without panicking, which is all an output-only function can promise.
+        let summary = outcome_summary(phase, &compilation(true, 3), Duration::from_millis(1500));
+
+        assert_eq!(
+            summary, "3 source file(s) [jvm dev] in 1.50s",
+            "the line names what was compiled, for which target and profile, and how long it took"
+        );
         report_outcome(phase, &compilation(true, 3), Some(&jar), Duration::from_millis(1500));
     }
 
@@ -357,6 +366,12 @@ mod tests {
             opts: &opts,
         };
 
+        let summary = outcome_summary(phase, &compilation(false, 0), Duration::from_millis(5));
+
+        assert_eq!(
+            summary, "up-to-date [jvm dev] in 0.01s",
+            "a build that compiled nothing must not read as one that found no sources"
+        );
         report_outcome(phase, &compilation(false, 0), None, Duration::from_millis(5));
     }
 

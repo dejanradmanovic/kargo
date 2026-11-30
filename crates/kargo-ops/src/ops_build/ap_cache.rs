@@ -160,7 +160,6 @@ pub(super) fn compute_changed_sources(
         }
     }
 
-    // Also detect removed files (in stored but not in current)
     for stored_key in stored.keys() {
         if !current_hashes.contains_key(stored_key) {
             changed.push(PathBuf::from(stored_key));
