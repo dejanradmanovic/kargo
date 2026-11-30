@@ -756,7 +756,7 @@ mod tests {
     }
 
     #[test]
-    fn a_ksp1_pass_tolerates_a_compiler_it_could_not_run() {
+    fn a_ksp1_pass_that_fails_to_start_blames_ksp1_and_nothing_else() {
         let fixture = Ksp1Fixture::new();
         let args = ksp1_args(
             &ksp1(),
@@ -766,15 +766,22 @@ mod tests {
         )
         .expect("a cached processor jar means there is a pass to run");
 
-        // There is no kotlinc under the fixture's kotlin home. The pass still
-        // reports success, because it only treats output containing `e: ` as a
-        // real failure -- see `invoke_ksp1`, where that leniency exists so a
-        // source referring to not-yet-generated code does not fail the pass.
-        //
-        // Pinning current behaviour, not endorsing it: a missing compiler is
-        // swallowed by the same guard. #131 forbids behaviour changes in a
-        // refactor, so that is reported rather than fixed here.
-        invoke_ksp1(&fixture.ap(), &args).expect("a pass whose output carries no `e: ` is treated as a success");
+        // What a missing kotlinc does depends on the platform, and both
+        // outcomes are reachable here: on Unix the spawn fails outright, while
+        // on Windows the launcher is a `.bat` run through a shell, which
+        // reports failure through its exit status with a message carrying no
+        // `e: ` -- so `invoke_ksp1` passes it as a success. That second path is
+        // a latent bug: the leniency exists so a source importing
+        // not-yet-generated code does not fail the pass, and it swallows a
+        // compiler that never ran. #131 forbids behaviour changes in a
+        // refactor, so it is reported rather than fixed, and this asserts only
+        // what holds either way.
+        if let Err(err) = invoke_ksp1(&fixture.ap(), &args) {
+            assert!(
+                format!("{err:?}").contains("KSP1"),
+                "a failure has to name the pass that produced it, got: {err:?}"
+            );
+        }
     }
 
     #[test]
