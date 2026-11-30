@@ -1,8 +1,5 @@
 //! Operation: update direct dependencies to their latest compatible versions.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -16,6 +13,9 @@ use kargo_resolver::resolver;
 use kargo_resolver::version::MavenVersion;
 use kargo_util::ui;
 use toml_edit::{DocumentMut, Item, Value};
+
+/// How many metadata requests to have in flight at once.
+const MAX_CONCURRENT_CHECKS: usize = 8;
 
 /// Options for `kargo update`.
 #[derive(Default)]
@@ -32,9 +32,13 @@ pub struct UpdateOptions {
 pub struct UpdateEntry {
     /// The key this dependency is written under in `Kargo.toml`.
     pub key: String,
+    /// Maven group id.
     pub group: String,
+    /// Maven artifact id.
     pub artifact: String,
+    /// The version the manifest declares today.
     pub old_version: String,
+    /// The version it will be moved to.
     pub new_version: String,
     /// Which manifest section it came from: `dependencies`,
     /// `dev-dependencies`, `package.kotlin`, or `target.<name>`.
@@ -96,90 +100,29 @@ pub fn apply_updates(doc: &mut DocumentMut, updates: &[UpdateEntry]) {
     }
 }
 
+/// A dependency a check could move, as the manifest declares it.
+///
+/// These five always travel together, and the `section` is what decides where
+/// a new version is written back -- a candidate without it could be applied to
+/// the wrong manifest key.
+struct Candidate {
+    /// The key this dependency is written under in `Kargo.toml`.
+    key: String,
+    group: String,
+    artifact: String,
+    version: String,
+    /// `dependencies`, `dev-dependencies`, `package.kotlin`, or `target.<name>`.
+    section: String,
+}
+
 /// Update dependencies in `Kargo.toml` to their latest versions, then re-resolve.
-// #131 baseline, not a reviewed exception: delete with the refactor.
-#[allow(clippy::excessive_nesting, clippy::too_many_lines)]
 pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result<()> {
     let manifest_path = project_root.join("Kargo.toml");
     let manifest = Manifest::from_path(&manifest_path)?;
-    let repos = resolver::build_repos(&manifest);
-    let sp = ui::spinner("Checking for updates...");
-    let client = download::build_client()?;
 
-    let mut declared = collect_updatable_deps(&manifest);
-
-    // Include the Kotlin version from [package]
-    declared.push((
-        "kotlin".to_string(),
-        "org.jetbrains.kotlin".to_string(),
-        "kotlin-stdlib".to_string(),
-        manifest.package.kotlin.clone(),
-        "package.kotlin".to_string(),
-    ));
-
-    let semaphore = Arc::new(Semaphore::new(8));
-    let mut join_set = JoinSet::new();
-
-    for (toml_key, group, artifact, current_version, section) in declared {
-        if let Some(ref filter) = opts.dep {
-            if !dep_filter_matches(filter, &toml_key, &group, &artifact) {
-                continue;
-            }
-        }
-
-        let repos = repos.clone();
-        let client = client.clone();
-        let sem = semaphore.clone();
-        let allow_major = opts.major;
-
-        join_set.spawn(async move {
-            let _permit = sem
-                .acquire()
-                .await
-                .map_err(|_| miette::miette!("the update check was cancelled before {group}:{artifact}"))?;
-            for repo in &repos {
-                let url = repo.metadata_url(&group, &artifact);
-                match download::download_text(&client, repo, &url).await {
-                    Ok(Some(xml)) => {
-                        if let Ok(meta) = metadata::parse_metadata(&xml) {
-                            let best = find_best_update(
-                                &current_version,
-                                &meta.release.or(meta.latest),
-                                &meta.versions,
-                                allow_major,
-                            );
-                            if let Some(new_version) = best {
-                                return Ok(Some(UpdateEntry {
-                                    key: toml_key,
-                                    group,
-                                    artifact,
-                                    old_version: current_version,
-                                    new_version,
-                                    section,
-                                }));
-                            }
-                        }
-                        break;
-                    }
-                    Ok(None) => continue,
-                    Err(e) => return Err(e),
-                }
-            }
-            Ok(None)
-        });
-    }
-
-    let mut updates: Vec<UpdateEntry> = Vec::new();
-    while let Some(result) = join_set.join_next().await {
-        match result {
-            Ok(Ok(Some(entry))) => updates.push(entry),
-            Ok(Err(e)) => return Err(e),
-            Ok(Ok(None)) => {}
-            Err(e) => return Err(miette::miette!("Background task failed: {}", e)),
-        }
-    }
-
-    sp.finish_and_clear();
+    let spinner = ui::spinner("Checking for updates...");
+    let updates = find_updates(&manifest, opts).await?;
+    spinner.finish_and_clear();
 
     if updates.is_empty() {
         ui::status("Updated", "all dependencies at latest compatible version");
@@ -189,12 +132,133 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
     for line in render_updates(&updates, opts.dry_run) {
         ui::note(&line);
     }
-
     if opts.dry_run {
         return Ok(());
     }
 
-    let content = std::fs::read_to_string(&manifest_path).map_err(|e| kargo_util::errors::KargoError::Manifest {
+    rewrite_manifest(&manifest_path, &updates)?;
+
+    ui::status("Resolving", "dependencies");
+    crate::ops_fetch::fetch(project_root, false).await?;
+
+    ui::status_success("Updated", &format!("{} dependencies", updates.len()));
+    Ok(())
+}
+
+/// Ask every candidate's repositories what the newest acceptable version is.
+///
+/// One request per dependency, run concurrently under a semaphore: they are
+/// independent and network-bound, and a project can declare dozens.
+async fn find_updates(manifest: &Manifest, opts: &UpdateOptions) -> miette::Result<Vec<UpdateEntry>> {
+    let repos = resolver::build_repos(manifest);
+    let client = download::build_client()?;
+    let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_CHECKS));
+    let mut tasks = JoinSet::new();
+
+    for candidate in candidates(manifest, opts) {
+        let repos = repos.clone();
+        let client = client.clone();
+        let permit = semaphore.clone();
+        let allow_major = opts.major;
+
+        tasks.spawn(async move {
+            // Deliberately terse: the semaphore lives as long as this
+            // function, so acquiring only fails once something closes it, and
+            // nothing does. An unreachable arm does not earn a built message.
+            let _permit = permit
+                .acquire()
+                .await
+                .map_err(|_| miette::miette!("the update check was cancelled"))?;
+            newer_version(&client, &repos, candidate, allow_major).await
+        });
+    }
+
+    let mut updates = Vec::new();
+    while let Some(finished) = tasks.join_next().await {
+        match finished {
+            Ok(Ok(Some(entry))) => updates.push(entry),
+            Ok(Ok(None)) => {}
+            Ok(Err(e)) => return Err(e),
+            Err(e) => return Err(miette::miette!("Background task failed: {}", e)),
+        }
+    }
+    Ok(updates)
+}
+
+/// The dependencies this invocation should check, `--dep` applied.
+///
+/// The Kotlin version from `[package]` is checked alongside the declared
+/// dependencies, since it is upgraded the same way.
+fn candidates(manifest: &Manifest, opts: &UpdateOptions) -> Vec<Candidate> {
+    let mut candidates: Vec<Candidate> = collect_updatable_deps(manifest)
+        .into_iter()
+        .map(|(key, group, artifact, version, section)| Candidate {
+            key,
+            group,
+            artifact,
+            version,
+            section,
+        })
+        .collect();
+
+    candidates.push(Candidate {
+        key: "kotlin".to_string(),
+        group: "org.jetbrains.kotlin".to_string(),
+        artifact: "kotlin-stdlib".to_string(),
+        version: manifest.package.kotlin.clone(),
+        section: "package.kotlin".to_string(),
+    });
+
+    match opts.dep.as_deref() {
+        Some(filter) => candidates
+            .into_iter()
+            .filter(|c| dep_filter_matches(filter, &c.key, &c.group, &c.artifact))
+            .collect(),
+        None => candidates,
+    }
+}
+
+/// The newest acceptable version from the first repository that knows the
+/// artifact, or `None` when it is already current.
+///
+/// A repository that has never heard of the artifact is skipped; the first one
+/// that answers settles it, because that is the one resolution will use.
+async fn newer_version(
+    client: &reqwest::Client,
+    repos: &[kargo_maven::repository::MavenRepository],
+    candidate: Candidate,
+    allow_major: bool,
+) -> miette::Result<Option<UpdateEntry>> {
+    for repo in repos {
+        let url = repo.metadata_url(&candidate.group, &candidate.artifact);
+        let Some(xml) = download::download_text(client, repo, &url).await? else {
+            continue;
+        };
+
+        let Ok(meta) = metadata::parse_metadata(&xml) else {
+            break;
+        };
+        let best = find_best_update(
+            &candidate.version,
+            &meta.release.or(meta.latest),
+            &meta.versions,
+            allow_major,
+        );
+        return Ok(best.map(|new_version| UpdateEntry {
+            key: candidate.key,
+            group: candidate.group,
+            artifact: candidate.artifact,
+            old_version: candidate.version,
+            new_version,
+            section: candidate.section,
+        }));
+    }
+    Ok(None)
+}
+
+/// Write the new versions back, preserving the file's comments and layout.
+fn rewrite_manifest(manifest_path: &Path, updates: &[UpdateEntry]) -> miette::Result<()> {
+    let content = std::fs::read_to_string(manifest_path).map_err(|e| kargo_util::errors::KargoError::Manifest {
         message: format!("Failed to read Kargo.toml: {e}"),
     })?;
 
@@ -202,14 +266,8 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
         message: format!("Failed to parse Kargo.toml: {e}"),
     })?;
 
-    apply_updates(&mut doc, &updates);
-
-    std::fs::write(&manifest_path, doc.to_string()).map_err(kargo_util::errors::KargoError::Io)?;
-
-    ui::status("Resolving", "dependencies");
-    crate::ops_fetch::fetch(project_root, false).await?;
-
-    ui::status_success("Updated", &format!("{} dependencies", updates.len()));
+    apply_updates(&mut doc, updates);
+    std::fs::write(manifest_path, doc.to_string()).map_err(kargo_util::errors::KargoError::Io)?;
     Ok(())
 }
 
@@ -324,6 +382,205 @@ fn is_prerelease(version: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_update_whose_filter_matches_nothing_reports_up_to_date() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        std::fs::write(
+            tmp.path().join("Kargo.toml"),
+            "[package]
+name = \"demo\"
+version = \"0.1.0\"
+kotlin = \"2.3.0\"
+             [dependencies]
+guava = \"com.google.guava:guava:33.0.0\"
+",
+        )
+        .expect("the temp dir is writable");
+
+        // No candidate survives the filter, so nothing is requested and the
+        // manifest is never rewritten -- the whole command runs offline.
+        update(tmp.path(), &options(Some("nonexistent")))
+            .await
+            .expect("finding nothing to update is a success");
+
+        let after = std::fs::read_to_string(tmp.path().join("Kargo.toml")).expect("the manifest is readable");
+        assert!(
+            after.contains("guava:33.0.0"),
+            "a run that found no updates must leave the manifest alone, got:
+{after}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_update_without_a_manifest_names_the_file() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        let err = update(tmp.path(), &options(None))
+            .await
+            .expect_err("there is no project to update");
+
+        assert!(
+            format!("{err:?}").contains("Kargo.toml"),
+            "the error has to name what is missing, got: {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_candidate_with_no_repositories_to_ask_reports_no_update() {
+        let client = kargo_maven::download::build_client().expect("a client can be built");
+
+        let outcome = newer_version(
+            &client,
+            &[],
+            Candidate {
+                key: "guava".into(),
+                group: "com.google.guava".into(),
+                artifact: "guava".into(),
+                version: "33.0.0".into(),
+                section: "dependencies".into(),
+            },
+            false,
+        )
+        .await
+        .expect("having nowhere to ask is not a failure");
+
+        assert!(
+            outcome.is_none(),
+            "with no repository to answer, the version stands rather than being reported as stale"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_filter_matching_nothing_checks_nothing_at_all() {
+        let manifest = manifest(
+            "[dependencies]
+guava = \"com.google.guava:guava:33.0.0\"
+",
+        );
+
+        let updates = find_updates(&manifest, &options(Some("nonexistent")))
+            .await
+            .expect("checking nothing is not a failure");
+
+        assert!(
+            updates.is_empty(),
+            "a filter naming nothing must reach no repository, which is also why this test needs none"
+        );
+    }
+
+    fn options(dep: Option<&str>) -> UpdateOptions {
+        UpdateOptions {
+            dep: dep.map(Into::into),
+            ..UpdateOptions::default()
+        }
+    }
+
+    #[test]
+    fn the_kotlin_version_is_always_a_candidate() {
+        let manifest = manifest("");
+
+        let candidates = candidates(&manifest, &options(None));
+
+        assert!(
+            candidates.iter().any(|c| c.section == "package.kotlin"),
+            "the compiler version is upgraded the same way a dependency is, so it is checked too"
+        );
+    }
+
+    #[test]
+    fn every_declared_dependency_becomes_a_candidate_with_its_section() {
+        let manifest = manifest(
+            "[dependencies]\nguava = \"com.google.guava:guava:33.0.0\"\n\
+             [dev-dependencies]\nmockk = \"io.mockk:mockk:1.13.0\"\n",
+        );
+
+        let candidates = candidates(&manifest, &options(None));
+        let sections: Vec<&str> = candidates.iter().map(|c| c.section.as_str()).collect();
+
+        assert!(
+            sections.contains(&"dependencies"),
+            "a candidate without its section would be written back to the wrong key"
+        );
+        assert!(sections.contains(&"dev-dependencies"));
+    }
+
+    #[test]
+    fn the_dep_filter_narrows_the_candidates_to_one() {
+        let manifest = manifest(
+            "[dependencies]\nguava = \"com.google.guava:guava:33.0.0\"\n\
+             okhttp = \"com.squareup.okhttp3:okhttp:4.12.0\"\n",
+        );
+
+        let candidates = candidates(&manifest, &options(Some("guava")));
+
+        assert_eq!(candidates.len(), 1, "`--dep guava` checks guava and nothing else");
+        assert_eq!(candidates[0].artifact, "guava");
+    }
+
+    #[test]
+    fn a_dep_filter_matching_nothing_leaves_no_candidates() {
+        let manifest = manifest("[dependencies]\nguava = \"com.google.guava:guava:33.0.0\"\n");
+
+        assert!(
+            candidates(&manifest, &options(Some("nonexistent"))).is_empty(),
+            "a filter naming nothing checks nothing rather than everything"
+        );
+    }
+
+    #[test]
+    fn rewriting_the_manifest_keeps_its_comments_and_layout() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let path = tmp.path().join("Kargo.toml");
+        std::fs::write(
+            &path,
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n\n\
+             # keep this comment\n[dependencies]\nguava = \"com.google.guava:guava:33.0.0\"\n",
+        )
+        .expect("the temp dir is writable");
+
+        rewrite_manifest(
+            &path,
+            &[UpdateEntry {
+                key: "guava".into(),
+                group: "com.google.guava".into(),
+                artifact: "guava".into(),
+                old_version: "33.0.0".into(),
+                new_version: "34.0.0".into(),
+                section: "dependencies".into(),
+            }],
+        )
+        .expect("the manifest is writable");
+
+        let written = std::fs::read_to_string(&path).expect("the manifest is readable");
+        assert!(
+            written.contains("guava:34.0.0"),
+            "the new version has to reach the file, got:\n{written}"
+        );
+        assert!(
+            written.contains("# keep this comment"),
+            "the rewrite goes through toml_edit precisely so a user's comments survive"
+        );
+    }
+
+    #[test]
+    fn rewriting_an_unparseable_manifest_fails_without_touching_it() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let path = tmp.path().join("Kargo.toml");
+        std::fs::write(&path, "[package\nname = broken").expect("the temp dir is writable");
+
+        let err = rewrite_manifest(&path, &[]).expect_err("a manifest that does not parse cannot be rewritten");
+
+        assert!(
+            format!("{err:?}").contains("Kargo.toml"),
+            "the error has to name the file, got: {err:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("the file is readable"),
+            "[package\nname = broken",
+            "a failed rewrite must leave the original intact rather than half-written"
+        );
+    }
 
     #[test]
     fn find_update_same_major() {
