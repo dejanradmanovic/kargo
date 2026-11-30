@@ -1,0 +1,50 @@
+[package]
+name = "ktor-sample"
+group = "com.example"
+version = "0.1.0"
+kotlin = "2.3.0"
+description = "A Ktor HTTP service: REST routes, JSON content negotiation, status pages, and tests against the real module"
+license = "MIT"
+main-class = "com.example.ApplicationKt"
+
+[targets.jvm]
+java-target = "21"
+
+[build-config]
+DEFAULT_HOST = "0.0.0.0"
+DEFAULT_PORT = "8080"
+ENVIRONMENT = "local"
+
+[dependencies]
+# Ktor is published per platform; Kargo resolves Maven coordinates rather than
+# Gradle variants, so the JVM artifacts are named explicitly (kargo#40).
+ktor-server-core = "io.ktor:ktor-server-core-jvm:3.6.2"
+ktor-server-netty = "io.ktor:ktor-server-netty-jvm:3.6.2"
+ktor-server-content-negotiation = "io.ktor:ktor-server-content-negotiation-jvm:3.6.2"
+ktor-server-status-pages = "io.ktor:ktor-server-status-pages-jvm:3.6.2"
+ktor-server-call-logging = "io.ktor:ktor-server-call-logging-jvm:3.6.2"
+ktor-serialization-kotlinx-json = "io.ktor:ktor-serialization-kotlinx-json-jvm:3.6.2"
+
+kotlinx-coroutines-core = "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0"
+kotlinx-serialization-json = "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.11.0"
+
+# The SLF4J backend Ktor's CallLogging and Netty log through. logback-core is
+# declared explicitly because logback-classic's POM inherits its version from
+# the logback parent, and resolution drops a dependency whose version is not
+# inline (kargo#179) -- without it SLF4J finds no provider at runtime.
+logback-classic = "ch.qos.logback:logback-classic:1.5.38"
+logback-core = "ch.qos.logback:logback-core:1.5.38"
+
+# Pinned to `package.kotlin`, deliberately: nearest-wins mediation otherwise
+# settles kotlin-stdlib on the oldest version any dependency asks for while Ktor
+# pulls a newer kotlin-reflect, and the mismatched pair fails on startup rather
+# than at resolution time (kargo#181).
+kotlin-stdlib = "org.jetbrains.kotlin:kotlin-stdlib:2.3.0"
+kotlin-reflect = "org.jetbrains.kotlin:kotlin-reflect:2.3.0"
+
+[dev-dependencies]
+kotlin-test = "org.jetbrains.kotlin:kotlin-test:2.3.0"
+# `testApplication` runs the module in-process, with no socket to bind.
+ktor-server-test-host = "io.ktor:ktor-server-test-host-jvm:3.6.2"
+ktor-client-content-negotiation = "io.ktor:ktor-client-content-negotiation-jvm:3.6.2"
+kotlinx-coroutines-test = "org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:1.11.0"
