@@ -81,11 +81,16 @@ pub fn run_kapt_pass(
     let Some(pass) = Pass::prepare(ap)? else {
         return Ok(false);
     };
+
+    // Before the empty-source check, not after: a project whose sources have
+    // all been deleted still needs last pass's output cleared, or the main
+    // compilation keeps compiling generated code for declarations that are
+    // gone.
+    pass.clear_output();
     if ap.sources.is_empty() {
         return Ok(false);
     }
 
-    pass.clear_output();
     let args = pass.args(profile, kapt_options, java_target);
     let output = pass.invoke(&args)?;
     pass.interpret(&output)
