@@ -327,3 +327,44 @@ async fn the_parent_is_fetched_once_and_then_cached() {
     // verified when the server drops.
     drop(server);
 }
+
+#[tokio::test]
+async fn a_license_is_inherited_from_the_top_of_the_chain() {
+    let server = repository().await;
+
+    let app = resolve(&server, "app", "1.0.0").await.expect("app is served");
+
+    assert_eq!(
+        app.licenses.first().and_then(|l| l.name.as_deref()),
+        Some("Apache-2.0"),
+        "the grandparent is the only POM in the chain that declares one, which \
+         is where a project declares it"
+    );
+}
+
+#[tokio::test]
+async fn a_lineage_carries_the_inheritance_but_not_the_imports() {
+    let server = repository().await;
+    let tmp = tempfile::tempdir().expect("a temp dir for the cache");
+    let cache = LocalCache::new(tmp.path());
+    let client = build_client().expect("the client builder is given no invalid option");
+    let repos = [Repository::from_entry("mock", &RepositoryEntry::Url(server.uri()))];
+
+    let app = Source::new(&client, &repos, &cache)
+        .lineage("com.example", "app", "1.0.0")
+        .await
+        .expect("a served POM is not a failure")
+        .expect("app is served");
+
+    assert_eq!(
+        app.managed_version("com.example", "core"),
+        Some("2.5.0"),
+        "the parent chain is applied"
+    );
+    assert_eq!(
+        app.managed_version("com.example", "deep"),
+        None,
+        "deep is managed only by an imported BOM, and a caller reading a \
+         license should not pay to fetch one"
+    );
+}

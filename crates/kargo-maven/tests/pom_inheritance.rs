@@ -1,8 +1,9 @@
 //! POM parent inheritance and property interpolation.
 //!
 //! Both are documented requirements for this crate: a POM that inherits its
-//! version or its dependency management from a parent is the normal case in
-//! the Maven ecosystem, and getting either wrong resolves the wrong artifact.
+//! version, its dependency management or its license from a parent is the
+//! normal case in the Maven ecosystem, and getting one wrong resolves the
+//! wrong artifact or reports the wrong license.
 
 use std::collections::BTreeMap;
 
@@ -27,6 +28,13 @@ fn dep(group: &str, artifact: &str, version: Option<&str>) -> pom::Dependency {
         classifier: None,
         type_: None,
         exclusions: vec![],
+    }
+}
+
+fn license(name: &str) -> pom::License {
+    pom::License {
+        name: Some(name.to_string()),
+        url: None,
     }
 }
 
@@ -318,4 +326,57 @@ fn resolve_properties_covers_dependency_management_too() {
     );
     assert_eq!(p.dependencies[0].group_id, "com.example");
     assert_eq!(p.dependencies[0].version.as_deref(), Some("1.2.3"));
+}
+
+#[test]
+fn a_child_that_declares_no_license_inherits_its_parents() {
+    let mut parent = pom(Some("com.example"), "parent", Some("2.0.0"));
+    parent.licenses = vec![license("Apache-2.0")];
+
+    let mut child = pom(None, "child", None);
+    child.apply_parent(&parent);
+
+    assert_eq!(
+        child
+            .licenses
+            .iter()
+            .filter_map(|l| l.name.as_deref())
+            .collect::<Vec<_>>(),
+        ["Apache-2.0"],
+        "a module POM declares no license of its own; the project declares it \
+         once, at the top of the chain"
+    );
+}
+
+#[test]
+fn a_child_that_declares_a_license_keeps_only_its_own() {
+    let mut parent = pom(Some("com.example"), "parent", Some("2.0.0"));
+    parent.licenses = vec![license("Apache-2.0")];
+
+    let mut child = pom(None, "child", None);
+    child.licenses = vec![license("MIT")];
+    child.apply_parent(&parent);
+
+    assert_eq!(
+        child
+            .licenses
+            .iter()
+            .filter_map(|l| l.name.as_deref())
+            .collect::<Vec<_>>(),
+        ["MIT"],
+        "the parent's license is not appended alongside: a relicensed module \
+         would otherwise read as covered by both"
+    );
+}
+
+#[test]
+fn a_parent_with_no_license_leaves_the_child_undeclared() {
+    let mut child = pom(None, "child", None);
+    child.apply_parent(&pom(Some("com.example"), "parent", Some("2.0.0")));
+
+    assert!(
+        child.licenses.is_empty(),
+        "nothing in the chain declared one, and inventing a line here would \
+         read as an answer"
+    );
 }

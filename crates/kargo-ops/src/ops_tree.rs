@@ -1,11 +1,14 @@
 //! Operation: display the dependency tree.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
 use kargo_maven::download;
-use kargo_resolver::resolver::{self, ResolutionResult};
+use kargo_maven::pom::effective::Source;
+use kargo_maven::pom::Pom;
+use kargo_resolver::resolver::{self, ResolutionResult, ResolvedArtifact};
 use kargo_util::ui;
 
 /// Options for `kargo tree`.
@@ -23,6 +26,37 @@ pub struct TreeOptions {
     pub licenses: bool,
     /// Show inverted tree (dependents instead of dependencies).
     pub inverted: bool,
+}
+
+/// What is known about each resolved artifact's license, keyed by
+/// `group:artifact:version`. [`licenses`] is what fills it.
+pub type Licenses = BTreeMap<String, Licensing>;
+
+/// What is known about one artifact's license.
+///
+/// An artifact that declares no license and one whose POM could not be read
+/// print differently on purpose: the first is an answer a compliance review
+/// can act on, the second is a hole in the data that looked identical to one
+/// until this was split.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Licensing {
+    /// The license name the POM declares.
+    Declared(String),
+    /// The POM was read and names no license.
+    Undeclared,
+    /// No POM could be read for the artifact, so nothing is known either way.
+    Unreadable,
+}
+
+impl Licensing {
+    /// How this reads in the listing.
+    fn label(&self) -> &str {
+        match self {
+            Self::Declared(name) => name,
+            Self::Undeclared => "none declared",
+            Self::Unreadable => "unknown (no POM)",
+        }
+    }
 }
 
 /// What `kargo tree` has decided to print, before it reaches the terminal.
@@ -54,7 +88,9 @@ pub enum TreeOutput {
 ///
 /// The modes are mutually exclusive and checked in the order the flags are
 /// documented, so passing two of them shows the first rather than both.
-pub fn render(result: &ResolutionResult, cache: &LocalCache, opts: &TreeOptions) -> TreeOutput {
+///
+/// `found` is what [`licenses`] looked up, and is read only by `--licenses`.
+pub fn render(result: &ResolutionResult, found: &Licenses, opts: &TreeOptions) -> TreeOutput {
     if let Some(ref target) = opts.why {
         return why(result, target);
     }
@@ -62,7 +98,7 @@ pub fn render(result: &ResolutionResult, cache: &LocalCache, opts: &TreeOptions)
         return conflicts(result);
     }
     if opts.licenses {
-        return licenses(result, cache);
+        return license_lines(result, found);
     }
     if opts.duplicates {
         return duplicates(result);
@@ -109,27 +145,59 @@ fn conflicts(result: &ResolutionResult) -> TreeOutput {
     TreeOutput::Data(vec![result.conflicts.to_string().trim_end().to_string()])
 }
 
-/// `--licenses`: one line per artifact, from its cached POM.
+/// Every resolved artifact's license, read out of its effective POM.
 ///
-/// A POM that is absent or declares no license reads as `Unknown` rather than
-/// being left out, since a missing line looks like a missing dependency.
-fn licenses(result: &ResolutionResult, cache: &LocalCache) -> TreeOutput {
+/// The artifact's own POM file is not enough: a project declares its license
+/// once, at the top of its parent chain, so reading one file answers
+/// "unknown" for a third of a real graph -- every netty, httpcomponents and
+/// slf4j artifact among them. Resolution has already cached the chain, so in
+/// all but the case of a POM that could not be fetched at all this is a read
+/// from the cache.
+pub async fn licenses(result: &ResolutionResult, source: &Source<'_>) -> Licenses {
+    let mut found = Licenses::new();
+    for artifact in &result.artifacts {
+        let pom = source
+            .lineage(&artifact.group, &artifact.artifact, &artifact.version)
+            .await
+            .ok()
+            .flatten();
+        found.insert(coordinate(artifact), pom.map_or(Licensing::Unreadable, declared));
+    }
+    found
+}
+
+/// The first license a POM names.
+///
+/// A `<license>` carrying only a url names nothing printable, so a POM whose
+/// entries are all like that reads as undeclared rather than as a blank name.
+fn declared(pom: Pom) -> Licensing {
+    pom.licenses
+        .iter()
+        .find_map(|license| license.name.clone())
+        .map_or(Licensing::Undeclared, Licensing::Declared)
+}
+
+/// `--licenses`: one line per artifact, from what [`licenses`] found.
+///
+/// An artifact missing from the index reads as unreadable rather than being
+/// left out, since a missing line looks like a missing dependency.
+fn license_lines(result: &ResolutionResult, found: &Licenses) -> TreeOutput {
     TreeOutput::Data(
         result
             .artifacts
             .iter()
             .map(|artifact| {
-                let license = cache
-                    .get_pom(&artifact.group, &artifact.artifact, &artifact.version)
-                    .and_then(|pom| pom.licenses.first().and_then(|l| l.name.clone()))
-                    .unwrap_or_else(|| "Unknown".to_string());
-                format!(
-                    "{}:{}:{} — {}",
-                    artifact.group, artifact.artifact, artifact.version, license
-                )
+                let key = coordinate(artifact);
+                let licensing = found.get(&key).unwrap_or(&Licensing::Unreadable);
+                format!("{key} — {}", licensing.label())
             })
             .collect(),
     )
+}
+
+/// `group:artifact:version`, which is how [`Licenses`] is keyed.
+fn coordinate(artifact: &ResolvedArtifact) -> String {
+    format!("{}:{}:{}", artifact.group, artifact.artifact, artifact.version)
 }
 
 /// `--duplicates`: the artifacts more than one version was asked for.
@@ -209,7 +277,12 @@ pub async fn tree(project_root: &Path, opts: &TreeOptions) -> miette::Result<()>
     .await?;
     sp.finish_and_clear();
 
-    emit(render(&result, &cache, opts));
+    let found = if opts.licenses {
+        licenses(&result, &Source::new(&client, &repos, &cache)).await
+    } else {
+        Licenses::new()
+    };
+    emit(render(&result, &found, opts));
 
     Ok(())
 }

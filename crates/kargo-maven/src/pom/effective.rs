@@ -78,13 +78,19 @@ impl<'a> Source<'a> {
         Ok(Some(pom))
     }
 
-    /// A POM with its ancestors' properties and managed versions folded in and
-    /// its `${...}` references resolved.
+    /// Fetch a POM with its parent chain applied: the ancestors' properties,
+    /// coordinates, licenses and managed versions folded in and the `${...}`
+    /// references resolved.
     ///
     /// Interpolation runs once, at the end: a managed version written as
     /// `${netty.version}` in a parent is only resolvable after that parent's
     /// properties have arrived.
-    async fn lineage(&self, group: &str, artifact: &str, version: &str) -> miette::Result<Option<Pom>> {
+    ///
+    /// This is the whole of an effective POM except imported BOMs, which can
+    /// only affect `dependencyManagement` -- so a caller reading anything else
+    /// out of a POM, a license for instance, should ask for this rather than
+    /// pay for the imports.
+    pub async fn lineage(&self, group: &str, artifact: &str, version: &str) -> miette::Result<Option<Pom>> {
         let Some(mut pom) = self.raw(group, artifact, version).await? else {
             return Ok(None);
         };

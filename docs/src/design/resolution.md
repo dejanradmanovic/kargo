@@ -107,7 +107,7 @@ Kargo implements the parts of the POM format that affect resolution:
 
 | Feature | Behavior |
 |---|---|
-| Parent inheritance | Walks the parent chain, merging properties and dependency management |
+| Parent inheritance | Walks the parent chain, merging properties, licenses and dependency management |
 | Property interpolation | `${project.version}` and friends |
 | `dependencyManagement` | Version constraints without dependencies |
 | Relocation | Follows `<relocation>` to the artifact's new coordinate |
