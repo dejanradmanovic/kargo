@@ -16,6 +16,11 @@ use std::process::Command;
 
 use kargo_util::errors::KargoError;
 
+// #131 baseline, not a reviewed exception: delete with the refactor. Only the
+// `cfg(unix)` permissions block reaches depth 6, so this fires on Linux and
+// macOS but not on Windows -- do not remove it because a Windows clippy run
+// looks clean.
+#[allow(clippy::excessive_nesting)]
 fn extract_zip_to(zip_path: &Path, dest: &Path) -> miette::Result<()> {
     let file = fs::File::open(zip_path).map_err(KargoError::Io)?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| KargoError::Toolchain {
