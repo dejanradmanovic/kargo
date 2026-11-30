@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use kargo_compiler::buildconfig::{generate, package_from_main_class};
+use kargo_compiler::buildconfig::{generate, package_from_main_class, BuildConfig};
 
 #[test]
 fn generates_buildconfig_with_package() {
@@ -10,7 +10,18 @@ fn generates_buildconfig_with_package() {
     let mut config = BTreeMap::new();
     config.insert("API_URL".into(), "https://example.com".into());
 
-    let path = generate(tmp.path(), Some("com.example"), "my-app", "1.0.0", "dev", true, &config).unwrap();
+    let path = generate(
+        tmp.path(),
+        &BuildConfig {
+            kotlin_package: Some("com.example"),
+            package_name: "my-app",
+            version: "1.0.0",
+            profile: "dev",
+            debug: true,
+            custom_fields: &config,
+        },
+    )
+    .unwrap();
     assert!(path.exists());
 
     let content = std::fs::read_to_string(&path).unwrap();
@@ -25,7 +36,18 @@ fn generates_buildconfig_with_package() {
 #[test]
 fn generates_buildconfig_without_package() {
     let tmp = tempfile::tempdir().unwrap();
-    let path = generate(tmp.path(), None, "my-app", "1.0.0", "release", false, &BTreeMap::new()).unwrap();
+    let path = generate(
+        tmp.path(),
+        &BuildConfig {
+            kotlin_package: None,
+            package_name: "my-app",
+            version: "1.0.0",
+            profile: "release",
+            debug: false,
+            custom_fields: &BTreeMap::new(),
+        },
+    )
+    .unwrap();
 
     let content = std::fs::read_to_string(&path).unwrap();
     assert!(!content.contains("package "));
