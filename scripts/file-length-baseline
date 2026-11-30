@@ -6,4 +6,4 @@
 #   <production lines> <path>
 489 crates/kargo-cli/src/cli.rs
 482 crates/kargo-toolchain/src/sdk/jdk.rs
-454 crates/kargo-ops/src/ops_self_update.rs
+450 crates/kargo-ops/src/ops_self_update.rs

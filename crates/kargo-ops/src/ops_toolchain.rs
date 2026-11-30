@@ -1,8 +1,5 @@
 //! Toolchain management operations: install, list, remove, use, path.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use std::path::PathBuf;
 
 use miette::Result;
@@ -29,6 +26,11 @@ struct Requested<T> {
     from: &'static str,
 }
 
+/// `kargo toolchain install`: install what was asked for, or what the
+/// project needs.
+///
+/// Installing nothing is a usage error rather than a silent success, since
+/// the command with no argument outside a project cannot know what to fetch.
 pub async fn cmd_install(
     version_str: Option<&str>,
     jdk_version: Option<&str>,
@@ -215,6 +217,7 @@ async fn install_android(discovered: Option<sdk::AndroidSdkInfo>, requested: &Re
     Ok(())
 }
 
+/// `kargo toolchain list`: what is installed, with the default marked.
 pub fn cmd_list() -> Result<()> {
     let versions = install::list_installed();
     let default = install::get_default();
@@ -262,6 +265,7 @@ pub fn cmd_list() -> Result<()> {
     Ok(())
 }
 
+/// `kargo toolchain remove`: delete an installed toolchain or SDK.
 pub fn cmd_remove(version_str: Option<&str>, jdk_version: Option<&str>, android: bool) -> Result<()> {
     if version_str.is_none() && jdk_version.is_none() && !android {
         return Err(kargo_util::errors::KargoError::Usage {
@@ -311,6 +315,7 @@ pub fn cmd_remove(version_str: Option<&str>, jdk_version: Option<&str>, android:
     Ok(())
 }
 
+/// `kargo toolchain use`: make one installed Kotlin version the default.
 pub async fn cmd_use(version_str: &str) -> Result<()> {
     let version: KotlinVersion = version_str
         .parse()
@@ -330,6 +335,10 @@ pub async fn cmd_use(version_str: &str) -> Result<()> {
     Ok(())
 }
 
+/// `kargo toolchain path`: where the toolchain this project would use is.
+///
+/// Returns the path rather than printing it, so the caller decides whether it
+/// goes to stdout for a script to read.
 pub async fn cmd_path() -> Result<PathBuf> {
     let config = GlobalConfig::load()?;
     let mirror = config.toolchain.kotlin_mirror.as_deref();

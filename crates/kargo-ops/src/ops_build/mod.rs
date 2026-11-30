@@ -258,7 +258,16 @@ mod tests {
                 toolchain: toolchain.clone(),
             };
 
-            let env = BuildEnv::new(&manifest, root, &build_dir, "jvm", "dev", "2.3.0", &toolchain.home, 1);
+            let env = BuildEnv::new(&kargo_compiler::env::BuildFacts {
+                manifest: &manifest,
+                project_root: root,
+                build_dir: &build_dir,
+                target_name: "jvm",
+                profile: "dev",
+                kotlin_version: "2.3.0",
+                toolchain_dir: &toolchain.home,
+                jobs: 1,
+            });
 
             BuildContext {
                 project_dir: root.to_path_buf(),

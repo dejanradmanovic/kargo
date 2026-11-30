@@ -1,8 +1,5 @@
 //! Android SDK discovery, installation, and component management.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use std::fs;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
@@ -24,9 +21,15 @@ pub const DEFAULT_BUILD_TOOLS_VERSION: &str = "36.1.0";
 /// Information about a discovered Android SDK.
 #[derive(Debug, Clone)]
 pub struct AndroidSdkInfo {
+    /// The SDK root, which is what `ANDROID_HOME` points at.
     pub home: PathBuf,
+    /// Whether `cmdline-tools/latest` is there. Without it nothing further
+    /// can be installed, so an SDK missing them needs manual setup.
     pub has_cmdline_tools: bool,
+    /// The API levels installed, e.g. `[34, 35]`. A build needs the one its
+    /// `compile-sdk` names.
     pub installed_platforms: Vec<u32>,
+    /// The build-tools versions installed, which supply `aapt2` and `d8`.
     pub installed_build_tools: Vec<String>,
 }
 

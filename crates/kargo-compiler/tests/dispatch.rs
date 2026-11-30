@@ -6,7 +6,7 @@ mod support;
 use std::path::{Path, PathBuf};
 
 use kargo_compiler::dispatch::CompilerDispatch;
-use kargo_compiler::env::BuildEnv;
+use kargo_compiler::env::{BuildEnv, BuildFacts};
 use kargo_core::manifest::Manifest;
 use kargo_core::target::KotlinTarget;
 use kargo_toolchain::discovery::ToolchainPaths;
@@ -28,16 +28,16 @@ fn resolve(target: KotlinTarget) -> Box<dyn kargo_compiler::dispatch::TargetComp
 fn env() -> BuildEnv {
     let manifest = Manifest::parse_toml("[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n")
         .expect("the test manifest is valid TOML");
-    BuildEnv::new(
-        &manifest,
-        Path::new("/project"),
-        Path::new("/project/build"),
-        "jvm",
-        "dev",
-        "2.3.0",
-        Path::new("/kotlin/2.3.0"),
-        1,
-    )
+    BuildEnv::new(&BuildFacts {
+        manifest: &manifest,
+        project_root: Path::new("/project"),
+        build_dir: Path::new("/project/build"),
+        target_name: "jvm",
+        profile: "dev",
+        kotlin_version: "2.3.0",
+        toolchain_dir: Path::new("/kotlin/2.3.0"),
+        jobs: 1,
+    })
 }
 
 #[test]

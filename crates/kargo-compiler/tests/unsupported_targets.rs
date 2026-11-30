@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use kargo_compiler::dispatch::TargetCompiler;
-use kargo_compiler::env::BuildEnv;
+use kargo_compiler::env::{BuildEnv, BuildFacts};
 use kargo_compiler::kotlinc_js::JsCompiler;
 use kargo_compiler::kotlinc_native::NativeCompiler;
 use kargo_compiler::unit::CompilationUnit;
@@ -19,16 +19,16 @@ fn env() -> BuildEnv {
     let manifest = Manifest::parse_toml("[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n")
         .expect("the literal manifest is valid");
 
-    BuildEnv::new(
-        &manifest,
-        Path::new("/projects/demo"),
-        Path::new("/projects/demo/build"),
-        "js",
-        "dev",
-        "2.3.0",
-        Path::new("/toolchains/kotlin-2.3.0"),
-        1,
-    )
+    BuildEnv::new(&BuildFacts {
+        manifest: &manifest,
+        project_root: Path::new("/projects/demo"),
+        build_dir: Path::new("/projects/demo/build"),
+        target_name: "js",
+        profile: "dev",
+        kotlin_version: "2.3.0",
+        toolchain_dir: Path::new("/toolchains/kotlin-2.3.0"),
+        jobs: 1,
+    })
 }
 
 fn unit(target: KotlinTarget) -> CompilationUnit {

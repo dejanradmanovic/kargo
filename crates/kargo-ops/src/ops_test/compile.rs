@@ -114,16 +114,16 @@ pub(super) fn compile_if_stale(session: &Session<'_>, unit: &CompilationUnit) ->
 /// Compile the unit, reporting the compiler's own diagnostics on failure.
 fn invoke_compiler(session: &Session<'_>, unit: &CompilationUnit) -> miette::Result<()> {
     let build = session.build;
-    let env = BuildEnv::new(
-        &build.manifest,
-        session.project_dir,
-        &build.build_dir,
-        build.target.kebab_name(),
-        &build.profile_name,
-        &build.preflight.toolchain.version.to_string(),
-        &build.preflight.toolchain.home,
-        session.jobs,
-    );
+    let env = BuildEnv::new(&kargo_compiler::env::BuildFacts {
+        manifest: &build.manifest,
+        project_root: session.project_dir,
+        build_dir: &build.build_dir,
+        target_name: build.target.kebab_name(),
+        profile: &build.profile_name,
+        kotlin_version: &build.preflight.toolchain.version.to_string(),
+        toolchain_dir: &build.preflight.toolchain.home,
+        jobs: session.jobs,
+    });
 
     let compiler = CompilerDispatch::resolve(
         build.target,

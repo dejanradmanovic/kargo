@@ -1,8 +1,5 @@
 //! Operation: remove build artifacts and compiler metadata.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use std::path::Path;
 
 use kargo_util::errors::KargoError;
@@ -43,8 +40,14 @@ fn remove_if_exists(path: &Path) {
 
 /// Result of a clean operation.
 pub enum CleanResult {
+    /// The whole `build/` directory went.
     AllCleaned,
+    /// One variant's directory went, named here.
     VariantCleaned(String),
+    /// The variant asked for has no directory, so nothing was removed. A
+    /// warning rather than an error: a clean that finds nothing has done
+    /// what was asked.
     VariantNotFound(String),
+    /// There was no `build/` directory to begin with.
     NothingToClean,
 }

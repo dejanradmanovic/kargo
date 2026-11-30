@@ -1,8 +1,5 @@
 //! Operation: scan resolved dependencies for known vulnerabilities via OSV.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use std::path::Path;
 
 use kargo_core::manifest::Manifest;
@@ -25,13 +22,22 @@ pub struct AuditOptions {
 /// A single vulnerability finding.
 #[derive(Debug, Clone)]
 pub struct Finding {
+    /// The advisory's id, which is also what `[audit] ignore` matches on.
     pub id: String,
+    /// A one-line description of the vulnerability.
     pub summary: String,
+    /// How bad the advisory says it is, which `--fail-on` compares against.
     pub severity: String,
+    /// Maven group id of the affected package.
     pub group: String,
+    /// Maven artifact id of the affected package.
     pub artifact: String,
+    /// The version in this project's lockfile.
     pub version: String,
+    /// The first version that fixes it, where the advisory names one. Absent
+    /// means there is no upgrade to move to yet.
     pub fixed: Option<String>,
+    /// Where to read the advisory in full.
     pub url: String,
 }
 

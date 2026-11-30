@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use kargo_compiler::env::BuildEnv;
+use kargo_compiler::env::{BuildEnv, BuildFacts};
 use kargo_core::manifest::Manifest;
 
 fn manifest(body: &str) -> Manifest {
@@ -14,16 +14,16 @@ fn manifest(body: &str) -> Manifest {
 }
 
 fn env_for(manifest: &Manifest) -> BuildEnv {
-    BuildEnv::new(
+    BuildEnv::new(&BuildFacts {
         manifest,
-        Path::new("/project"),
-        Path::new("/project/build/jvm/dev"),
-        "jvm",
-        "dev",
-        "2.3.0",
-        Path::new("/toolchains/2.3.0"),
-        4,
-    )
+        project_root: Path::new("/project"),
+        build_dir: Path::new("/project/build/jvm/dev"),
+        target_name: "jvm",
+        profile: "dev",
+        kotlin_version: "2.3.0",
+        toolchain_dir: Path::new("/toolchains/2.3.0"),
+        jobs: 4,
+    })
 }
 
 /// The value of `key`, for an assertion that reads as one line.
