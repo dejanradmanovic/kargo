@@ -486,6 +486,178 @@ mod tests {
         );
     }
 
+    /// A KSP processor whose jar is where `LocalCache` looks for it, which is
+    /// what `build_ksp1_args` requires before it will produce any arguments.
+    fn cached_ksp_processor(project_dir: &Path) -> plugins::ProcessorInfo {
+        let p = processor(plugins::ProcessorKind::Ksp);
+        let jar = project_dir
+            .join(".kargo")
+            .join("dependencies")
+            .join(p.group.replace('.', "/"))
+            .join(&p.artifact)
+            .join(&p.version)
+            .join(format!("{}-{}.jar", p.artifact, p.version));
+        write(&jar, "not really a jar");
+        p
+    }
+
+    /// The arguments a real KSP1 pass is built from, over a temp project.
+    struct Ksp1Fixture {
+        _tmp: tempfile::TempDir,
+        project_dir: PathBuf,
+        generated_dir: PathBuf,
+        kotlin_home: PathBuf,
+        cache: kargo_maven::cache::LocalCache,
+        processors: Vec<plugins::ProcessorInfo>,
+        sources: Vec<PathBuf>,
+        library_jars: Vec<PathBuf>,
+    }
+
+    impl Ksp1Fixture {
+        fn new() -> Self {
+            let tmp = tempfile::tempdir().expect("a temp dir is available");
+            let project_dir = tmp.path().to_path_buf();
+            let processors = vec![cached_ksp_processor(&project_dir)];
+
+            // One source importing what the pass is about to generate, and one
+            // that does not: only the second belongs in the pass's input.
+            let plain = project_dir.join("src").join("Plain.kt");
+            let dependent = project_dir.join("src").join("Dependent.kt");
+            write(&plain, "package com.example\n\nclass Plain\n");
+            write(
+                &dependent,
+                "package com.example\n\nimport com.example.ksp.generated.Thing\n\nclass Dependent\n",
+            );
+
+            Self {
+                generated_dir: project_dir.join("build").join("generated"),
+                kotlin_home: project_dir.join("kotlin"),
+                cache: kargo_maven::cache::LocalCache::new(&project_dir),
+                processors,
+                sources: vec![plain, dependent],
+                library_jars: vec![project_dir.join("lib").join("dep.jar")],
+                project_dir,
+                _tmp: tmp,
+            }
+        }
+
+        fn ap(&self) -> plugins::ApContext<'_> {
+            plugins::ApContext {
+                processors: &self.processors,
+                cache: &self.cache,
+                sources: &self.sources,
+                library_jars: &self.library_jars,
+                processor_scope_jars: &[],
+                all_processor_jars: &[],
+                kotlin_home: &self.kotlin_home,
+                jdk_home: Path::new("/jdk"),
+                project_dir: &self.project_dir,
+                generated_dir: &self.generated_dir,
+            }
+        }
+    }
+
+    #[test]
+    fn ksp1_args_names_the_output_directory_and_omits_sources_awaiting_generation() {
+        let fixture = Ksp1Fixture::new();
+
+        let args = ksp1_args(
+            &ksp1(),
+            &fixture.ap(),
+            &kargo_core::profile::Profile::dev(),
+            &BTreeMap::new(),
+        )
+        .expect("a cached processor jar means there is a pass to run");
+
+        let out = args
+            .iter()
+            .position(|a| a == "-d")
+            .map(|i| args[i + 1].clone())
+            .expect("the pass has to be told where to put its classes");
+        assert_eq!(
+            out,
+            ksp1_classes_dir(&fixture.ap()).to_string_lossy(),
+            "the scratch classes go under the generated tree"
+        );
+
+        assert!(
+            args.iter().any(|a| a.ends_with("Plain.kt")),
+            "a source with no generated imports is part of the pass"
+        );
+        assert!(
+            !args.iter().any(|a| a.ends_with("Dependent.kt")),
+            "a source importing what this pass will generate cannot resolve yet, so it is held back"
+        );
+    }
+
+    #[test]
+    fn ksp1_args_carries_the_library_classpath() {
+        let fixture = Ksp1Fixture::new();
+
+        let args = ksp1_args(
+            &ksp1(),
+            &fixture.ap(),
+            &kargo_core::profile::Profile::dev(),
+            &BTreeMap::new(),
+        )
+        .expect("a cached processor jar means there is a pass to run");
+
+        let i = args
+            .iter()
+            .position(|a| a == "-classpath")
+            .expect("the processors are compiled against the project's dependencies");
+        assert!(
+            args[i + 1].contains("dep.jar"),
+            "the declared library jars have to reach the pass, got: {}",
+            args[i + 1]
+        );
+    }
+
+    #[test]
+    fn ksp1_args_forwards_only_the_plugin_arguments_from_the_profile() {
+        let fixture = Ksp1Fixture::new();
+        let profile = kargo_core::profile::Profile {
+            compiler_args: vec!["-Xplugin=/plugins/extra.jar".into(), "-Werror".into()],
+            ..kargo_core::profile::Profile::dev()
+        };
+
+        let args = ksp1_args(&ksp1(), &fixture.ap(), &profile, &BTreeMap::new())
+            .expect("a cached processor jar means there is a pass to run");
+
+        assert!(
+            args.iter().any(|a| a == "-Xplugin=/plugins/extra.jar"),
+            "a compiler plugin the profile asks for still applies during the pass"
+        );
+        assert!(
+            !args.iter().any(|a| a == "-Werror"),
+            "an unrelated compiler argument must not leak into the processing pass"
+        );
+    }
+
+    #[test]
+    fn ksp1_args_adds_the_serialization_plugin_when_the_toolchain_ships_it() {
+        let fixture = Ksp1Fixture::new();
+        let plugin = fixture
+            .kotlin_home
+            .join("lib")
+            .join("kotlinx-serialization-compiler-plugin.jar");
+        write(&plugin, "jar");
+
+        let args = ksp1_args(
+            &ksp1(),
+            &fixture.ap(),
+            &kargo_core::profile::Profile::dev(),
+            &BTreeMap::new(),
+        )
+        .expect("a cached processor jar means there is a pass to run");
+
+        assert!(
+            args.iter()
+                .any(|a| a.contains("kotlinx-serialization-compiler-plugin.jar")),
+            "serializable classes must still compile while the processors read them"
+        );
+    }
+
     /// The paths a KAPT javac pass reads, rooted in a temp directory.
     struct KaptDirs {
         processors: Vec<plugins::ProcessorInfo>,
