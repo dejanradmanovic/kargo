@@ -1,9 +1,6 @@
 //! `Kargo.lock`: the resolved package list, its ordering, and the staleness check against a
 //! manifest.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use std::io::Write;
 use std::path::Path;
 
@@ -12,6 +9,8 @@ use serde::{Deserialize, Serialize};
 /// Deterministic lockfile recording exact resolved dependency versions.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Lockfile {
+    /// Every resolved package, in a stable order so the file does not churn
+    /// between runs that resolved the same thing.
     #[serde(default)]
     pub package: Vec<LockedPackage>,
 }
@@ -19,17 +18,32 @@ pub struct Lockfile {
 /// A single locked dependency with its resolved coordinates and checksum.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LockedPackage {
+    /// Maven artifact id.
     pub name: String,
+    /// Maven group id.
     pub group: String,
+    /// The version resolution settled on, which is what a build uses.
     pub version: String,
+    /// The JAR's SHA-256, verified against the cache before a build trusts
+    /// it. Absent for a package whose repository published none.
     #[serde(default)]
     pub checksum: Option<String>,
+    /// The repository it came from.
     #[serde(default)]
     pub source: Option<String>,
+    /// The scope it was resolved in. Absent means `compile`.
+    ///
+    /// `ksp` and `kapt` matter most here: a processor JAR is fetched by the
+    /// pass that needs it, so its absence from the cache says nothing about
+    /// whether the lockfile is current.
     #[serde(default)]
     pub scope: Option<String>,
+    /// The targets that need this package. Empty means all of them, which is
+    /// why it is omitted from the file rather than written as `[]`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub targets: Vec<String>,
+    /// What this package pulled in, recorded so the graph can be rebuilt
+    /// from the lockfile without reaching a repository.
     #[serde(default)]
     pub dependencies: Vec<LockedDependencyRef>,
 }
@@ -37,8 +51,11 @@ pub struct LockedPackage {
 /// A reference to a transitive dependency within the lockfile.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LockedDependencyRef {
+    /// Maven artifact id of the package depended on.
     pub name: String,
+    /// Maven group id of the package depended on.
     pub group: String,
+    /// The version it resolved to, which matches that package's own entry.
     pub version: String,
 }
 
@@ -138,10 +155,13 @@ impl Lockfile {
     }
 
     /// Number of locked packages.
+    /// How many packages are locked.
     pub fn len(&self) -> usize {
         self.package.len()
     }
 
+    /// Whether anything is locked. A project with no dependencies has no
+    /// lockfile to be out of date.
     pub fn is_empty(&self) -> bool {
         self.package.is_empty()
     }
@@ -149,12 +169,19 @@ impl Lockfile {
 
 /// A transport struct for lockfile generation, independent of resolver types.
 pub struct ResolvedPackageInfo {
+    /// Maven group id.
     pub group: String,
+    /// Maven artifact id.
     pub artifact: String,
+    /// The version resolution settled on.
     pub version: String,
+    /// The scope it was resolved in, `None` for `compile`.
     pub scope: Option<String>,
+    /// The repository it came from.
     pub source: Option<String>,
+    /// The JAR's SHA-256, where the repository published one.
     pub checksum: Option<String>,
+    /// The targets that need it. Empty means all of them.
     pub targets: Vec<String>,
     /// Dependencies as `(group, artifact, version)` tuples.
     pub dependencies: Vec<(String, String, String)>,

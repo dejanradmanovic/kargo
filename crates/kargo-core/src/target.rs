@@ -1,8 +1,5 @@
 //! Kotlin compilation targets: parsing their names and the family predicates built on them.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -10,21 +7,31 @@ use serde::{Deserialize, Serialize};
 /// Per-target configuration from `[targets.<name>]`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TargetConfig {
+    /// The Java release the bytecode targets, e.g. `"17"`. Also decides which
+    /// JDK preflight insists on. Absent means 21.
     #[serde(default, rename = "java-target")]
     pub java_target: Option<String>,
 
+    /// The JavaScript module format to emit, for JS targets.
     #[serde(default, rename = "module-kind")]
     pub module_kind: Option<String>,
 
+    /// C and Objective-C libraries to generate bindings for, by name, on
+    /// Kotlin/Native targets.
     #[serde(default)]
     pub cinterop: Option<std::collections::BTreeMap<String, CInteropConfig>>,
 
+    /// The oldest Android API the app runs on.
     #[serde(default, rename = "min-sdk")]
     pub min_sdk: Option<u32>,
 
+    /// The Android API the app is tested against, which decides which
+    /// behaviour changes apply to it.
     #[serde(default, rename = "target-sdk")]
     pub target_sdk: Option<u32>,
 
+    /// The Android API whose classes the app compiles against. This is the
+    /// platform preflight installs when it is missing.
     #[serde(default, rename = "compile-sdk")]
     pub compile_sdk: Option<u32>,
 }
@@ -32,12 +39,17 @@ pub struct TargetConfig {
 /// C/Objective-C interop configuration for Kotlin/Native targets.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CInteropConfig {
+    /// The `.def` file describing the library to bind to.
     #[serde(rename = "def-file")]
     pub def_file: String,
+    /// Headers to read declarations from, when the `.def` file does not name
+    /// them itself.
     #[serde(default)]
     pub headers: Vec<String>,
+    /// Extra arguments for the C compiler that parses the headers.
     #[serde(default, rename = "compiler-opts")]
     pub compiler_opts: Vec<String>,
+    /// Extra arguments for the linker, such as the library to link against.
     #[serde(default, rename = "linker-opts")]
     pub linker_opts: Vec<String>,
 }
@@ -45,23 +57,39 @@ pub struct CInteropConfig {
 /// All supported Kotlin compilation targets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum KotlinTarget {
+    /// The JVM, which is also what a bare manifest builds for.
     Jvm,
     /// JVM-based Android target (standard Android apps via Kotlin/JVM).
     Android,
+    /// JavaScript.
     Js,
+    /// WebAssembly for a JavaScript host.
     WasmJs,
+    /// WebAssembly for a WASI host.
     WasmWasi,
+    /// iOS on a device.
     IosArm64,
+    /// iOS on the simulator, on an Apple Silicon host.
     IosSimulatorArm64,
+    /// iOS on the simulator, on an Intel host.
     IosX64,
+    /// macOS on Apple Silicon.
     MacosArm64,
+    /// macOS on Intel.
     MacosX64,
+    /// Linux on x86-64.
     LinuxX64,
+    /// Linux on ARM64.
     LinuxArm64,
+    /// Windows on x86-64, built with the MinGW toolchain.
     MingwX64,
+    /// tvOS on a device.
     TvosArm64,
+    /// tvOS on the simulator.
     TvosSimulatorArm64,
+    /// watchOS on a device.
     WatchosArm64,
+    /// watchOS on the simulator.
     WatchosSimulatorArm64,
     /// Kotlin/Native Android NDK target (ARM64).
     AndroidNativeArm64,
