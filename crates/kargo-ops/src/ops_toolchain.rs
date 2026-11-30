@@ -20,129 +20,198 @@ fn try_load_project_manifest() -> Option<Manifest> {
     Manifest::from_path(&manifest_dir.join("Kargo.toml")).ok()
 }
 
-// #131 baseline, not a reviewed exception: delete with the refactor.
-#[allow(clippy::cognitive_complexity, clippy::too_many_lines)]
+/// A version to install, and where the request for it came from.
+///
+/// The source is reported in the status line, so a user can tell a flag from
+/// a manifest value from a built-in default.
+struct Requested<T> {
+    version: T,
+    from: &'static str,
+}
+
 pub async fn cmd_install(
     version_str: Option<&str>,
     jdk_version: Option<&str>,
     android_version: Option<&str>,
 ) -> Result<()> {
     let manifest = try_load_project_manifest();
-    let wants_jdk = jdk_version.is_some();
-    let wants_android = android_version.is_some();
+    let kotlin = kotlin_request(version_str, manifest.as_ref());
 
-    let kotlin_version: Option<String> = match version_str {
-        Some(v) => Some(v.to_string()),
-        None => manifest.as_ref().map(|m| m.package.kotlin.clone()),
-    };
-
-    if kotlin_version.is_none() && !wants_jdk && !wants_android {
-        return Err(kargo_util::errors::KargoError::Usage {
-            message: "Nothing to install: name a Kotlin version, or pass an SDK flag".to_string(),
-            help: "kargo toolchain install 2.3.0\n\
-                   kargo toolchain install --jdk 17\n\
-                   kargo toolchain install --android 34\n\
-                   kargo toolchain install 2.3.0 --jdk --android\n\
-                   Run inside a project to take the versions from Kargo.toml instead."
-                .to_string(),
-        }
-        .into());
+    if kotlin.is_none() && jdk_version.is_none() && android_version.is_none() {
+        return Err(nothing_to_install());
     }
 
-    if let Some(ver_str) = &kotlin_version {
-        let version: KotlinVersion = ver_str.parse().map_err(|e| kargo_util::errors::KargoError::Toolchain {
-            message: format!("Invalid version '{ver_str}': {e}"),
+    if let Some(requested) = kotlin {
+        install_kotlin(&requested).await?;
+    }
+    if let Some(requested) = jdk_version {
+        let requested = jdk_request(requested, manifest.as_ref());
+        let required = requested.version.parse().unwrap_or(21);
+        install_jdk(sdk::discover_jdk_for_target(None, required), &requested).await?;
+    }
+    if let Some(requested) = android_version {
+        let requested = android_request(requested, manifest.as_ref());
+        install_android(sdk::discover_android_sdk(), &requested).await?;
+    }
+
+    Ok(())
+}
+
+fn nothing_to_install() -> miette::Report {
+    kargo_util::errors::KargoError::Usage {
+        message: "Nothing to install: name a Kotlin version, or pass an SDK flag".to_string(),
+        help: "kargo toolchain install 2.3.0\n\
+               kargo toolchain install --jdk 17\n\
+               kargo toolchain install --android 34\n\
+               kargo toolchain install 2.3.0 --jdk --android\n\
+               Run inside a project to take the versions from Kargo.toml instead."
+            .to_string(),
+    }
+    .into()
+}
+
+/// The Kotlin version to install: the argument, else the project's.
+///
+/// `None` means there is nothing to install and no project to ask.
+fn kotlin_request(argument: Option<&str>, manifest: Option<&Manifest>) -> Option<Requested<String>> {
+    match argument {
+        Some(version) => Some(Requested {
+            version: version.to_string(),
+            from: "argument",
+        }),
+        None => manifest.map(|m| Requested {
+            version: m.package.kotlin.clone(),
+            from: "Kargo.toml",
+        }),
+    }
+}
+
+/// The JDK release to install: the argument, else the project's
+/// `java-target`, else 21.
+///
+/// 21 is both the default and a legitimate argument, so an explicit
+/// `--jdk 21` is reported as the default and loses to a `java-target`.
+/// Telling them apart would need the flag's presence passed separately.
+fn jdk_request(argument: &str, manifest: Option<&Manifest>) -> Requested<String> {
+    if argument != "21" {
+        return Requested {
+            version: argument.to_string(),
+            from: "argument",
+        };
+    }
+
+    let declared = manifest.and_then(|m| m.targets.values().find_map(|target| target.java_target.clone()));
+    match declared {
+        Some(version) => Requested {
+            version,
+            from: "Kargo.toml",
+        },
+        None => Requested {
+            version: "21".to_string(),
+            from: "default",
+        },
+    }
+}
+
+/// The Android compile SDK to install, with the same caveat as `jdk_request`
+/// about an explicit 35.
+///
+/// An argument that is not a number falls back to 35 rather than failing: the
+/// install is still useful, and the status line says what it settled on.
+fn android_request(argument: &str, manifest: Option<&Manifest>) -> Requested<u32> {
+    if argument != "35" {
+        return Requested {
+            version: argument.parse().unwrap_or(35),
+            from: "argument",
+        };
+    }
+
+    let declared = manifest
+        .and_then(|m| m.targets.get("android"))
+        .and_then(|target| target.compile_sdk);
+    match declared {
+        Some(level) => Requested {
+            version: level,
+            from: "Kargo.toml",
+        },
+        None => Requested {
+            version: 35,
+            from: "default",
+        },
+    }
+}
+
+async fn install_kotlin(requested: &Requested<String>) -> Result<()> {
+    let from = requested.from;
+    let version: KotlinVersion = requested
+        .version
+        .parse()
+        .map_err(|e| kargo_util::errors::KargoError::Toolchain {
+            message: format!("Invalid version '{}': {e}", requested.version),
         })?;
 
-        let from = if version_str.is_some() {
-            "argument"
-        } else {
-            "Kargo.toml"
-        };
-
+    if install::is_installed(&version) {
+        ui::note(&format!("Kotlin {version} already installed (from {from})"));
+    } else {
         let config = GlobalConfig::load()?;
-        let mirror = config.toolchain.kotlin_mirror.as_deref();
-
-        if install::is_installed(&version) {
-            ui::note(&format!("Kotlin {version} already installed (from {from})"));
-        } else {
-            ui::status("Installing", &format!("Kotlin {version} (from {from})"));
-            install::install_kotlin(&version, mirror).await?;
-        }
-
-        if install::get_default().is_none() {
-            install::set_default(&version)?;
-            ui::note("set as the default Kotlin version");
-        }
+        ui::status("Installing", &format!("Kotlin {version} (from {from})"));
+        install::install_kotlin(&version, config.toolchain.kotlin_mirror.as_deref()).await?;
     }
 
-    if wants_jdk {
-        let explicit_jdk = jdk_version.unwrap_or("21");
-        let manifest_java_target = manifest
-            .as_ref()
-            .and_then(|m| m.targets.values().find_map(|tc| tc.java_target.clone()));
+    // The first toolchain installed becomes the default, so a fresh machine
+    // has one without a second command.
+    if install::get_default().is_none() {
+        install::set_default(&version)?;
+        ui::note("set as the default Kotlin version");
+    }
+    Ok(())
+}
 
-        let (java_ver, from) = if explicit_jdk != "21" {
-            (explicit_jdk.to_string(), "argument")
-        } else if let Some(ref target) = manifest_java_target {
-            (target.clone(), "Kargo.toml")
-        } else {
-            ("21".to_string(), "default")
-        };
+/// Install a JDK only when nothing already on the machine satisfies it.
+///
+/// What is already there is passed in rather than discovered here, so the
+/// decision can be exercised without one.
+async fn install_jdk(discovered: Option<sdk::JdkInfo>, requested: &Requested<String>) -> Result<()> {
+    let from = requested.from;
+    let required: u32 = requested.version.parse().unwrap_or(21);
 
-        let required: u32 = java_ver.parse().unwrap_or(21);
-
-        match sdk::discover_jdk_for_target(None, required) {
-            Some(existing) => {
-                ui::note(&format!(
-                    "JDK {} already available at {} (satisfies >= {required}, from {from})",
-                    existing.version,
-                    existing.home.display()
-                ));
-            }
-            None => {
-                ui::note(&format!("JDK >= {required} required (from {from})"));
-                sdk::prompt_and_install_jdk(&java_ver).await?;
-            }
+    match discovered {
+        Some(existing) => ui::note(&format!(
+            "JDK {} already available at {} (satisfies >= {required}, from {from})",
+            existing.version,
+            existing.home.display()
+        )),
+        None => {
+            ui::note(&format!("JDK >= {required} required (from {from})"));
+            sdk::prompt_and_install_jdk(&requested.version).await?;
         }
     }
+    Ok(())
+}
 
-    if wants_android {
-        let explicit_android = android_version.unwrap_or("35");
+/// Install the Android platform, into an existing SDK where there is one.
+///
+/// The SDK is passed in rather than discovered here, for the same reason as
+/// in `install_jdk`.
+async fn install_android(discovered: Option<sdk::AndroidSdkInfo>, requested: &Requested<u32>) -> Result<()> {
+    let (compile_sdk, from) = (requested.version, requested.from);
 
-        let manifest_compile_sdk = manifest
-            .as_ref()
-            .and_then(|m| m.targets.get("android"))
-            .and_then(|tc| tc.compile_sdk);
+    let Some(info) = discovered else {
+        ui::status(
+            "Installing",
+            &format!("Android SDK with compile-sdk {compile_sdk} (from {from})"),
+        );
+        sdk::prompt_and_install_android_sdk(compile_sdk).await?;
+        return Ok(());
+    };
 
-        let (compile_sdk, from) = if explicit_android != "35" {
-            (explicit_android.parse::<u32>().unwrap_or(35), "argument")
-        } else if let Some(sdk_level) = manifest_compile_sdk {
-            (sdk_level, "Kargo.toml")
-        } else {
-            (35, "default")
-        };
-
-        match sdk::discover_android_sdk() {
-            Some(info) => {
-                ui::note(&format!("Android SDK at {}", info.home.display()));
-                if sdk::has_platform(&info, compile_sdk) {
-                    ui::note(&format!("android-{compile_sdk} already installed (from {from})"));
-                } else {
-                    ui::status("Installing", &format!("android-{compile_sdk} (from {from})"));
-                    sdk::ensure_android_components(&info, compile_sdk)?;
-                }
-            }
-            None => {
-                ui::status(
-                    "Installing",
-                    &format!("Android SDK with compile-sdk {compile_sdk} (from {from})"),
-                );
-                sdk::prompt_and_install_android_sdk(compile_sdk).await?;
-            }
-        }
+    ui::note(&format!("Android SDK at {}", info.home.display()));
+    if sdk::has_platform(&info, compile_sdk) {
+        ui::note(&format!("android-{compile_sdk} already installed (from {from})"));
+    } else {
+        ui::status("Installing", &format!("android-{compile_sdk} (from {from})"));
+        sdk::ensure_android_components(&info, compile_sdk)?;
     }
-
     Ok(())
 }
 
@@ -285,6 +354,176 @@ pub async fn cmd_path() -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn manifest(body: &str) -> Manifest {
+        Manifest::parse_toml(&format!(
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n{body}"
+        ))
+        .expect("the fixture manifest is valid TOML")
+    }
+
+    #[tokio::test]
+    async fn a_jdk_that_is_already_there_is_not_installed_again() {
+        let requested = Requested {
+            version: "21".to_string(),
+            from: "default",
+        };
+        let existing = sdk::JdkInfo {
+            home: std::path::PathBuf::from("/opt/jdk-21"),
+            version: "21".to_string(),
+        };
+
+        install_jdk(Some(existing), &requested)
+            .await
+            .expect("a JDK that satisfies the target needs no install");
+    }
+
+    #[tokio::test]
+    async fn a_platform_that_is_already_installed_is_left_alone() {
+        let requested = Requested {
+            version: 34,
+            from: "argument",
+        };
+        let installed = sdk::AndroidSdkInfo {
+            home: std::path::PathBuf::from("/opt/android"),
+            has_cmdline_tools: true,
+            installed_platforms: vec![34],
+            installed_build_tools: vec!["34.0.0".to_string()],
+        };
+
+        install_android(Some(installed), &requested)
+            .await
+            .expect("the platform is there, so there is nothing to install");
+    }
+
+    #[tokio::test]
+    async fn a_missing_android_sdk_cannot_be_installed_without_someone_to_ask() {
+        let requested = Requested {
+            version: 35,
+            from: "default",
+        };
+
+        let err = install_android(None, &requested)
+            .await
+            .expect_err("the install prompt has nobody to prompt under a test runner");
+
+        assert!(
+            format!("{err:?}").contains("Android SDK"),
+            "the failure has to say what could not be installed: {err:?}"
+        );
+    }
+
+    #[test]
+    fn installing_with_no_argument_and_no_project_says_what_to_pass() {
+        let err = nothing_to_install();
+        let rendered = format!("{err:?}");
+
+        assert!(
+            rendered.contains("Nothing to install"),
+            "the message has to say nothing happened: {rendered}"
+        );
+        for form in ["install 2.3.0", "--jdk 17", "--android 34", "Kargo.toml"] {
+            assert!(
+                rendered.contains(form),
+                "the help has to show `{form}`, since the command does nothing without one: {rendered}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_named_kotlin_version_comes_from_the_argument() {
+        let requested = kotlin_request(Some("2.2.0"), Some(&manifest(""))).expect("an argument is a request");
+
+        assert_eq!(requested.version, "2.2.0", "the argument wins over the manifest");
+        assert_eq!(
+            requested.from, "argument",
+            "the status line says where the version came from"
+        );
+    }
+
+    #[test]
+    fn an_unnamed_kotlin_version_comes_from_the_project() {
+        let requested = kotlin_request(None, Some(&manifest(""))).expect("a project names a Kotlin version");
+
+        assert_eq!(requested.version, "2.3.0");
+        assert_eq!(requested.from, "Kargo.toml");
+    }
+
+    #[test]
+    fn there_is_no_kotlin_request_outside_a_project() {
+        assert!(
+            kotlin_request(None, None).is_none(),
+            "with no argument and no manifest there is no version to install"
+        );
+    }
+
+    #[test]
+    fn a_jdk_release_other_than_the_default_comes_from_the_argument() {
+        let requested = jdk_request("17", Some(&manifest("[targets.jvm]\njava-target = \"11\"\n")));
+
+        assert_eq!(requested.version, "17", "an explicit release wins over the manifest");
+        assert_eq!(requested.from, "argument");
+    }
+
+    #[test]
+    fn the_default_jdk_release_defers_to_the_projects_java_target() {
+        let requested = jdk_request("21", Some(&manifest("[targets.jvm]\njava-target = \"17\"\n")));
+
+        assert_eq!(
+            requested.version, "17",
+            "a project compiling for 17 needs a JDK that can, not the newest"
+        );
+        assert_eq!(requested.from, "Kargo.toml");
+    }
+
+    #[test]
+    fn a_project_with_no_java_target_takes_the_built_in_jdk_release() {
+        let requested = jdk_request("21", Some(&manifest("")));
+
+        assert_eq!(requested.version, "21");
+        assert_eq!(
+            requested.from, "default",
+            "nothing asked for a release, so it is the default"
+        );
+    }
+
+    #[test]
+    fn a_compile_sdk_other_than_the_default_comes_from_the_argument() {
+        let requested = android_request("34", Some(&manifest("[targets.android]\ncompile-sdk = 33\n")));
+
+        assert_eq!(requested.version, 34, "an explicit level wins over the manifest");
+        assert_eq!(requested.from, "argument");
+    }
+
+    #[test]
+    fn the_default_compile_sdk_defers_to_the_projects_declaration() {
+        let requested = android_request("35", Some(&manifest("[targets.android]\ncompile-sdk = 33\n")));
+
+        assert_eq!(
+            requested.version, 33,
+            "the project compiles against 33, so that is what it needs"
+        );
+        assert_eq!(requested.from, "Kargo.toml");
+    }
+
+    #[test]
+    fn a_project_with_no_android_target_takes_the_built_in_compile_sdk() {
+        let requested = android_request("35", Some(&manifest("[targets.jvm]\n")));
+
+        assert_eq!(requested.version, 35);
+        assert_eq!(requested.from, "default");
+    }
+
+    #[test]
+    fn a_compile_sdk_that_is_not_a_number_falls_back_rather_than_failing() {
+        let requested = android_request("thirty-four", None);
+
+        assert_eq!(
+            requested.version, 35,
+            "an unparseable level still installs something usable, and the status line names it"
+        );
+        assert_eq!(requested.from, "argument");
+    }
 
     /// Every test here is read-only: nothing is installed or removed, so they
     /// run against whatever the machine happens to have.
