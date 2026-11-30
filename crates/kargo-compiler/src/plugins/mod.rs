@@ -13,9 +13,6 @@
 //!   KSP2 processes sources and outputs generated `.kt` files that the
 //!   main `kotlinc` compilation then picks up.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 pub mod kapt;
 pub mod ksp;
 
@@ -32,9 +29,15 @@ use kargo_util::ui;
 /// Shared context for annotation processing invocations (KSP2, KSP1, KAPT).
 #[derive(Clone, Copy)]
 pub struct ApContext<'a> {
+    /// Every processor the manifest declares, of either kind. A pass filters
+    /// this to its own.
     pub processors: &'a [ProcessorInfo],
+    /// Where a declared processor's JAR is looked up.
     pub cache: &'a LocalCache,
+    /// The sources the processors see.
     pub sources: &'a [PathBuf],
+    /// The project's own dependencies, which a processor often reads types
+    /// from.
     pub library_jars: &'a [PathBuf],
     /// JARs from this pass's own scope, `[ksp]` or `[kapt]`. Decides which
     /// processors the pass runs.
@@ -42,27 +45,39 @@ pub struct ApContext<'a> {
     /// JARs from every processor scope. Classes load from all of them, because
     /// a coordinate carries only one scope in the lockfile.
     pub all_processor_jars: &'a [PathBuf],
+    /// The Kotlin distribution, whose `lib/` supplies the stdlib a processor
+    /// written in Kotlin needs.
     pub kotlin_home: &'a Path,
+    /// The JDK the pass runs on.
     pub jdk_home: &'a Path,
+    /// The project root, which processors are told so generated code can
+    /// refer to paths relative to it.
     pub project_dir: &'a Path,
+    /// Where the pass writes, under which each tool takes its own directory.
     pub generated_dir: &'a Path,
 }
-
-// Processor detection
 
 /// A detected annotation processor.
 #[derive(Debug, Clone)]
 pub struct ProcessorInfo {
+    /// The key the manifest declared it under.
     pub name: String,
+    /// Maven group id.
     pub group: String,
+    /// Maven artifact id.
     pub artifact: String,
+    /// The version to fetch.
     pub version: String,
+    /// Which tool runs it, which decides the whole shape of the pass.
     pub kind: ProcessorKind,
 }
 
+/// Which annotation processing tool runs a processor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProcessorKind {
+    /// Kotlin Symbol Processing, declared under `[ksp]`.
     Ksp,
+    /// The Kotlin annotation processor, declared under `[kapt]`.
     Kapt,
 }
 

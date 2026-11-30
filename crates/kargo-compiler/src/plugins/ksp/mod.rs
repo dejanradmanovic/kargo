@@ -39,12 +39,23 @@ pub use standalone::{run_ksp2_standalone, Invocation as KspInvocation};
 #[derive(Debug)]
 pub enum KspToolchain {
     /// KSP1: compiler plugin JARs used with `-Xplugin` in `kotlinc`.
-    Ksp1 { cmdline_jar: PathBuf, api_jar: PathBuf },
+    Ksp1 {
+        /// The plugin itself, which `kotlinc` loads.
+        cmdline_jar: PathBuf,
+        /// The API processors are written against, needed on the same plugin
+        /// classpath.
+        api_jar: PathBuf,
+    },
     /// KSP2: standalone JARs invoked via `java -cp ... KSPJvmMain`.
     Ksp2 {
+        /// The analysis-API implementation, which is what reads the sources.
         aa_jar: PathBuf,
+        /// The API processors are written against.
         api_jar: PathBuf,
+        /// Dependencies the other two share.
         common_deps_jar: PathBuf,
+        /// The IntelliJ coroutines build KSP2 needs at run time, whose
+        /// version comes from the release's own POM.
         coroutines_jar: PathBuf,
     },
 }
