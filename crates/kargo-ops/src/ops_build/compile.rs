@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn the_unit_names_the_main_source_set_and_its_output() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let ctx = crate::ops_build::fixture::context(tmp.path(), crate::ops_build::fixture::manifest(""));
+        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
         let source = tmp.path().join("src").join("Main.kt");
         write(&source, "fun main() {}");
         let sources = vec![source.clone()];
@@ -255,7 +255,7 @@ mod tests {
     #[test]
     fn the_unit_compiles_the_generated_sources_alongside_the_written_ones() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let ctx = crate::ops_build::fixture::context(tmp.path(), crate::ops_build::fixture::manifest(""));
+        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
         let generated = ctx.generated_dir.join("BuildConfig.kt");
         write(&generated, "object BuildConfig");
         let cache = kargo_maven::cache::LocalCache::new(tmp.path());

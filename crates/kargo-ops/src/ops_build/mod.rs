@@ -202,95 +202,94 @@ fn report_outcome(
 }
 
 #[cfg(test)]
-pub(crate) mod fixture {
-    //! A `BuildContext` over a temporary directory.
-    //!
-    //! `BuildContext::load` needs a toolchain, a JDK and a resolved lockfile,
-    //! so the orchestration around it had no way to be tested. Every field is
-    //! public and every type it holds is constructible, so a context can be
-    //! described directly instead.
-
-    use std::path::Path;
-
-    use kargo_compiler::classpath::Classpath;
-    use kargo_compiler::env::BuildEnv;
-    use kargo_compiler::source_set_discovery::DiscoveredSources;
-    use kargo_core::lockfile::Lockfile;
-    use kargo_core::manifest::Manifest;
-    use kargo_core::target::KotlinTarget;
-
-    use crate::ops_setup::PreflightResult;
-    use crate::BuildContext;
-
-    pub(crate) fn manifest(body: &str) -> Manifest {
-        Manifest::parse_toml(&format!(
-            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n{body}"
-        ))
-        .expect("the fixture parses")
-    }
-
-    /// A context rooted at `root`, with the directories a build would have
-    /// created already created.
-    pub(crate) fn context(root: &Path, manifest: Manifest) -> BuildContext {
-        let build_dir = root.join("build").join("jvm").join("dev");
-        let classes_dir = build_dir.join("classes");
-        let resources_dir = build_dir.join("resources");
-        let generated_dir = build_dir.join("generated");
-        for dir in [&classes_dir, &resources_dir, &generated_dir] {
-            std::fs::create_dir_all(dir).expect("the temp dir is writable");
-        }
-
-        let toolchain = kargo_toolchain::discovery::ToolchainPaths {
-            home: root.join("kotlin"),
-            version: kargo_toolchain::version::KotlinVersion::new(2, 3, 0),
-            kotlinc: root.join("kotlin").join("bin").join("kotlinc"),
-            kotlin_native: None,
-        };
-        let preflight = PreflightResult {
-            jdk: kargo_toolchain::sdk::JdkInfo {
-                home: root.join("jdk"),
-                version: "21".to_string(),
-            },
-            java_target: "21".to_string(),
-            android_sdk: None,
-            xcode: None,
-            toolchain: toolchain.clone(),
-        };
-
-        let env = BuildEnv::new(&manifest, root, &build_dir, "jvm", "dev", "2.3.0", &toolchain.home, 1);
-
-        BuildContext {
-            project_dir: root.to_path_buf(),
-            manifest,
-            lockfile: Lockfile { package: vec![] },
-            preflight,
-            config: kargo_core::config::GlobalConfig::default(),
-            target: KotlinTarget::Jvm,
-            profile: kargo_core::profile::Profile::dev(),
-            profile_name: "dev".to_string(),
-            build_dir,
-            classes_dir,
-            resources_dir,
-            generated_dir,
-            classpath: Classpath {
-                compile_jars: vec![],
-                test_jars: vec![],
-                processor_jars: vec![],
-                ksp_jars: vec![],
-                kapt_jars: vec![],
-            },
-            env,
-            discovered: DiscoveredSources {
-                main_sources: vec![],
-                test_sources: vec![],
-            },
-        }
-    }
-}
-
-#[cfg(test)]
 mod tests {
-    use super::fixture::{context, manifest};
+    pub(super) mod fixture {
+        //! A `BuildContext` over a temporary directory.
+        //!
+        //! `BuildContext::load` needs a toolchain, a JDK and a resolved lockfile,
+        //! so the orchestration around it had no way to be tested. Every field is
+        //! public and every type it holds is constructible, so a context can be
+        //! described directly instead.
+
+        use std::path::Path;
+
+        use kargo_compiler::classpath::Classpath;
+        use kargo_compiler::env::BuildEnv;
+        use kargo_compiler::source_set_discovery::DiscoveredSources;
+        use kargo_core::lockfile::Lockfile;
+        use kargo_core::manifest::Manifest;
+        use kargo_core::target::KotlinTarget;
+
+        use crate::ops_setup::PreflightResult;
+        use crate::BuildContext;
+
+        pub(crate) fn manifest(body: &str) -> Manifest {
+            Manifest::parse_toml(&format!(
+                "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n{body}"
+            ))
+            .expect("the fixture parses")
+        }
+
+        /// A context rooted at `root`, with the directories a build would have
+        /// created already created.
+        pub(crate) fn context(root: &Path, manifest: Manifest) -> BuildContext {
+            let build_dir = root.join("build").join("jvm").join("dev");
+            let classes_dir = build_dir.join("classes");
+            let resources_dir = build_dir.join("resources");
+            let generated_dir = build_dir.join("generated");
+            for dir in [&classes_dir, &resources_dir, &generated_dir] {
+                std::fs::create_dir_all(dir).expect("the temp dir is writable");
+            }
+
+            let toolchain = kargo_toolchain::discovery::ToolchainPaths {
+                home: root.join("kotlin"),
+                version: kargo_toolchain::version::KotlinVersion::new(2, 3, 0),
+                kotlinc: root.join("kotlin").join("bin").join("kotlinc"),
+                kotlin_native: None,
+            };
+            let preflight = PreflightResult {
+                jdk: kargo_toolchain::sdk::JdkInfo {
+                    home: root.join("jdk"),
+                    version: "21".to_string(),
+                },
+                java_target: "21".to_string(),
+                android_sdk: None,
+                xcode: None,
+                toolchain: toolchain.clone(),
+            };
+
+            let env = BuildEnv::new(&manifest, root, &build_dir, "jvm", "dev", "2.3.0", &toolchain.home, 1);
+
+            BuildContext {
+                project_dir: root.to_path_buf(),
+                manifest,
+                lockfile: Lockfile { package: vec![] },
+                preflight,
+                config: kargo_core::config::GlobalConfig::default(),
+                target: KotlinTarget::Jvm,
+                profile: kargo_core::profile::Profile::dev(),
+                profile_name: "dev".to_string(),
+                build_dir,
+                classes_dir,
+                resources_dir,
+                generated_dir,
+                classpath: Classpath {
+                    compile_jars: vec![],
+                    test_jars: vec![],
+                    processor_jars: vec![],
+                    ksp_jars: vec![],
+                    kapt_jars: vec![],
+                },
+                env,
+                discovered: DiscoveredSources {
+                    main_sources: vec![],
+                    test_sources: vec![],
+                },
+            }
+        }
+    }
+
+    use self::fixture::{context, manifest};
     use super::*;
 
     #[test]

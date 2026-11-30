@@ -147,7 +147,7 @@ mod tests {
     #[test]
     fn packaging_an_uncompiled_build_reports_no_jar_rather_than_failing() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let ctx = crate::ops_build::fixture::context(tmp.path(), crate::ops_build::fixture::manifest(""));
+        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
 
         let jar = package_output(&ctx, false).expect("nothing to package is not a failure");
 
@@ -160,7 +160,7 @@ mod tests {
     #[test]
     fn packaging_an_uncompiled_build_finds_the_jar_a_previous_build_left() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let ctx = crate::ops_build::fixture::context(tmp.path(), crate::ops_build::fixture::manifest(""));
+        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
         let existing = ctx.build_dir.join("output").join("demo-0.1.0.jar");
         write(&existing, "jar");
 
@@ -176,7 +176,8 @@ mod tests {
     #[test]
     fn packaging_copies_the_resources_beside_the_classes() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let mut ctx = crate::ops_build::fixture::context(tmp.path(), crate::ops_build::fixture::manifest(""));
+        let mut ctx =
+            crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
         let resource_root = tmp.path().join("src").join("main").join("resources");
         write(&resource_root.join("app.properties"), "k=v");
         ctx.discovered.main_sources = vec![kargo_core::source_set::SourceSet {

@@ -54,9 +54,9 @@ mod tests {
     #[test]
     fn generate_writes_build_config_into_the_generated_directory() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let ctx = crate::ops_build::fixture::context(
+        let ctx = crate::ops_build::tests::fixture::context(
             tmp.path(),
-            crate::ops_build::fixture::manifest("[build-config]\nAPI_URL = \"\\\"x\\\"\"\n"),
+            crate::ops_build::tests::fixture::manifest("[build-config]\nAPI_URL = \"\\\"x\\\"\"\n"),
         );
 
         let written = generate_build_config(&ctx, "dev").expect("the generated directory is writable");
@@ -72,7 +72,8 @@ mod tests {
     #[test]
     fn the_profiles_own_debug_setting_wins_over_the_profile_name() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let mut ctx = crate::ops_build::fixture::context(tmp.path(), crate::ops_build::fixture::manifest(""));
+        let mut ctx =
+            crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
         ctx.profile.debug = Some(false);
 
         let written = generate_build_config(&ctx, "dev").expect("the generated directory is writable");
@@ -92,7 +93,8 @@ mod tests {
     #[test]
     fn a_profile_with_no_debug_setting_takes_it_from_the_name() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let mut ctx = crate::ops_build::fixture::context(tmp.path(), crate::ops_build::fixture::manifest(""));
+        let mut ctx =
+            crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
         ctx.profile.debug = None;
 
         let release = generate_build_config(&ctx, "release").expect("the generated directory is writable");
