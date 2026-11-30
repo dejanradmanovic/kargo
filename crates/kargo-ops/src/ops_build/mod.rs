@@ -1,0 +1,386 @@
+//! Operation: build the project (resolve, fetch, compile, link).
+//!
+//! `build` is the orchestration only. Each phase it drives owns a module:
+//! [`annotation_processing`] runs KSP and KAPT, [`compile`] fingerprints and
+//! invokes the compiler, [`package`] copies resources and builds the jar,
+//! [`buildconfig`] generates `BuildConfig.kt`, and [`ap_cache`] decides
+//! whether annotation processing can be skipped at all.
+
+mod annotation_processing;
+mod ap_cache;
+mod buildconfig;
+mod compile;
+mod package;
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use kargo_compiler::plugins;
+use kargo_compiler::source_set_discovery::collect_kotlin_files;
+use kargo_core::lockfile::Lockfile;
+use kargo_core::manifest::Manifest;
+use kargo_core::target::KotlinTarget;
+use kargo_util::ui;
+
+use crate::ops_setup;
+
+pub use compile::detect_compiler_plugins;
+
+/// Options for a build invocation.
+#[derive(Default)]
+pub struct BuildOptions {
+    /// Target to build; the manifest's first target when absent.
+    pub target: Option<String>,
+    /// Profile to build; `dev`, or `release` when `release` is set.
+    pub profile: Option<String>,
+    /// Build the `release` profile.
+    pub release: bool,
+    /// Print the preflight summary and the compiler's own warnings.
+    pub verbose: bool,
+    /// Print a timing breakdown after the build.
+    pub timings: bool,
+    /// Resolve from the local cache only, reaching no repository.
+    pub offline: bool,
+    /// Suppress non-error output (used by `kargo run` / `kargo test`).
+    pub quiet: bool,
+}
+
+/// Result of a build operation, carrying enough context for downstream ops.
+pub struct BuildResult {
+    /// The target that was built.
+    pub target: KotlinTarget,
+    /// The profile that was built.
+    pub profile_name: String,
+    /// Root of this target and profile's build output.
+    pub build_dir: PathBuf,
+    /// Where the compiler wrote its classes.
+    pub classes_dir: PathBuf,
+    /// Path to the packaged output JAR, if produced.
+    pub output_jar: Option<PathBuf>,
+    /// Whether the build completed. A failure is reported as an error
+    /// instead, so a returned result is never `false` today.
+    pub success: bool,
+    /// Manifest loaded during build (avoids re-parsing in test/run).
+    pub manifest: Manifest,
+    /// Lockfile loaded during build (avoids re-parsing in test/run).
+    pub lockfile: Lockfile,
+    /// Preflight result (toolchain info) for reuse.
+    pub preflight: crate::ops_setup::PreflightResult,
+    /// Assembled classpath for reuse by run/test.
+    pub classpath: kargo_compiler::classpath::Classpath,
+    /// Discovered source sets for reuse by test.
+    pub discovered: kargo_compiler::source_set_discovery::DiscoveredSources,
+}
+
+/// What a build phase needs beyond the context it was loaded with.
+///
+/// Grouped because all five travel together through every phase, and a phase
+/// handed a different set than its neighbours would be working on a different
+/// build.
+#[derive(Clone, Copy)]
+pub(super) struct Phase<'a> {
+    pub(super) ctx: &'a crate::BuildContext,
+    pub(super) processors: &'a [plugins::ProcessorInfo],
+    pub(super) main_sources: &'a [PathBuf],
+    pub(super) cache: &'a kargo_maven::cache::LocalCache,
+    pub(super) opts: &'a BuildOptions,
+}
+
+/// Run the full build pipeline.
+pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<BuildResult> {
+    let start = Instant::now();
+
+    let ctx = crate::BuildContext::load(
+        project_dir,
+        opts.target.as_deref(),
+        opts.profile.as_deref(),
+        opts.release,
+    )
+    .await?;
+
+    if opts.verbose {
+        ops_setup::print_preflight_summary(&ctx.preflight);
+        ui::blank();
+    }
+
+    if !opts.quiet {
+        ui::status(
+            "Compiling",
+            &format!(
+                "{} v{} ({} {})",
+                ctx.manifest.package.name, ctx.manifest.package.version, ctx.target, ctx.profile_name
+            ),
+        );
+    }
+
+    let kotlin_dirs: Vec<PathBuf> = ctx
+        .discovered
+        .main_sources
+        .iter()
+        .flat_map(|ss| ss.kotlin_dirs.clone())
+        .collect();
+    let main_sources = collect_kotlin_files(&kotlin_dirs);
+
+    if main_sources.is_empty() {
+        ui::status_warn("Warning", "no Kotlin source files to compile");
+        return Ok(result_of(ctx, None));
+    }
+
+    buildconfig::generate_build_config(&ctx, &ctx.profile_name.clone())?;
+
+    let cache = kargo_maven::cache::LocalCache::new(project_dir);
+    let processors = plugins::detect_processors(&ctx.manifest, &cache);
+    let phase = Phase {
+        ctx: &ctx,
+        processors: &processors,
+        main_sources: &main_sources,
+        cache: &cache,
+        opts,
+    };
+
+    annotation_processing::run_annotation_processing(phase, &kotlin_dirs).await?;
+    let compilation = compile::run_main_compilation(phase)?;
+    let output_jar = package::package_output(&ctx, compilation.compiled)?;
+
+    if !opts.quiet {
+        report_outcome(phase, &compilation, output_jar.as_deref(), start.elapsed());
+    }
+
+    Ok(result_of(ctx, output_jar))
+}
+
+/// Assemble the result, handing the context's owned fields to the caller.
+///
+/// `build` returns before compiling when there is nothing to compile, and the
+/// two exits must agree on what they hand back.
+fn result_of(ctx: crate::BuildContext, output_jar: Option<PathBuf>) -> BuildResult {
+    BuildResult {
+        target: ctx.target,
+        profile_name: ctx.profile_name,
+        build_dir: ctx.build_dir,
+        classes_dir: ctx.classes_dir,
+        output_jar,
+        success: true,
+        manifest: ctx.manifest,
+        lockfile: ctx.lockfile,
+        preflight: ctx.preflight,
+        classpath: ctx.classpath,
+        discovered: ctx.discovered,
+    }
+}
+
+/// The closing lines of a build: what was done, where the jar landed, timings.
+fn report_outcome(
+    phase: Phase<'_>,
+    compilation: &compile::CompilationOutput,
+    output_jar: Option<&Path>,
+    elapsed: Duration,
+) {
+    let what = if compilation.compiled {
+        format!("{} source file(s)", compilation.main_unit.sources.len())
+    } else {
+        "up-to-date".to_string()
+    };
+    ui::status(
+        "Finished",
+        &format!(
+            "{what} [{} {}] in {:.2}s",
+            phase.ctx.target,
+            phase.ctx.profile_name,
+            elapsed.as_secs_f64()
+        ),
+    );
+
+    if let Some(jar) = output_jar {
+        ui::status_info("Output", &jar.display().to_string());
+    }
+
+    if phase.opts.timings {
+        ui::note("timing breakdown:");
+        ui::note(&format!("  total: {:.2}s", elapsed.as_secs_f64()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    pub(super) mod fixture {
+        //! A `BuildContext` over a temporary directory.
+        //!
+        //! `BuildContext::load` needs a toolchain, a JDK and a resolved lockfile,
+        //! so the orchestration around it had no way to be tested. Every field is
+        //! public and every type it holds is constructible, so a context can be
+        //! described directly instead.
+
+        use std::path::Path;
+
+        use kargo_compiler::classpath::Classpath;
+        use kargo_compiler::env::BuildEnv;
+        use kargo_compiler::source_set_discovery::DiscoveredSources;
+        use kargo_core::lockfile::Lockfile;
+        use kargo_core::manifest::Manifest;
+        use kargo_core::target::KotlinTarget;
+
+        use crate::ops_setup::PreflightResult;
+        use crate::BuildContext;
+
+        pub(crate) fn manifest(body: &str) -> Manifest {
+            Manifest::parse_toml(&format!(
+                "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n{body}"
+            ))
+            .expect("the fixture parses")
+        }
+
+        /// A context rooted at `root`, with the directories a build would have
+        /// created already created.
+        pub(crate) fn context(root: &Path, manifest: Manifest) -> BuildContext {
+            let build_dir = root.join("build").join("jvm").join("dev");
+            let classes_dir = build_dir.join("classes");
+            let resources_dir = build_dir.join("resources");
+            let generated_dir = build_dir.join("generated");
+            for dir in [&classes_dir, &resources_dir, &generated_dir] {
+                std::fs::create_dir_all(dir).expect("the temp dir is writable");
+            }
+
+            let toolchain = kargo_toolchain::discovery::ToolchainPaths {
+                home: root.join("kotlin"),
+                version: kargo_toolchain::version::KotlinVersion::new(2, 3, 0),
+                kotlinc: root.join("kotlin").join("bin").join("kotlinc"),
+                kotlin_native: None,
+            };
+            let preflight = PreflightResult {
+                jdk: kargo_toolchain::sdk::JdkInfo {
+                    home: root.join("jdk"),
+                    version: "21".to_string(),
+                },
+                java_target: "21".to_string(),
+                android_sdk: None,
+                xcode: None,
+                toolchain: toolchain.clone(),
+            };
+
+            let env = BuildEnv::new(&manifest, root, &build_dir, "jvm", "dev", "2.3.0", &toolchain.home, 1);
+
+            BuildContext {
+                project_dir: root.to_path_buf(),
+                manifest,
+                lockfile: Lockfile { package: vec![] },
+                preflight,
+                config: kargo_core::config::GlobalConfig::default(),
+                target: KotlinTarget::Jvm,
+                profile: kargo_core::profile::Profile::dev(),
+                profile_name: "dev".to_string(),
+                build_dir,
+                classes_dir,
+                resources_dir,
+                generated_dir,
+                classpath: Classpath {
+                    compile_jars: vec![],
+                    test_jars: vec![],
+                    processor_jars: vec![],
+                    ksp_jars: vec![],
+                    kapt_jars: vec![],
+                },
+                env,
+                discovered: DiscoveredSources {
+                    main_sources: vec![],
+                    test_sources: vec![],
+                },
+            }
+        }
+    }
+
+    use self::fixture::{context, manifest};
+    use super::*;
+
+    fn compilation(compiled: bool, source_count: usize) -> compile::CompilationOutput {
+        compile::CompilationOutput {
+            compiled,
+            main_unit: kargo_compiler::unit::CompilationUnit {
+                name: "main".into(),
+                target: KotlinTarget::Jvm,
+                sources: vec![PathBuf::from("Main.kt"); source_count],
+                resource_dirs: vec![],
+                classpath: vec![],
+                output_dir: PathBuf::from("out"),
+                compiler_args: vec![],
+                is_test: false,
+                generated_sources: vec![],
+                processor_jars: vec![],
+            },
+        }
+    }
+
+    #[test]
+    fn the_outcome_of_a_build_that_compiled_reports_what_it_compiled() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = context(tmp.path(), manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = BuildOptions {
+            timings: true,
+            ..BuildOptions::default()
+        };
+        let phase = Phase {
+            ctx: &ctx,
+            processors: &[],
+            main_sources: &[],
+            cache: &cache,
+            opts: &opts,
+        };
+        let jar = ctx.build_dir.join("output").join("demo-0.1.0.jar");
+
+        // Writes through `ui`, which goes to stderr; this asserts that every
+        // branch -- compiled, a jar to name, timings requested -- is reachable
+        // without panicking, which is all an output-only function can promise.
+        report_outcome(phase, &compilation(true, 3), Some(&jar), Duration::from_millis(1500));
+    }
+
+    #[test]
+    fn the_outcome_of_an_up_to_date_build_reports_no_file_count() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = context(tmp.path(), manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = BuildOptions::default();
+        let phase = Phase {
+            ctx: &ctx,
+            processors: &[],
+            main_sources: &[],
+            cache: &cache,
+            opts: &opts,
+        };
+
+        report_outcome(phase, &compilation(false, 0), None, Duration::from_millis(5));
+    }
+
+    #[test]
+    fn the_result_carries_the_context_the_build_ran_in() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = context(tmp.path(), manifest(""));
+        let jar = ctx.build_dir.join("output").join("demo-0.1.0.jar");
+
+        let result = result_of(ctx, Some(jar.clone()));
+
+        assert_eq!(result.target, KotlinTarget::Jvm);
+        assert_eq!(result.profile_name, "dev");
+        assert_eq!(result.output_jar, Some(jar));
+        assert!(
+            result.success,
+            "a build that reached the end succeeded; a failure is returned as an error"
+        );
+    }
+
+    #[test]
+    fn a_build_with_nothing_to_package_still_reports_where_it_would_have_gone() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = context(tmp.path(), manifest(""));
+        let classes = ctx.classes_dir.clone();
+
+        let result = result_of(ctx, None);
+
+        assert_eq!(
+            result.classes_dir, classes,
+            "the early exit hands back the same directories as the full path, or `kargo test` \
+             would look in the wrong place"
+        );
+        assert!(result.output_jar.is_none());
+    }
+}

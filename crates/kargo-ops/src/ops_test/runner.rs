@@ -1,0 +1,372 @@
+//! Running the compiled tests and reporting what came back.
+//!
+//! Two ways in: the JUnit Platform console launcher scans the classpath and
+//! finds tests itself, and without it each `fun main()` is run in turn. The
+//! launcher is preferred whenever one is on the test classpath.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use kargo_util::errors::KargoError;
+use kargo_util::ui;
+
+use super::{discovery, Session};
+
+/// Run the tests, whichever way the project supports.
+pub(super) fn run(session: &Session<'_>, unit: &kargo_compiler::unit::CompilationUnit) -> miette::Result<Output> {
+    let classpath = run_classpath(session, unit);
+    match launcher_jar(session) {
+        Some(jar) => run_with_junit(session, &jar, &classpath),
+        None => run_each_main(session, unit, &classpath),
+    }
+}
+
+/// Turn the process result into this command's exit status.
+pub(super) fn report(output: &Output) -> miette::Result<()> {
+    ui::relay_stdout(&String::from_utf8_lossy(&output.stdout));
+    ui::relay_stderr(&String::from_utf8_lossy(&output.stderr));
+
+    if output.status.success() {
+        ui::status("Finished", "test result: ok");
+        return Ok(());
+    }
+
+    let code = output.status.code().unwrap_or(1);
+    Err(KargoError::TestFailure {
+        message: format!("Tests failed (exit code {code})"),
+    }
+    .into())
+}
+
+/// The `-cp` string the test JVM runs with.
+fn run_classpath(session: &Session<'_>, unit: &kargo_compiler::unit::CompilationUnit) -> String {
+    let build = session.build;
+    let mut entries = vec![
+        session.test_classes_dir.to_string_lossy().to_string(),
+        build.classes_dir.to_string_lossy().to_string(),
+    ];
+
+    let resources = build.build_dir.join("resources");
+    if resources.is_dir() {
+        entries.push(resources.to_string_lossy().to_string());
+    }
+
+    // The compile classpath already resolved these, so reuse it rather than
+    // re-deriving which jars the runtime needs.
+    entries.extend(unit.classpath.iter().skip(1).map(|p| p.to_string_lossy().to_string()));
+
+    entries.join(if cfg!(windows) { ";" } else { ":" })
+}
+
+/// The console launcher to use, preferring one the project resolved itself.
+fn launcher_jar(session: &Session<'_>) -> Option<PathBuf> {
+    session
+        .build
+        .classpath
+        .test_jars
+        .iter()
+        .find(|p| {
+            p.file_name()
+                .map(|f| f.to_string_lossy().contains("junit-platform-console-standalone"))
+                .unwrap_or(false)
+        })
+        .cloned()
+        .or_else(|| session.junit_standalone.clone())
+}
+
+fn run_with_junit(session: &Session<'_>, jar: &Path, classpath: &str) -> miette::Result<Output> {
+    let mut cmd = session
+        .java()
+        .arg("-jar")
+        .arg(jar.to_string_lossy().to_string())
+        .arg("execute")
+        .arg("--class-path")
+        .arg(classpath)
+        .arg("--scan-class-path");
+
+    if let Some(f) = session.filter {
+        cmd = cmd.arg("--include-classname").arg(f);
+    }
+
+    cmd.exec().map_err(|e| {
+        KargoError::ProcessSpawn {
+            program: "JUnit".to_string(),
+            message: e.to_string(),
+        }
+        .into()
+    })
+}
+
+/// Run every entry point in turn, reporting the last one's result.
+fn run_each_main(
+    session: &Session<'_>,
+    unit: &kargo_compiler::unit::CompilationUnit,
+    classpath: &str,
+) -> miette::Result<Output> {
+    let mains = discovery::detect_test_main_classes(&unit.sources, session.project_dir);
+    if mains.is_empty() {
+        return Err(KargoError::NoTestsFound {
+            message: "No runnable tests found".to_string(),
+            help: "Add `fun main()` to a test file, or depend on \
+                   kotlin-test-junit or junit5 to run JUnit tests"
+                .to_string(),
+        }
+        .into());
+    }
+
+    let mut last = None;
+    for main_class in &mains {
+        if session.filter.is_some_and(|f| !main_class.contains(f)) {
+            continue;
+        }
+
+        let result = session
+            .java()
+            .arg("-cp")
+            .arg(classpath)
+            .arg(main_class)
+            .exec()
+            .map_err(|e| KargoError::ProcessSpawn {
+                program: main_class.to_string(),
+                message: e.to_string(),
+            })?;
+        last = Some(result);
+    }
+
+    last.ok_or_else(|| {
+        KargoError::NoTestsFound {
+            message: "No test classes matched the filter".to_string(),
+            help: "The filter is a substring match on the fully qualified test name".to_string(),
+        }
+        .into()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::raw::c_int;
+
+    use super::*;
+
+    #[test]
+    fn running_without_a_launcher_or_an_entry_point_fails_through_the_dispatch() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+
+        let err = run(&session, &unit(vec![], vec![]))
+            .expect_err("with no launcher and no entry point there is nothing to run");
+
+        assert!(
+            format!("{err:?}").contains("fun main()"),
+            "the dispatch has to fall through to the entry-point path and say so, got: {err:?}"
+        );
+    }
+
+    #[test]
+    fn a_filter_matching_no_entry_point_says_so_rather_than_reporting_success() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let source = tmp.path().join("src").join("test").join("kotlin").join("AppTest.kt");
+        if let Some(parent) = source.parent() {
+            std::fs::create_dir_all(parent).expect("the temp dir is writable");
+        }
+        std::fs::write(&source, "package com.example\n\nfun main() {}\n").expect("the temp dir is writable");
+
+        let build = build_result(tmp.path(), vec![]);
+        let mut session = session(tmp.path(), &build);
+        session.filter = Some("NoSuchTest");
+
+        let err = run_each_main(&session, &unit(vec![], vec![source]), "cp")
+            .expect_err("a filter that matches nothing has run no tests");
+
+        assert!(
+            format!("{err:?}").contains("filter"),
+            "silently reporting success would hide a typo in the filter, got: {err:?}"
+        );
+    }
+    use crate::ops_test::tests::fixture::{build_result, session};
+
+    #[test]
+    fn a_junit_run_that_cannot_start_java_names_junit_in_the_error() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+        let launcher = tmp.path().join("junit-platform-console-standalone.jar");
+        std::fs::write(&launcher, "not really a jar").expect("the temp dir is writable");
+
+        // The fixture's JDK home holds no `java`, so the spawn fails and the
+        // error has to say which tool run was being attempted.
+        let err = run_with_junit(&session, &launcher, "cp").expect_err("there is no java under the temp dir");
+
+        assert!(
+            format!("{err:?}").contains("JUnit"),
+            "a spawn failure has to name the run it was starting, got: {err:?}"
+        );
+    }
+
+    #[test]
+    fn a_junit_run_passes_the_filter_through_as_a_classname_include() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let mut session = session(tmp.path(), &build);
+        session.filter = Some("AppTest");
+        let launcher = tmp.path().join("junit.jar");
+        std::fs::write(&launcher, "jar").expect("the temp dir is writable");
+
+        // Still fails to spawn, but exercising the filter branch is the point:
+        // a filter dropped here would silently run the whole suite.
+        let err = run_with_junit(&session, &launcher, "cp").expect_err("there is no java under the temp dir");
+
+        assert!(format!("{err:?}").contains("JUnit"));
+    }
+
+    fn unit(classpath: Vec<PathBuf>, sources: Vec<PathBuf>) -> kargo_compiler::unit::CompilationUnit {
+        kargo_compiler::unit::CompilationUnit {
+            name: "test".into(),
+            target: kargo_core::target::KotlinTarget::Jvm,
+            sources,
+            resource_dirs: vec![],
+            classpath,
+            output_dir: PathBuf::from("out"),
+            compiler_args: vec![],
+            is_test: true,
+            generated_sources: vec![],
+            processor_jars: vec![],
+        }
+    }
+
+    fn exited(code: c_int) -> Output {
+        // `ExitStatus` cannot be constructed directly, so a real process
+        // supplies one. `cmd /c exit N` and `sh -c exit N` are the two shells
+        // guaranteed to be present on the platforms CI runs.
+        let output = if cfg!(windows) {
+            std::process::Command::new("cmd")
+                .args(["/c", &format!("exit {code}")])
+                .output()
+        } else {
+            std::process::Command::new("sh")
+                .args(["-c", &format!("exit {code}")])
+                .output()
+        };
+        output.expect("a shell is available to produce an exit status")
+    }
+
+    #[test]
+    fn the_run_classpath_puts_the_test_classes_before_the_main_ones() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+        let unit = unit(vec![build.classes_dir.clone(), PathBuf::from("dep.jar")], vec![]);
+
+        let classpath = run_classpath(&session, &unit);
+        let entries: Vec<&str> = classpath.split(if cfg!(windows) { ';' } else { ':' }).collect();
+
+        assert_eq!(
+            entries[0],
+            session.test_classes_dir.to_string_lossy(),
+            "a test class must shadow a main class of the same name, so it comes first"
+        );
+        assert_eq!(entries[1], build.classes_dir.to_string_lossy());
+    }
+
+    #[test]
+    fn the_run_classpath_carries_the_dependencies_the_unit_compiled_against() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+        let unit = unit(vec![build.classes_dir.clone(), PathBuf::from("junit.jar")], vec![]);
+
+        let classpath = run_classpath(&session, &unit);
+
+        assert!(
+            classpath.contains("junit.jar"),
+            "a test compiled against a jar cannot run without it, got: {classpath}"
+        );
+    }
+
+    #[test]
+    fn the_run_classpath_includes_the_resources_only_once_they_exist() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+        let unit = unit(vec![build.classes_dir.clone()], vec![]);
+
+        let without = run_classpath(&session, &unit);
+        std::fs::create_dir_all(build.build_dir.join("resources")).expect("the temp dir is writable");
+        let with = run_classpath(&session, &unit);
+
+        assert!(
+            !without.contains("resources"),
+            "a directory that does not exist must not go on the classpath"
+        );
+        assert!(with.contains("resources"), "once it exists, the tests need to read it");
+    }
+
+    #[test]
+    fn the_launcher_the_project_resolved_is_preferred() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let resolved = tmp.path().join("junit-platform-console-standalone-1.11.4.jar");
+        let build = build_result(tmp.path(), vec![resolved.clone()]);
+        let mut session = session(tmp.path(), &build);
+        session.junit_standalone = Some(tmp.path().join("fetched.jar"));
+
+        assert_eq!(
+            launcher_jar(&session),
+            Some(resolved),
+            "the version the project resolved wins over the one kargo fetched for it"
+        );
+    }
+
+    #[test]
+    fn the_fetched_launcher_is_used_when_the_project_resolved_none() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![PathBuf::from("kotlin-test.jar")]);
+        let mut session = session(tmp.path(), &build);
+        let fetched = tmp.path().join("fetched.jar");
+        session.junit_standalone = Some(fetched.clone());
+
+        assert_eq!(launcher_jar(&session), Some(fetched));
+    }
+
+    #[test]
+    fn there_is_no_launcher_when_neither_supplied_one() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+
+        assert!(
+            launcher_jar(&session).is_none(),
+            "without a launcher the run falls back to each `fun main()`"
+        );
+    }
+
+    #[test]
+    fn a_passing_run_is_reported_as_success() {
+        report(&exited(0)).expect("a zero exit is a passing test run");
+    }
+
+    #[test]
+    fn a_failing_run_carries_its_exit_code_into_the_error() {
+        let err = report(&exited(3)).expect_err("a non-zero exit is a test failure");
+
+        assert!(
+            format!("{err:?}").contains('3'),
+            "the exit code is what tells a user how the run failed, got: {err:?}"
+        );
+    }
+
+    #[test]
+    fn running_without_an_entry_point_says_how_to_add_one() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+
+        let err = run_each_main(&session, &unit(vec![], vec![]), "cp")
+            .expect_err("a project with no tests and no launcher cannot run anything");
+
+        assert!(
+            format!("{err:?}").contains("fun main()"),
+            "the error has to name the two ways to make tests runnable, got: {err:?}"
+        );
+    }
+}

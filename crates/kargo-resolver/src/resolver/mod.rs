@@ -1,11 +1,12 @@
-//! Core dependency resolution algorithm: nearest-wins BFS, scope propagation,
-//! exclusions, optional dependency handling, and BOM imports.
+//! Core dependency resolution: Maven's nearest-wins strategy over a
+//! breadth-first walk of the dependency graph.
+//!
+//! This module is the entry point and the shapes it returns; [`walk`] is the
+//! algorithm itself.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
+mod walk;
 
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use kargo_core::dependency::{Dependency, MavenCoordinate};
 use kargo_core::lockfile::Lockfile;
@@ -14,17 +15,16 @@ use kargo_maven::cache::LocalCache;
 use kargo_maven::pom::Pom;
 use kargo_maven::repository::MavenRepository;
 use reqwest::Client;
-use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
 
-use crate::conflict::{ConflictReport, VersionConflict};
-use crate::graph::{DepEdge, DependencyGraph, ResolvedNode};
-
-const MAX_CONCURRENT_FETCHES: usize = 8;
+use crate::conflict::ConflictReport;
+use crate::graph::{DependencyGraph, ResolvedNode};
 
 /// The output of dependency resolution.
 pub struct ResolutionResult {
+    /// The resolved dependency graph, rooted at the manifest's own package.
     pub graph: DependencyGraph,
+    /// Coordinates that were requested at more than one version, with the
+    /// version nearest-wins settled on.
     pub conflicts: ConflictReport,
     /// All resolved artifacts as flat coordinates for lockfile generation.
     pub artifacts: Vec<ResolvedArtifact>,
@@ -36,299 +36,127 @@ pub struct ResolutionResult {
 /// A single resolved artifact with its source repository.
 #[derive(Debug, Clone)]
 pub struct ResolvedArtifact {
+    /// Maven group id.
     pub group: String,
+    /// Maven artifact id.
     pub artifact: String,
+    /// The version resolution settled on.
     pub version: String,
+    /// `compile`, `test`, `ksp` or `kapt`: which classpaths it belongs on.
     pub scope: String,
+    /// URL of the repository it was found in.
     pub source: String,
+    /// Hex digest, once the artifact has been downloaded and hashed.
     pub checksum: Option<String>,
+    /// Its own dependencies, as the lockfile records them.
     pub dependencies: Vec<ArtifactRef>,
 }
 
 /// A reference to a dependency within a resolved artifact.
 #[derive(Debug, Clone)]
 pub struct ArtifactRef {
+    /// Maven group id.
     pub group: String,
+    /// Maven artifact id.
     pub artifact: String,
+    /// The version resolution settled on.
     pub version: String,
 }
 
-/// Entry in the BFS queue.
-struct QueueEntry {
-    group: String,
-    artifact: String,
-    version: String,
-    scope: String,
-    depth: usize,
-    parent_key: Option<String>,
-    exclusions: HashSet<String>,
+/// Everything `resolve` needs to reach a repository.
+///
+/// Grouped because the four always travel together, and a resolution run
+/// against a different client or cache than its lockfile came from would
+/// produce a result nothing could reproduce.
+pub struct Request<'a> {
+    /// The manifest whose dependencies are being resolved.
+    pub manifest: &'a Manifest,
+    /// Repositories to search, in order.
+    pub repos: &'a [MavenRepository],
+    /// Where downloaded POMs and jars are read from and written to.
+    pub cache: &'a LocalCache,
+    /// The previous resolution, whose versions transitive dependencies keep
+    /// unless a direct dependency moved. `None` resolves from scratch.
+    pub lockfile: Option<&'a Lockfile>,
+    /// The HTTP client every fetch shares.
+    pub client: &'a Client,
 }
 
 /// Resolve all dependencies declared in a manifest.
 ///
-/// Uses BFS with Maven's "nearest wins" strategy.
-// #131 baseline, not a reviewed exception: delete with the refactor.
-#[allow(clippy::cognitive_complexity, clippy::excessive_nesting, clippy::too_many_lines)]
-pub async fn resolve(
-    manifest: &Manifest,
-    repos: &[MavenRepository],
-    cache: &LocalCache,
-    lockfile: Option<&Lockfile>,
-    client: &Client,
-) -> miette::Result<ResolutionResult> {
-    let mut graph = DependencyGraph::new();
-    let mut conflicts = ConflictReport::new();
+/// Uses a breadth-first walk with Maven's "nearest wins" strategy: the
+/// shallowest declaration of a coordinate decides its version.
+pub async fn resolve(request: &Request<'_>) -> miette::Result<ResolutionResult> {
+    let manifest = request.manifest;
+    let direct = collect_direct_deps(manifest);
 
-    let root = graph.add_node(ResolvedNode {
+    let root = ResolvedNode {
         group: manifest.package.group.clone().unwrap_or_default(),
         artifact: manifest.package.name.clone(),
         version: manifest.package.version.clone(),
         scope: "compile".to_string(),
-    });
-    graph.set_root(root);
+    };
 
-    // Collect direct deps from all sections
-    let mut direct_deps = Vec::new();
-    for (name, dep) in &manifest.dependencies {
-        if let Some(coord) = resolve_dep_coordinate(dep, name, manifest) {
-            direct_deps.push((coord, "compile".to_string()));
-        }
-    }
-    for (name, dep) in &manifest.dev_dependencies {
-        if let Some(coord) = resolve_dep_coordinate(dep, name, manifest) {
-            direct_deps.push((coord, "test".to_string()));
-        }
-    }
-    // Per-target deps
-    for target_deps in manifest.target.values() {
-        for (name, dep) in &target_deps.dependencies {
-            if let Some(coord) = resolve_dep_coordinate(dep, name, manifest) {
-                direct_deps.push((coord, "compile".to_string()));
-            }
-        }
-    }
-    // KSP processor deps — build-time only, excluded from runtime classpath
-    for (name, dep) in &manifest.ksp {
-        if let Some(coord) = resolve_dep_coordinate(dep, name, manifest) {
-            direct_deps.push((coord, "ksp".to_string()));
-        }
-    }
-    // KAPT processor deps — build-time only, excluded from runtime classpath
-    for (name, dep) in &manifest.kapt {
-        if let Some(coord) = resolve_dep_coordinate(dep, name, manifest) {
-            direct_deps.push((coord, "kapt".to_string()));
-        }
-    }
-
-    // Build lock index and determine which subtrees are stale.
-    // Direct deps always use the manifest version. If a direct dep's version
-    // differs from the lockfile, its entire transitive subtree is re-resolved.
-    let full_lock_index = build_lock_index(lockfile);
-    let stale_keys = compute_stale_keys(&direct_deps, lockfile);
-    let locked_versions: HashMap<String, String> = full_lock_index
-        .into_iter()
-        .filter(|(k, _)| !stale_keys.contains(k))
-        .collect();
-
-    let mut queue: VecDeque<QueueEntry> = VecDeque::new();
-    let mut resolved: HashMap<String, (String, usize)> = HashMap::new();
-    let mut version_requests: HashMap<String, HashSet<String>> = HashMap::new();
-    let mut pom_cache: HashMap<String, Pom> = HashMap::new();
-
-    let direct_keys: HashSet<String> = direct_deps
-        .iter()
-        .map(|(c, _)| format!("{}:{}", c.group_id, c.artifact_id))
-        .collect();
-
-    for (coord, scope) in &direct_deps {
-        queue.push_back(QueueEntry {
-            group: coord.group_id.clone(),
-            artifact: coord.artifact_id.clone(),
-            version: coord.version.clone(),
-            scope: scope.clone(),
-            depth: 1,
-            parent_key: None,
-            exclusions: HashSet::new(),
-        });
-    }
-
-    let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_FETCHES));
-
-    while !queue.is_empty() {
-        // Drain the current depth level from the front of the queue
-        let current_depth = queue.front().map_or(0, |e| e.depth);
-        let mut level: Vec<QueueEntry> = Vec::new();
-        while let Some(entry) = queue.pop_front() {
-            if entry.depth != current_depth {
-                queue.push_front(entry);
-                break;
-            }
-            level.push(entry);
-        }
-
-        // Prefetch POMs for this level in parallel
-        let coords_to_fetch: Vec<(String, String, String)> = level
-            .iter()
-            .map(|e| (e.group.clone(), e.artifact.clone(), e.version.clone()))
-            .filter(|(g, a, v)| {
-                let k = format!("{g}:{a}:{v}");
-                !pom_cache.contains_key(&k)
-            })
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-
-        if !coords_to_fetch.is_empty() {
-            let mut join_set = JoinSet::new();
-            for (group, artifact, version) in coords_to_fetch {
-                let client = client.clone();
-                let repos = repos.to_vec();
-                let cache_root = cache.root().to_path_buf();
-                let sem = semaphore.clone();
-                join_set.spawn(async move {
-                    let _permit = sem.acquire().await;
-                    let local_cache = LocalCache::from_root(cache_root);
-                    let result = fetch_pom_from_repos(&client, &repos, &local_cache, &group, &artifact, &version).await;
-                    (format!("{group}:{artifact}:{version}"), result)
-                });
-            }
-            while let Some(result) = join_set.join_next().await {
-                if let Ok((coord_key, Ok(Some(pom)))) = result {
-                    pom_cache.insert(coord_key, pom);
-                }
-            }
-        }
-
-        // Process entries at this depth level
-        for entry in level {
-            let key = format!("{}:{}", entry.group, entry.artifact);
-
-            version_requests
-                .entry(key.clone())
-                .or_default()
-                .insert(entry.version.clone());
-
-            if let Some((existing_ver, existing_depth)) = resolved.get(&key) {
-                if *existing_depth <= entry.depth {
-                    if *existing_ver != entry.version {
-                        conflicts.add(VersionConflict {
-                            group: entry.group.clone(),
-                            artifact: entry.artifact.clone(),
-                            requested: entry.version.clone(),
-                            resolved: existing_ver.clone(),
-                            reason: format!("nearest wins (depth {} vs {})", existing_depth, entry.depth),
-                        });
-                    }
-                    continue;
-                }
-            }
-
-            resolved.insert(key.clone(), (entry.version.clone(), entry.depth));
-
-            let node = graph.add_node(ResolvedNode {
-                group: entry.group.clone(),
-                artifact: entry.artifact.clone(),
-                version: entry.version.clone(),
-                scope: entry.scope.clone(),
-            });
-
-            if let Some(ref parent_key) = entry.parent_key {
-                if let Some(parent_idx) = graph.find(parent_key) {
-                    graph.add_edge(
-                        parent_idx,
-                        node,
-                        DepEdge {
-                            scope: entry.scope.clone(),
-                            optional: false,
-                        },
-                    );
-                }
-            } else {
-                graph.add_edge(
-                    root,
-                    node,
-                    DepEdge {
-                        scope: entry.scope.clone(),
-                        optional: false,
-                    },
-                );
-            }
-
-            let coord_key = format!("{}:{}:{}", entry.group, entry.artifact, entry.version);
-            let pom = pom_cache.get(&coord_key).cloned();
-
-            if let Some(mut pom) = pom {
-                pom.resolve_properties();
-
-                for dep in &pom.dependencies {
-                    if dep.optional {
-                        continue;
-                    }
-                    let dep_scope = dep.scope.as_deref().unwrap_or("compile");
-                    if dep_scope == "test" || dep_scope == "provided" || dep_scope == "system" {
-                        continue;
-                    }
-
-                    let dep_key = format!("{}:{}", dep.group_id, dep.artifact_id);
-
-                    if entry.exclusions.contains(&dep_key) || entry.exclusions.contains(&dep.group_id) {
-                        continue;
-                    }
-
-                    let version = dep
-                        .version
-                        .clone()
-                        .or_else(|| {
-                            pom.managed_version(&dep.group_id, &dep.artifact_id)
-                                .map(|s| s.to_string())
-                        })
-                        .unwrap_or_default();
-
-                    if version.is_empty() {
-                        continue;
-                    }
-
-                    let dep_key = format!("{}:{}", dep.group_id, dep.artifact_id);
-                    let version = if !direct_keys.contains(&dep_key) {
-                        locked_versions.get(&dep_key).cloned().unwrap_or(version)
-                    } else {
-                        version
-                    };
-
-                    let propagated_scope = propagate_scope(&entry.scope, dep_scope);
-
-                    let mut child_exclusions = entry.exclusions.clone();
-                    for excl in &dep.exclusions {
-                        if let Some(ref art) = excl.artifact_id {
-                            child_exclusions.insert(format!("{}:{}", excl.group_id, art));
-                        } else {
-                            child_exclusions.insert(excl.group_id.clone());
-                        }
-                    }
-
-                    queue.push_back(QueueEntry {
-                        group: dep.group_id.clone(),
-                        artifact: dep.artifact_id.clone(),
-                        version,
-                        scope: propagated_scope,
-                        depth: entry.depth + 1,
-                        parent_key: Some(key.clone()),
-                        exclusions: child_exclusions,
-                    });
-                }
-            }
-        }
-    }
-
-    // Build flat artifact list for lockfile
-    let artifacts = build_artifact_list(&graph, repos);
+    let mut walk = walk::Walk::new(
+        root,
+        reusable_locked_versions(&direct, request.lockfile),
+        walk::Repos {
+            client: request.client,
+            repos: request.repos,
+            cache: request.cache,
+        },
+    );
+    walk.seed(&direct);
+    let resolved = walk.run().await;
 
     Ok(ResolutionResult {
-        graph,
-        conflicts,
-        artifacts,
-        version_requests,
+        artifacts: build_artifact_list(&resolved.graph, request.repos),
+        graph: resolved.graph,
+        conflicts: resolved.conflicts,
+        version_requests: resolved.version_requests,
     })
+}
+
+/// Every dependency the manifest declares itself, with the scope its section
+/// implies.
+///
+/// `ksp` and `kapt` are build-time only and are kept off the runtime
+/// classpath downstream, which is why they carry their own scope rather than
+/// `compile`.
+fn collect_direct_deps(manifest: &Manifest) -> Vec<(MavenCoordinate, String)> {
+    let mut direct = Vec::new();
+    let mut take = |deps: &BTreeMap<String, Dependency>, scope: &str| {
+        for (name, dep) in deps {
+            if let Some(coord) = resolve_dep_coordinate(dep, name, manifest) {
+                direct.push((coord, scope.to_string()));
+            }
+        }
+    };
+
+    take(&manifest.dependencies, "compile");
+    take(&manifest.dev_dependencies, "test");
+    for target in manifest.target.values() {
+        take(&target.dependencies, "compile");
+    }
+    take(&manifest.ksp, "ksp");
+    take(&manifest.kapt, "kapt");
+
+    direct
+}
+
+/// The locked versions a transitive dependency may still be pinned to.
+///
+/// A direct dependency whose manifest version moved invalidates its whole
+/// subtree, so those keys are dropped from the index rather than reused.
+fn reusable_locked_versions(
+    direct: &[(MavenCoordinate, String)],
+    lockfile: Option<&Lockfile>,
+) -> HashMap<String, String> {
+    let stale = compute_stale_keys(direct, lockfile);
+    build_lock_index(lockfile)
+        .into_iter()
+        .filter(|(key, _)| !stale.contains(key))
+        .collect()
 }
 
 /// Resolve a `Dependency` enum to `MavenCoordinate`.

@@ -160,6 +160,15 @@ impl BuildContext {
     }
 }
 
+/// The project's existing lockfile, if it has one that parses.
+///
+/// A missing or unreadable lockfile is not an error: it means resolution runs
+/// from scratch rather than reusing locked versions.
+pub fn load_lockfile(project_root: &Path) -> Option<Lockfile> {
+    let path = project_root.join("Kargo.lock");
+    path.is_file().then(|| Lockfile::from_path(&path).ok()).flatten()
+}
+
 /// Re-export `classpath_string_with_stdlib` from the compiler crate for convenience.
 pub fn classpath_string_with_stdlib(jars: &[PathBuf], kotlin_home: &Path) -> String {
     kargo_compiler::classpath::classpath_string_with_stdlib(jars, kotlin_home)

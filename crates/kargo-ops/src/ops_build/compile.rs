@@ -1,0 +1,392 @@
+//! Phase 2 of the build: fingerprint the unit, consult the cache, and invoke
+//! the compiler when neither says the output is already current.
+
+use std::path::{Path, PathBuf};
+
+use kargo_compiler::build_cache::BuildCache;
+use kargo_compiler::dispatch::CompilerDispatch;
+use kargo_compiler::fingerprint;
+use kargo_compiler::incremental::{self, IncrementalDecision};
+use kargo_compiler::plugins;
+use kargo_compiler::unit::CompilationUnit;
+use kargo_core::lockfile::Lockfile;
+use kargo_util::errors::KargoError;
+use kargo_util::ui;
+
+use super::annotation_processing;
+use super::Phase;
+
+/// Output from the compilation phase.
+pub(super) struct CompilationOutput {
+    pub(super) compiled: bool,
+    pub(super) main_unit: CompilationUnit,
+}
+
+/// Compile the main source set, unless it is already current.
+pub(super) fn run_main_compilation(phase: Phase<'_>) -> miette::Result<CompilationOutput> {
+    let main_unit = assemble_unit(phase);
+    let compiled = compile_if_stale(phase, &main_unit)?;
+    Ok(CompilationOutput { compiled, main_unit })
+}
+
+/// Describe the main compilation unit: its sources, classpath and arguments.
+fn assemble_unit(phase: Phase<'_>) -> CompilationUnit {
+    let ctx = phase.ctx;
+    let mut compile_classpath = ctx.classpath.compile_jars.clone();
+    let kotlin_lib = ctx.preflight.toolchain.home.join("lib");
+    for jar_name in kargo_compiler::classpath::STDLIB_RUNTIME_JARS {
+        let jar = kotlin_lib.join(jar_name);
+        if jar.is_file() && !compile_classpath.iter().any(|p| p.file_name() == jar.file_name()) {
+            compile_classpath.push(jar);
+        }
+    }
+
+    let mut compiler_args = ctx.profile.compiler_args.clone();
+    detect_compiler_plugins(&ctx.lockfile, &ctx.preflight.toolchain.home, &mut compiler_args);
+
+    let (generated_dirs, generated_files) = collect_generated_sources(&ctx.generated_dir);
+    let mut sources = phase.main_sources.to_vec();
+    sources.extend(generated_files);
+
+    CompilationUnit {
+        name: "main".into(),
+        target: ctx.target,
+        sources,
+        resource_dirs: ctx
+            .discovered
+            .main_sources
+            .iter()
+            .flat_map(|ss| ss.resource_dirs.clone())
+            .collect(),
+        classpath: compile_classpath,
+        output_dir: ctx.classes_dir.clone(),
+        compiler_args,
+        is_test: false,
+        generated_sources: generated_dirs,
+        processor_jars: phase
+            .processors
+            .iter()
+            .filter_map(|p| phase.cache.get_jar(&p.group, &p.artifact, &p.version, None))
+            .collect(),
+    }
+}
+
+/// Bring the unit's output up to date, and report whether that produced
+/// anything -- a unit the fingerprint says is current produces nothing.
+fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<bool> {
+    let ctx = phase.ctx;
+    let kotlin_version = ctx.preflight.toolchain.version.to_string();
+    let fp_dir = fingerprint::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name);
+
+    let fingerprint = match incremental::check(unit, &fp_dir, &kotlin_version) {
+        IncrementalDecision::UpToDate => {
+            ui::detail("main: up-to-date (skipped)");
+            return Ok(false);
+        }
+        IncrementalDecision::NeedsRebuild(fp) => fp,
+    };
+
+    let build_cache = BuildCache::new(BuildCache::default_path(), None);
+    if build_cache.restore(&fingerprint, &ctx.classes_dir)? {
+        ui::detail("main: restored from cache");
+        incremental::mark_complete(&fp_dir, "main", &fingerprint, unit, &kotlin_version)?;
+        return Ok(true);
+    }
+
+    invoke_compiler(phase, unit)?;
+    incremental::mark_complete(&fp_dir, "main", &fingerprint, unit, &kotlin_version)?;
+    let _ = build_cache.put(&fingerprint, &ctx.classes_dir);
+    Ok(true)
+}
+
+/// Run the target's compiler, then javac over anything KAPT generated.
+fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<()> {
+    let ctx = phase.ctx;
+    let compiler = CompilerDispatch::resolve(
+        ctx.target,
+        ctx.preflight.toolchain.clone(),
+        ctx.preflight.jdk.home.clone(),
+        ctx.preflight.java_target.clone(),
+    );
+
+    let output = compiler.compile(unit, &ctx.env)?;
+
+    if !output.success {
+        print_diagnostics(&output.diagnostics);
+        return Err(KargoError::Compilation {
+            message: "see the diagnostics above".into(),
+        }
+        .into());
+    }
+
+    if !output.diagnostics.is_empty() && phase.opts.verbose {
+        print_diagnostics(&output.diagnostics);
+    }
+
+    let kapt_sources = plugins::KaptPaths::new(&ctx.generated_dir).sources;
+    if kapt_sources.is_dir() && plugins::walkdir_has_java(&kapt_sources) {
+        annotation_processing::compile_kapt_java(&annotation_processing::KaptJavac {
+            processors: phase.processors,
+            jdk_home: &ctx.preflight.jdk.home,
+            generated_dir: &ctx.generated_dir,
+            java_source_dir: &kapt_sources,
+            classes_dir: &ctx.classes_dir,
+            classpath: &unit.classpath,
+            java_target: &ctx.preflight.java_target,
+        })?;
+    }
+
+    Ok(())
+}
+
+/// Auto-detect Kotlin compiler plugins needed based on resolved dependencies.
+pub fn detect_compiler_plugins(lockfile: &Lockfile, kotlin_home: &Path, compiler_args: &mut Vec<String>) {
+    let needs_serialization = lockfile
+        .package
+        .iter()
+        .any(|pkg| pkg.group.starts_with("org.jetbrains.kotlinx") && pkg.name.starts_with("kotlinx-serialization"));
+
+    if needs_serialization {
+        let plugin_jar = kotlin_home
+            .join("lib")
+            .join("kotlinx-serialization-compiler-plugin.jar");
+        if plugin_jar.is_file() {
+            let arg = format!("-Xplugin={}", plugin_jar.to_string_lossy());
+            if !compiler_args.contains(&arg) {
+                compiler_args.push(arg);
+            }
+        }
+    }
+}
+
+pub(super) fn print_diagnostics(diagnostics: &[kargo_compiler::unit::Diagnostic]) {
+    use kargo_compiler::unit::DiagnosticSeverity;
+    for d in diagnostics {
+        let prefix = match d.severity {
+            DiagnosticSeverity::Error => "error",
+            DiagnosticSeverity::Warning => "warning",
+            DiagnosticSeverity::Info => "info",
+        };
+        let location = match (&d.file, d.line) {
+            (Some(f), Some(l)) => format!("{f}:{l}: "),
+            (Some(f), None) => format!("{f}: "),
+            _ => String::new(),
+        };
+        ui::diagnostic(&format!("{location}{prefix}: {}", d.message));
+    }
+}
+
+/// Collect generated source directories and individual files for compilation.
+/// Returns `(directories, individual_files)`.
+///
+/// Only includes specific known output directories (ksp/kotlin, ksp/java,
+/// kapt/sources) to avoid recursing into KSP2 internal directories
+/// (caches, backups) that would cause duplicate declarations.
+pub(super) fn collect_generated_sources(generated_dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut dirs = Vec::new();
+    let mut files = Vec::new();
+
+    let ksp_kotlin = generated_dir.join("ksp").join("kotlin");
+    if ksp_kotlin.is_dir() {
+        dirs.push(ksp_kotlin);
+    }
+    let ksp_java = generated_dir.join("ksp").join("java");
+    if ksp_java.is_dir() {
+        dirs.push(ksp_java);
+    }
+
+    let kapt_sources = generated_dir.join("kapt").join("sources");
+    if kapt_sources.is_dir() {
+        dirs.push(kapt_sources);
+    }
+
+    // Top-level files (e.g., BuildConfig.kt) — added individually to avoid
+    // recursing into the entire generated_dir.
+    if let Ok(entries) = std::fs::read_dir(generated_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() && path.extension().is_some_and(|ext| ext == "kt" || ext == "java") {
+                files.push(path);
+            }
+        }
+    }
+
+    if dirs.is_empty() && files.is_empty() {
+        dirs.push(generated_dir.to_path_buf());
+    }
+
+    (dirs, files)
+}
+
+// Annotation processing: two-tier skip logic (mtime + content fingerprint)
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_unit_already_marked_complete_is_not_recompiled() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+        let phase = Phase {
+            ctx: &ctx,
+            processors: &[],
+            main_sources: &[],
+            cache: &cache,
+            opts: &opts,
+        };
+        let unit = assemble_unit(phase);
+
+        let fp_dir = fingerprint::storage_dir(&ctx.project_dir, "jvm", "dev");
+        let kotlin_version = ctx.preflight.toolchain.version.to_string();
+        write(&ctx.classes_dir.join("Marker.class"), "");
+        if let IncrementalDecision::NeedsRebuild(fp) = incremental::check(&unit, &fp_dir, &kotlin_version) {
+            incremental::mark_complete(&fp_dir, "main", &fp, &unit, &kotlin_version)
+                .expect("the fingerprint directory is writable");
+        }
+
+        // No compiler exists under the temp dir, so reaching one would fail.
+        let compiled = compile_if_stale(phase, &unit).expect("an up-to-date unit is not recompiled");
+
+        assert!(
+            !compiled,
+            "a unit the fingerprint says is current produces nothing, which is what makes the              build report `up-to-date` instead of a file count"
+        );
+    }
+
+    #[test]
+    fn the_unit_names_the_main_source_set_and_its_output() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        let source = tmp.path().join("src").join("Main.kt");
+        write(&source, "fun main() {}");
+        let sources = vec![source.clone()];
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+        let phase = Phase {
+            ctx: &ctx,
+            processors: &[],
+            main_sources: &sources,
+            cache: &cache,
+            opts: &opts,
+        };
+
+        let unit = assemble_unit(phase);
+
+        assert_eq!(unit.name, "main");
+        assert!(!unit.is_test, "the main unit must not be built as a test unit");
+        assert_eq!(unit.output_dir, ctx.classes_dir);
+        assert!(
+            unit.sources.contains(&source),
+            "the sources handed to the phase have to reach the compiler"
+        );
+    }
+
+    #[test]
+    fn the_unit_compiles_the_generated_sources_alongside_the_written_ones() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        let generated = ctx.generated_dir.join("BuildConfig.kt");
+        write(&generated, "object BuildConfig");
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+        let phase = Phase {
+            ctx: &ctx,
+            processors: &[],
+            main_sources: &[],
+            cache: &cache,
+            opts: &opts,
+        };
+
+        let unit = assemble_unit(phase);
+
+        assert!(
+            unit.sources.contains(&generated),
+            "BuildConfig.kt is generated, and nothing references it unless it is compiled"
+        );
+    }
+
+    fn write(path: &Path, content: &str) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("the temp parent directory is writable");
+        }
+        std::fs::write(path, content).expect("the temp file is writable");
+    }
+
+    #[test]
+    fn collect_generated_sources_picks_the_known_output_dirs_and_top_level_files() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let generated = tmp.path().join("generated");
+        write(&generated.join("ksp").join("kotlin").join("Gen.kt"), "");
+        write(&generated.join("ksp").join("java").join("Gen.java"), "");
+        write(&generated.join("kapt").join("sources").join("Dag.java"), "");
+        // KSP2 keeps internal state next to its output; recursing into it would
+        // feed the compiler duplicate declarations.
+        write(&generated.join("ksp").join("caches").join("state.bin"), "");
+        write(&generated.join("BuildConfig.kt"), "");
+        write(&generated.join("README.md"), "");
+
+        let (dirs, files) = collect_generated_sources(&generated);
+
+        assert_eq!(
+            dirs,
+            vec![
+                generated.join("ksp").join("kotlin"),
+                generated.join("ksp").join("java"),
+                generated.join("kapt").join("sources"),
+            ],
+            "only the three known output roots are passed to the compiler"
+        );
+        assert_eq!(
+            files,
+            vec![generated.join("BuildConfig.kt")],
+            "a top-level generated source is added as a file, and README.md is not a source"
+        );
+    }
+
+    #[test]
+    fn collect_generated_sources_falls_back_to_the_whole_dir_when_empty() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let generated = tmp.path().join("generated");
+        std::fs::create_dir_all(&generated).expect("the temp dir is writable");
+
+        let (dirs, files) = collect_generated_sources(&generated);
+
+        assert_eq!(
+            dirs,
+            vec![generated],
+            "with nothing recognised the directory itself is the input"
+        );
+        assert!(files.is_empty(), "no individual files were found");
+    }
+
+    #[test]
+    fn print_diagnostics_accepts_every_severity_and_location_shape() {
+        use kargo_compiler::unit::{Diagnostic, DiagnosticSeverity};
+
+        // `ui::diagnostic` writes to stderr, so this asserts only that each
+        // shape is formatted without panicking.
+        print_diagnostics(&[
+            Diagnostic {
+                severity: DiagnosticSeverity::Error,
+                message: "unresolved reference".into(),
+                file: Some("Main.kt".into()),
+                line: Some(7),
+            },
+            Diagnostic {
+                severity: DiagnosticSeverity::Warning,
+                message: "unused variable".into(),
+                file: Some("Main.kt".into()),
+                line: None,
+            },
+            Diagnostic {
+                severity: DiagnosticSeverity::Info,
+                message: "note".into(),
+                file: None,
+                line: None,
+            },
+        ]);
+    }
+}
