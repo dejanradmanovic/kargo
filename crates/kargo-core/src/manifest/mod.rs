@@ -1,7 +1,15 @@
 //! `Kargo.toml` parsing: every section of the manifest and the types each deserializes into.
+//!
+//! The version catalog's deserialization shims live in `catalog`, and the
+//! semantic rules TOML cannot express live in `validate`.
 
 // #131 baseline: delete once this module's public items are documented.
 #![allow(missing_docs)]
+
+mod catalog;
+mod validate;
+
+pub use catalog::{CatalogConfig, CatalogLibrary, CatalogPlugin};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -202,108 +210,6 @@ pub struct ToolchainConfig {
     pub auto_download: Option<bool>,
 }
 
-/// Version catalog configuration from `[catalog]`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CatalogConfig {
-    #[serde(default)]
-    pub versions: BTreeMap<String, String>,
-    #[serde(default)]
-    pub libraries: BTreeMap<String, CatalogLibrary>,
-    #[serde(default)]
-    pub bundles: BTreeMap<String, Vec<String>>,
-    #[serde(default)]
-    pub plugins: BTreeMap<String, CatalogPlugin>,
-}
-
-/// A library entry in the version catalog.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(from = "WireCatalogLibrary")]
-pub struct CatalogLibrary {
-    pub group: String,
-    pub artifact: String,
-    pub version_ref: Option<String>,
-    pub version: Option<String>,
-}
-
-/// A plugin entry in the version catalog.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(from = "WireCatalogPlugin")]
-pub struct CatalogPlugin {
-    pub id: String,
-    pub version_ref: Option<String>,
-}
-
-/// Either `version = "1.2.3"` or `version.ref = "name"`.
-///
-/// A dotted key inside an inline table is a nested table to TOML, so the form
-/// the manifest reference documents --
-/// `{ group = "…", artifact = "…", version.ref = "ktor" }` -- arrives here as
-/// a map. Deserializing it straight into `Option<String>` failed with
-/// "invalid type: map, expected a string", which is what a user following the
-/// docs used to get.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(untagged)]
-enum WireVersion {
-    Literal(String),
-    Ref {
-        #[serde(rename = "ref")]
-        reference: String,
-    },
-}
-
-#[derive(Deserialize)]
-struct WireCatalogLibrary {
-    group: String,
-    artifact: String,
-    /// The quoted spelling, `"version.ref" = "name"`, which reaches serde as
-    /// one literal key rather than a nested table.
-    #[serde(default, rename = "version.ref")]
-    version_ref: Option<String>,
-    #[serde(default)]
-    version: Option<WireVersion>,
-}
-
-#[derive(Deserialize)]
-struct WireCatalogPlugin {
-    id: String,
-    #[serde(default, rename = "version.ref")]
-    version_ref: Option<String>,
-    #[serde(default)]
-    version: Option<WireVersion>,
-}
-
-/// Split a wire `version` into a literal and a reference, keeping an
-/// already-parsed `"version.ref"` key if there was one.
-fn split_version(version: Option<WireVersion>, version_ref: Option<String>) -> (Option<String>, Option<String>) {
-    match version {
-        Some(WireVersion::Literal(v)) => (Some(v), version_ref),
-        Some(WireVersion::Ref { reference }) => (None, Some(reference)),
-        None => (None, version_ref),
-    }
-}
-
-impl From<WireCatalogLibrary> for CatalogLibrary {
-    fn from(wire: WireCatalogLibrary) -> Self {
-        let (version, version_ref) = split_version(wire.version, wire.version_ref);
-        Self {
-            group: wire.group,
-            artifact: wire.artifact,
-            version_ref,
-            version,
-        }
-    }
-}
-
-impl From<WireCatalogPlugin> for CatalogPlugin {
-    fn from(wire: WireCatalogPlugin) -> Self {
-        let (_, version_ref) = split_version(wire.version, wire.version_ref);
-        Self {
-            id: wire.id,
-            version_ref,
-        }
-    }
-}
-
 /// Test configuration from `[test]`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TestConfig {
@@ -375,108 +281,4 @@ impl Manifest {
             .into()
         })
     }
-
-    /// Validate semantic constraints that TOML deserialization cannot enforce.
-    // #131 baseline, not a reviewed exception: delete with the refactor.
-    #[allow(clippy::too_many_lines)]
-    pub fn validate(&self) -> miette::Result<()> {
-        use kargo_util::errors::KargoError;
-        let err = |msg: String| -> miette::Report { KargoError::Manifest { message: msg }.into() };
-
-        // name: non-empty, valid identifier chars
-        if self.package.name.is_empty() {
-            return Err(err("package.name must not be empty".into()));
-        }
-        if !self
-            .package
-            .name
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
-        {
-            return Err(err(format!(
-                "package.name '{}' contains invalid characters (allowed: alphanumeric, '-', '_')",
-                self.package.name
-            )));
-        }
-
-        // version: valid semver
-        if semver::Version::parse(&self.package.version).is_err() {
-            return Err(err(format!(
-                "package.version '{}' is not valid semver (expected e.g. 1.0.0)",
-                self.package.version
-            )));
-        }
-
-        // kotlin: major.minor or major.minor.patch
-        if !is_valid_kotlin_version(&self.package.kotlin) {
-            return Err(err(format!(
-                "package.kotlin '{}' is not a valid version (expected e.g. 2.3.0 or 2.3)",
-                self.package.kotlin
-            )));
-        }
-
-        // group: if present, valid Maven group (dot-separated identifiers)
-        if let Some(ref group) = self.package.group {
-            if group.is_empty()
-                || !group
-                    .split('.')
-                    .all(|seg| !seg.is_empty() && seg.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-'))
-            {
-                return Err(err(format!(
-                    "package.group '{}' is not a valid Maven group ID (expected dot-separated identifiers)",
-                    group
-                )));
-            }
-        }
-
-        // repository: if present, valid URL
-        if let Some(ref repo) = self.package.repository {
-            if !repo.starts_with("http://") && !repo.starts_with("https://") {
-                return Err(err(format!(
-                    "package.repository '{}' must start with http:// or https://",
-                    repo
-                )));
-            }
-        }
-
-        // Duplicate dependency detection across sections
-        let mut seen = std::collections::HashSet::new();
-        let sections: &[(&str, &BTreeMap<String, Dependency>)] = &[
-            ("dependencies", &self.dependencies),
-            ("dev-dependencies", &self.dev_dependencies),
-            ("ksp", &self.ksp),
-            ("kapt", &self.kapt),
-        ];
-        for (section, deps) in sections {
-            for key in deps.keys() {
-                if !seen.insert(key.clone()) {
-                    return Err(err(format!(
-                        "duplicate dependency '{}' found in [{}] (already declared in another section)",
-                        key, section
-                    )));
-                }
-            }
-        }
-
-        for (name, entry) in &self.repositories {
-            if let RepositoryEntry::Detailed { password: Some(pw), .. } = entry {
-                if !pw.starts_with("${env:") {
-                    tracing::warn!(
-                        "Repository '{name}' has a plain-text password in Kargo.toml. \
-                         Consider using ${{env:VAR}} interpolation for security."
-                    );
-                }
-            }
-        }
-
-        Ok(())
-    }
-}
-
-fn is_valid_kotlin_version(s: &str) -> bool {
-    let parts: Vec<&str> = s.split('.').collect();
-    matches!(parts.len(), 2 | 3)
-        && parts
-            .iter()
-            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
 }
