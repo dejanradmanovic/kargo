@@ -1,29 +1,40 @@
 //! maven-metadata.xml parsing for version discovery and SNAPSHOT resolution.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use quick_xml::events::Event;
 use quick_xml::Reader;
 
 /// Artifact-level Maven metadata listing available versions.
 #[derive(Debug, Clone, Default)]
 pub struct MavenMetadata {
+    /// The group the document describes.
     pub group_id: Option<String>,
+    /// The artifact the document describes.
     pub artifact_id: Option<String>,
+    /// The newest version published, which may be a snapshot.
     pub latest: Option<String>,
+    /// The newest non-snapshot version. Preferred over `latest` when
+    /// suggesting an upgrade, since nobody should be told to move to a
+    /// snapshot.
     pub release: Option<String>,
+    /// Every version the repository lists, oldest first.
     pub versions: Vec<String>,
 }
 
 /// Version-level snapshot metadata for timestamped SNAPSHOT resolution.
 #[derive(Debug, Clone, Default)]
 pub struct SnapshotMetadata {
+    /// The group the document describes.
     pub group_id: Option<String>,
+    /// The artifact the document describes.
     pub artifact_id: Option<String>,
+    /// The `-SNAPSHOT` version this document is for.
     pub version: Option<String>,
+    /// When the newest snapshot was published, as `yyyyMMdd.HHmmss`. Part of
+    /// the filename the repository actually serves.
     pub timestamp: Option<String>,
+    /// Which build of that timestamp, also part of the filename.
     pub build_number: Option<u32>,
+    /// When the metadata itself was last written.
     pub last_updated: Option<String>,
 }
 
