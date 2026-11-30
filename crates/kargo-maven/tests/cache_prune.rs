@@ -26,12 +26,7 @@ fn cache_file(cache: &LocalCache, group: &str, artifact: &str, version: &str, fi
     std::fs::write(dir.join(file), [7u8; 512]).expect("the temp file is writable");
 }
 
-fn artifact_dir(
-    cache: &LocalCache,
-    group: &str,
-    artifact: &str,
-    version: &str,
-) -> std::path::PathBuf {
+fn artifact_dir(cache: &LocalCache, group: &str, artifact: &str, version: &str) -> std::path::PathBuf {
     cache.artifact_dir(group, artifact, version)
 }
 
@@ -47,10 +42,7 @@ fn a_jar_no_longer_resolved_is_pruned() {
 
     let removed = cache.prune(&HashSet::new());
 
-    assert_eq!(
-        removed, 1,
-        "the one unreferenced artifact should be removed"
-    );
+    assert_eq!(removed, 1, "the one unreferenced artifact should be removed");
     assert!(
         !artifact_dir(&cache, "com.example", "stale", "1.0.0").exists(),
         "its version directory should be gone"
@@ -121,11 +113,7 @@ fn a_deep_group_path_is_reconstructed_correctly() {
 
     // The group has three dot-separated parts, so the coordinate has to be
     // rebuilt from four path components rather than assuming a fixed depth.
-    let keep = HashSet::from([coord(
-        "org.jetbrains.kotlinx",
-        "kotlinx-coroutines-core",
-        "1.8.0",
-    )]);
+    let keep = HashSet::from([coord("org.jetbrains.kotlinx", "kotlinx-coroutines-core", "1.8.0")]);
 
     assert_eq!(
         cache.prune(&keep),

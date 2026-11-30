@@ -1,3 +1,5 @@
+//! `kargo new` and `kargo init` end to end: every template produces a parseable manifest.
+
 use assert_cmd::Command;
 use kargo_core::defaults::{DEFAULT_JAVA_TARGET, DEFAULT_KOTLIN_VERSION};
 use predicates::prelude::*;
@@ -10,6 +12,8 @@ fn kargo_cmd() -> Command {
 }
 
 #[test]
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::cognitive_complexity)]
 fn new_jvm_project() {
     let tmp = TempDir::new().unwrap();
     let project_name = "test-jvm-app";
@@ -19,9 +23,7 @@ fn new_jvm_project() {
         .args(["new", project_name])
         .assert()
         .success()
-        .stderr(predicate::str::contains(
-            "Created jvm project `test-jvm-app`",
-        ));
+        .stderr(predicate::str::contains("Created jvm project `test-jvm-app`"));
 
     let project_dir = tmp.path().join(project_name);
     assert!(project_dir.join("Kargo.toml").is_file());
@@ -31,12 +33,8 @@ fn new_jvm_project() {
     assert!(!project_dir.join("local.properties").exists());
     assert!(project_dir.join("src/main/kotlin").is_dir());
     assert!(project_dir.join("src/test/kotlin").is_dir());
-    assert!(project_dir
-        .join("src/main/kotlin/com/example/Main.kt")
-        .is_file());
-    assert!(project_dir
-        .join("src/test/kotlin/com/example/MainTest.kt")
-        .is_file());
+    assert!(project_dir.join("src/main/kotlin/com/example/Main.kt").is_file());
+    assert!(project_dir.join("src/test/kotlin/com/example/MainTest.kt").is_file());
 
     let manifest = fs::read_to_string(project_dir.join("Kargo.toml")).unwrap();
     assert!(manifest.contains(&format!("name = \"{project_name}\"")));
@@ -48,8 +46,7 @@ fn new_jvm_project() {
         "kotlin-test = \"org.jetbrains.kotlin:kotlin-test:{DEFAULT_KOTLIN_VERSION}\""
     )));
 
-    let main_kt =
-        fs::read_to_string(project_dir.join("src/main/kotlin/com/example/Main.kt")).unwrap();
+    let main_kt = fs::read_to_string(project_dir.join("src/main/kotlin/com/example/Main.kt")).unwrap();
     assert!(main_kt.contains("fun main()"));
     assert!(main_kt.contains(project_name));
 }
@@ -73,21 +70,13 @@ fn new_kmp_project() {
     assert!(project_dir.join("src/jvmTest/kotlin").is_dir());
     assert!(project_dir.join("src/iosMain/kotlin").is_dir());
     assert!(project_dir.join("src/iosTest/kotlin").is_dir());
-    assert!(project_dir
-        .join("src/commonMain/kotlin/Greeting.kt")
-        .is_file());
+    assert!(project_dir.join("src/commonMain/kotlin/Greeting.kt").is_file());
 
     let manifest = fs::read_to_string(project_dir.join("Kargo.toml")).unwrap();
     assert!(manifest.contains("ios-arm64"));
     assert!(manifest.contains("ios-simulator-arm64"));
-    assert!(
-        !manifest.contains("[compose]"),
-        "kmp should not enable compose"
-    );
-    assert!(
-        !manifest.contains("android"),
-        "kmp should not include android target"
-    );
+    assert!(!manifest.contains("[compose]"), "kmp should not enable compose");
+    assert!(!manifest.contains("android"), "kmp should not include android target");
 }
 
 #[test]
@@ -137,9 +126,7 @@ fn new_android_project() {
     assert!(project_dir.join("src/main/res").is_dir());
     assert!(project_dir.join("src/test/kotlin").is_dir());
     assert!(project_dir.join("src/main/AndroidManifest.xml").is_file());
-    assert!(project_dir
-        .join("src/main/kotlin/MainActivity.kt")
-        .is_file());
+    assert!(project_dir.join("src/main/kotlin/MainActivity.kt").is_file());
 
     let manifest = fs::read_to_string(project_dir.join("Kargo.toml")).unwrap();
     assert!(manifest.contains("[targets.android]"));
@@ -227,8 +214,7 @@ fn new_manifest_is_parseable() {
         .assert()
         .success();
 
-    let manifest_content =
-        fs::read_to_string(tmp.path().join(project_name).join("Kargo.toml")).unwrap();
+    let manifest_content = fs::read_to_string(tmp.path().join(project_name).join("Kargo.toml")).unwrap();
     let manifest = kargo_core::manifest::Manifest::parse_toml(&manifest_content);
     assert!(manifest.is_ok(), "Generated Kargo.toml should be parseable");
 }
@@ -263,10 +249,7 @@ fn init_creates_only_core_files() {
     );
 
     let manifest = fs::read_to_string(project_dir.join("Kargo.toml")).unwrap();
-    assert!(
-        manifest.contains("ios-arm64"),
-        "manifest should use kmp template"
-    );
+    assert!(manifest.contains("ios-arm64"), "manifest should use kmp template");
 }
 
 #[test]
@@ -276,11 +259,7 @@ fn init_does_not_overwrite_existing_files() {
     fs::create_dir(&project_dir).unwrap();
     fs::write(project_dir.join(".gitignore"), "my-custom-ignores\n").unwrap();
 
-    kargo_cmd()
-        .current_dir(&project_dir)
-        .args(["init"])
-        .assert()
-        .success();
+    kargo_cmd().current_dir(&project_dir).args(["init"]).assert().success();
 
     let gitignore = fs::read_to_string(project_dir.join(".gitignore")).unwrap();
     assert_eq!(
@@ -302,8 +281,7 @@ fn all_templates_produce_parseable_manifests() {
             .assert()
             .success();
 
-        let manifest_content =
-            fs::read_to_string(tmp.path().join(&project_name).join("Kargo.toml")).unwrap();
+        let manifest_content = fs::read_to_string(tmp.path().join(&project_name).join("Kargo.toml")).unwrap();
         let result = kargo_core::manifest::Manifest::parse_toml(&manifest_content);
         assert!(
             result.is_ok(),

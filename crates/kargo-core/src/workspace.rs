@@ -1,3 +1,5 @@
+//! Workspaces: the root manifest, its member packages, and when a workspace counts as virtual.
+
 use std::path::PathBuf;
 
 use crate::package::Package;
@@ -5,7 +7,9 @@ use crate::package::Package;
 /// A Kargo workspace: a root manifest with member packages.
 #[derive(Debug, Clone)]
 pub struct Workspace {
+    /// The directory holding the workspace root manifest.
     pub root_dir: PathBuf,
+    /// The member packages.
     pub members: Vec<Package>,
 }
 

@@ -1,5 +1,8 @@
 //! Toolchain management operations: install, list, remove, use, path.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::path::PathBuf;
 
 use miette::Result;
@@ -17,6 +20,8 @@ fn try_load_project_manifest() -> Option<Manifest> {
     Manifest::from_path(&manifest_dir.join("Kargo.toml")).ok()
 }
 
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::cognitive_complexity, clippy::too_many_lines)]
 pub async fn cmd_install(
     version_str: Option<&str>,
     jdk_version: Option<&str>,
@@ -45,12 +50,9 @@ pub async fn cmd_install(
     }
 
     if let Some(ver_str) = &kotlin_version {
-        let version: KotlinVersion =
-            ver_str
-                .parse()
-                .map_err(|e| kargo_util::errors::KargoError::Toolchain {
-                    message: format!("Invalid version '{ver_str}': {e}"),
-                })?;
+        let version: KotlinVersion = ver_str.parse().map_err(|e| kargo_util::errors::KargoError::Toolchain {
+            message: format!("Invalid version '{ver_str}': {e}"),
+        })?;
 
         let from = if version_str.is_some() {
             "argument"
@@ -125,14 +127,9 @@ pub async fn cmd_install(
             Some(info) => {
                 ui::note(&format!("Android SDK at {}", info.home.display()));
                 if sdk::has_platform(&info, compile_sdk) {
-                    ui::note(&format!(
-                        "android-{compile_sdk} already installed (from {from})"
-                    ));
+                    ui::note(&format!("android-{compile_sdk} already installed (from {from})"));
                 } else {
-                    ui::status(
-                        "Installing",
-                        &format!("android-{compile_sdk} (from {from})"),
-                    );
+                    ui::status("Installing", &format!("android-{compile_sdk} (from {from})"));
                     sdk::ensure_android_components(&info, compile_sdk)?;
                 }
             }
@@ -163,11 +160,7 @@ pub fn cmd_list() -> Result<()> {
 
     ui::data("Installed Kotlin toolchains:");
     for v in &versions {
-        let marker = if Some(v) == default.as_ref() {
-            " (default)"
-        } else {
-            ""
-        };
+        let marker = if Some(v) == default.as_ref() { " (default)" } else { "" };
         let path = install::toolchain_dir(v);
         ui::data(&format!("  {v}{marker}  {}", path.display()));
     }
@@ -193,21 +186,14 @@ pub fn cmd_list() -> Result<()> {
             ui::data(&format!("  Platforms: {}", platforms.join(", ")));
         }
         if !android.installed_build_tools.is_empty() {
-            ui::data(&format!(
-                "  Build tools: {}",
-                android.installed_build_tools.join(", ")
-            ));
+            ui::data(&format!("  Build tools: {}", android.installed_build_tools.join(", ")));
         }
     }
 
     Ok(())
 }
 
-pub fn cmd_remove(
-    version_str: Option<&str>,
-    jdk_version: Option<&str>,
-    android: bool,
-) -> Result<()> {
+pub fn cmd_remove(version_str: Option<&str>, jdk_version: Option<&str>, android: bool) -> Result<()> {
     if version_str.is_none() && jdk_version.is_none() && !android {
         return Err(kargo_util::errors::KargoError::Usage {
             message: "Nothing to remove: name a Kotlin version, or pass an SDK flag".to_string(),
@@ -220,11 +206,9 @@ pub fn cmd_remove(
     }
 
     if let Some(ver) = version_str {
-        let version: KotlinVersion =
-            ver.parse()
-                .map_err(|e| kargo_util::errors::KargoError::Toolchain {
-                    message: format!("Invalid version '{ver}': {e}"),
-                })?;
+        let version: KotlinVersion = ver.parse().map_err(|e| kargo_util::errors::KargoError::Toolchain {
+            message: format!("Invalid version '{ver}': {e}"),
+        })?;
 
         let is_default = install::get_default().as_ref() == Some(&version);
         install::uninstall_kotlin(&version)?;
@@ -243,10 +227,7 @@ pub fn cmd_remove(
         let dir = sdk::managed_android_sdk_dir();
         if dir.is_dir() {
             std::fs::remove_dir_all(&dir).map_err(kargo_util::errors::KargoError::Io)?;
-            ui::status(
-                "Removed",
-                &format!("managed Android SDK at {}", dir.display()),
-            );
+            ui::status("Removed", &format!("managed Android SDK at {}", dir.display()));
         } else {
             ui::status_warn(
                 "Warning",
@@ -262,12 +243,11 @@ pub fn cmd_remove(
 }
 
 pub async fn cmd_use(version_str: &str) -> Result<()> {
-    let version: KotlinVersion =
-        version_str
-            .parse()
-            .map_err(|e| kargo_util::errors::KargoError::Toolchain {
-                message: format!("Invalid version '{version_str}': {e}"),
-            })?;
+    let version: KotlinVersion = version_str
+        .parse()
+        .map_err(|e| kargo_util::errors::KargoError::Toolchain {
+            message: format!("Invalid version '{version_str}': {e}"),
+        })?;
 
     if !install::is_installed(&version) {
         ui::status("Installing", &format!("Kotlin {version}"));
@@ -287,28 +267,17 @@ pub async fn cmd_path() -> Result<PathBuf> {
 
     let cwd = std::env::current_dir().map_err(kargo_util::errors::KargoError::Io)?;
 
-    let paths = match kargo_toolchain::discovery::resolve_project_toolchain(
-        &cwd,
-        config.toolchain.auto_download,
-        mirror,
-    )
-    .await
-    {
-        Ok(p) => p,
-        Err(_) => {
-            let default = install::get_default().ok_or_else(|| {
-                kargo_util::errors::KargoError::Toolchain {
+    let paths =
+        match kargo_toolchain::discovery::resolve_project_toolchain(&cwd, config.toolchain.auto_download, mirror).await
+        {
+            Ok(p) => p,
+            Err(_) => {
+                let default = install::get_default().ok_or_else(|| kargo_util::errors::KargoError::Toolchain {
                     message: "No Kargo project found and no default toolchain set".to_string(),
-                }
-            })?;
-            kargo_toolchain::discovery::resolve_toolchain(
-                &default,
-                config.toolchain.auto_download,
-                mirror,
-            )
-            .await?
-        }
-    };
+                })?;
+                kargo_toolchain::discovery::resolve_toolchain(&default, config.toolchain.auto_download, mirror).await?
+            }
+        };
 
     Ok(paths.home)
 }
@@ -357,8 +326,7 @@ mod tests {
 
     #[test]
     fn cmd_remove_with_no_arguments_is_a_usage_error() {
-        let err = cmd_remove(None, None, false)
-            .expect_err("`kargo toolchain remove` on its own cannot guess a target");
+        let err = cmd_remove(None, None, false).expect_err("`kargo toolchain remove` on its own cannot guess a target");
         let msg = format!("{err:?}");
 
         assert!(

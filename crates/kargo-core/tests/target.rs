@@ -1,3 +1,5 @@
+//! `KotlinTarget` parsing and the target-family predicates.
+
 use kargo_core::target::KotlinTarget;
 
 #[test]
@@ -7,18 +9,12 @@ fn from_str_jvm() {
 
 #[test]
 fn from_str_ios_arm64() {
-    assert_eq!(
-        KotlinTarget::parse("ios-arm64"),
-        Some(KotlinTarget::IosArm64)
-    );
+    assert_eq!(KotlinTarget::parse("ios-arm64"), Some(KotlinTarget::IosArm64));
 }
 
 #[test]
 fn from_str_ios_arm64_camel_case() {
-    assert_eq!(
-        KotlinTarget::parse("iosArm64"),
-        Some(KotlinTarget::IosArm64)
-    );
+    assert_eq!(KotlinTarget::parse("iosArm64"), Some(KotlinTarget::IosArm64));
 }
 
 #[test]
@@ -133,11 +129,7 @@ const NAMES: &[(KotlinTarget, &str, &str)] = &[
         "android-native-arm64",
         "androidNativeArm64",
     ),
-    (
-        KotlinTarget::AndroidNativeX64,
-        "android-native-x64",
-        "androidNativeX64",
-    ),
+    (KotlinTarget::AndroidNativeX64, "android-native-x64", "androidNativeX64"),
 ];
 
 // Adding a variant stops this compiling, which is the reminder that NAMES above

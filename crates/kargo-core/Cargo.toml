@@ -5,13 +5,15 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
 
 [dependencies]
 kargo-util.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 toml.workspace = true
-toml_edit.workspace = true
 semver.workspace = true
 thiserror.workspace = true
 miette.workspace = true

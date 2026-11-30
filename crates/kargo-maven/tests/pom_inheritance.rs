@@ -31,13 +31,8 @@ fn dep(group: &str, artifact: &str, version: Option<&str>) -> PomDependency {
 }
 
 fn props(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-    pairs
-        .iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect()
+    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
 }
-
-// -- apply_parent ----------------------------------------------------------
 
 #[test]
 fn a_child_inherits_the_group_and_version_it_does_not_declare() {
@@ -148,10 +143,7 @@ fn managed_entries_for_different_artifacts_both_survive() {
     child.apply_parent(&parent);
 
     assert_eq!(child.managed_version("junit", "junit"), Some("5.10.0"));
-    assert_eq!(
-        child.managed_version("org.mockito", "mockito-core"),
-        Some("5.0.0")
-    );
+    assert_eq!(child.managed_version("org.mockito", "mockito-core"), Some("5.0.0"));
 }
 
 #[test]
@@ -184,8 +176,6 @@ fn an_inherited_property_is_usable_by_interpolation() {
         "inheriting a property is only useful if interpolation then sees it"
     );
 }
-
-// -- interpolate -----------------------------------------------------------
 
 #[test]
 fn the_project_coordinates_are_available_as_properties() {
@@ -317,11 +307,7 @@ fn resolve_properties_covers_dependency_management_too() {
     let mut p = pom(Some("com.example"), "demo", Some("1.2.3"));
     p.properties = props(&[("junit.version", "5.10.0")]);
     p.dependency_management = vec![dep("org.junit", "junit-api", Some("${junit.version}"))];
-    p.dependencies = vec![dep(
-        "${project.groupId}",
-        "sibling",
-        Some("${project.version}"),
-    )];
+    p.dependencies = vec![dep("${project.groupId}", "sibling", Some("${project.version}"))];
 
     p.resolve_properties();
 

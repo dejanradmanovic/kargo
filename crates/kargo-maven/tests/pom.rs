@@ -1,3 +1,5 @@
+//! POM parsing: dependencies, scopes, properties, parents, BOM imports, exclusions and licences.
+
 use kargo_maven::pom::parse_pom;
 
 const SIMPLE_POM: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -83,10 +85,7 @@ fn dependency_management_and_bom() {
     assert_eq!(boms.len(), 1);
     assert_eq!(boms[0].artifact_id, "kotlinx-coroutines-bom");
 
-    assert_eq!(
-        pom.managed_version("com.google.guava", "guava"),
-        Some("32.0.0-jre")
-    );
+    assert_eq!(pom.managed_version("com.google.guava", "guava"), Some("32.0.0-jre"));
 }
 
 #[test]
@@ -132,10 +131,7 @@ fn exclusion_parsing() {
 </project>"#;
     let pom = parse_pom(xml).unwrap();
     assert_eq!(pom.dependencies[0].exclusions.len(), 1);
-    assert_eq!(
-        pom.dependencies[0].exclusions[0].group_id,
-        "commons-logging"
-    );
+    assert_eq!(pom.dependencies[0].exclusions[0].group_id, "commons-logging");
 }
 
 #[test]

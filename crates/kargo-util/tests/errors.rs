@@ -1,3 +1,5 @@
+//! `KargoError` display text, and the exit code each variant maps to.
+
 use kargo_util::errors::{KargoError, EXIT_NETWORK};
 
 #[test]
@@ -67,10 +69,7 @@ fn self_update_integrity_error_display() {
     let err = KargoError::SelfUpdateIntegrity {
         message: "kargo-x86_64-apple-darwin.tar.gz does not match".to_string(),
     };
-    assert_eq!(
-        err.to_string(),
-        "kargo-x86_64-apple-darwin.tar.gz does not match"
-    );
+    assert_eq!(err.to_string(), "kargo-x86_64-apple-darwin.tar.gz does not match");
 }
 
 #[test]

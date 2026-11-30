@@ -36,8 +36,7 @@ async fn the_not_implemented_error_points_at_the_status_page() {
     // miette hard-wraps the help text, so the URL cannot be matched whole.
     let rendered = format!("{err:?}");
     assert!(
-        rendered.contains("Publishing is planned")
-            && rendered.contains("dejanradmanovic.github.io"),
+        rendered.contains("Publishing is planned") && rendered.contains("dejanradmanovic.github.io"),
         "a planned feature should tell the user where to track it, got: {rendered}"
     );
 }

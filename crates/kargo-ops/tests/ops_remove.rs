@@ -1,3 +1,5 @@
+//! `kargo remove` across each manifest section, preserving the file's formatting.
+
 use kargo_ops::ops_remove::{remove_dependency, RemoveOptions};
 
 #[test]

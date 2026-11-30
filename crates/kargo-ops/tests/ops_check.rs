@@ -8,12 +8,7 @@ use std::path::PathBuf;
 use kargo_compiler::unit::{CompilationOutput, Diagnostic, DiagnosticSeverity};
 use kargo_ops::ops_check::{format_diagnostic, report};
 
-fn diagnostic(
-    severity: DiagnosticSeverity,
-    message: &str,
-    file: Option<&str>,
-    line: Option<u32>,
-) -> Diagnostic {
+fn diagnostic(severity: DiagnosticSeverity, message: &str, file: Option<&str>, line: Option<u32>) -> Diagnostic {
     Diagnostic {
         severity,
         message: message.to_string(),
@@ -95,12 +90,7 @@ fn a_diagnostic_without_a_file_has_no_location_prefix() {
 
 #[test]
 fn a_line_without_a_file_is_dropped_rather_than_printed_alone() {
-    let rendered = format_diagnostic(&diagnostic(
-        DiagnosticSeverity::Error,
-        "orphaned",
-        None,
-        Some(42),
-    ));
+    let rendered = format_diagnostic(&diagnostic(DiagnosticSeverity::Error, "orphaned", None, Some(42)));
 
     assert_eq!(
         rendered, "error: orphaned",
@@ -149,7 +139,7 @@ fn a_failed_check_reports_a_compilation_error() {
 
 #[test]
 fn a_failed_check_with_no_diagnostics_still_fails() {
-    let err = report(&output(false, vec![]))
-        .expect_err("the verdict comes from `success`, not from the diagnostic count");
+    let err =
+        report(&output(false, vec![])).expect_err("the verdict comes from `success`, not from the diagnostic count");
     assert!(err.to_string().contains("type-check failed"));
 }

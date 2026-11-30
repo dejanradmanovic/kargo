@@ -1,10 +1,15 @@
+//! Version catalogs: resolving each library entry's version, by reference or directly.
+
 use crate::manifest::CatalogConfig;
 
 /// Resolved version catalog entry with the actual version string.
 #[derive(Debug, Clone)]
 pub struct ResolvedCatalogEntry {
+    /// The Maven group id.
     pub group: String,
+    /// The Maven artifact id.
     pub artifact: String,
+    /// The version, with any `version.ref` already substituted.
     pub version: String,
 }
 

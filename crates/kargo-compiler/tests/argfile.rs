@@ -43,11 +43,7 @@ fn writing_an_argfile_returns_the_argument_that_passes_it() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nested").join("args.txt");
 
-    let arg = argfile::write(
-        &path,
-        &["-d".to_string(), "out".to_string(), "Main.kt".to_string()],
-    )
-    .unwrap();
+    let arg = argfile::write(&path, &["-d".to_string(), "out".to_string(), "Main.kt".to_string()]).unwrap();
 
     assert_eq!(arg, format!("@{}", path.display()));
     assert_eq!(
@@ -81,27 +77,19 @@ fn a_classpath_too_long_for_a_command_line_fits_in_an_argfile() {
     );
 
     let written = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(
-        written.lines().count(),
-        args.len(),
-        "no argument was dropped or split"
-    );
+    assert_eq!(written.lines().count(), args.len(), "no argument was dropped or split");
     assert!(
         written.contains("dependency-399.jar"),
         "the last classpath entry survived"
     );
-    assert!(
-        written.contains("Source199.kt"),
-        "the last source file survived"
-    );
+    assert!(written.contains("Source199.kt"), "the last source file survived");
 }
 
 #[test]
 fn a_dependency_path_with_a_space_survives_a_long_classpath() {
     let dir = tempfile::tempdir().unwrap();
     let mut unit = unit_with_many_dependencies(400, 1);
-    unit.classpath
-        .push(PathBuf::from(r"C:\Program Files\deps\extra.jar"));
+    unit.classpath.push(PathBuf::from(r"C:\Program Files\deps\extra.jar"));
 
     let sources = unit.sources.clone();
     let args = kotlinc::build_args(&unit, &sources, "17", &dir.path().join("classes"));
@@ -145,17 +133,10 @@ fn the_jvm_backend_spawns_the_launcher_with_only_an_argfile() {
         kotlinc: kargo_toolchain::discovery::launcher(&kotlin_home, "kotlinc"),
         kotlin_native: None,
     };
-    let compiler = JvmCompiler::new(
-        KotlinTarget::Jvm,
-        toolchain,
-        dir.path().join("jdk"),
-        "17".to_string(),
-    );
+    let compiler = JvmCompiler::new(KotlinTarget::Jvm, toolchain, dir.path().join("jdk"), "17".to_string());
 
-    let manifest = Manifest::parse_toml(
-        "[package]\nname = \"sample\"\nversion = \"0.1.0\"\nkotlin = \"2.2.21\"\n",
-    )
-    .unwrap();
+    let manifest =
+        Manifest::parse_toml("[package]\nname = \"sample\"\nversion = \"0.1.0\"\nkotlin = \"2.2.21\"\n").unwrap();
     let env = BuildEnv::new(
         &manifest,
         dir.path(),
@@ -204,11 +185,7 @@ fn fake_kotlinc(kotlin_home: &Path) -> PathBuf {
     let launcher = kargo_toolchain::discovery::launcher(kotlin_home, "kotlinc");
 
     if cfg!(windows) {
-        std::fs::write(
-            &launcher,
-            "@echo off\r\necho.%* > \"%~dp0command-line.txt\"\r\n",
-        )
-        .unwrap();
+        std::fs::write(&launcher, "@echo off\r\necho.%* > \"%~dp0command-line.txt\"\r\n").unwrap();
     } else {
         std::fs::write(
             &launcher,

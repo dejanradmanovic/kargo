@@ -20,11 +20,7 @@ pub trait TargetCompiler {
     fn compile(&self, unit: &CompilationUnit, env: &BuildEnv) -> miette::Result<CompilationOutput>;
 
     /// Type-check without producing permanent output artifacts.
-    fn check_only(
-        &self,
-        unit: &CompilationUnit,
-        env: &BuildEnv,
-    ) -> miette::Result<CompilationOutput>;
+    fn check_only(&self, unit: &CompilationUnit, env: &BuildEnv) -> miette::Result<CompilationOutput>;
 
     /// The target this compiler handles.
     fn target(&self) -> KotlinTarget;
@@ -60,25 +56,15 @@ impl CompilerDispatch {
 struct UnsupportedCompiler(KotlinTarget);
 
 impl TargetCompiler for UnsupportedCompiler {
-    fn compile(
-        &self,
-        _unit: &CompilationUnit,
-        _env: &BuildEnv,
-    ) -> miette::Result<CompilationOutput> {
+    fn compile(&self, _unit: &CompilationUnit, _env: &BuildEnv) -> miette::Result<CompilationOutput> {
         Err(kargo_util::errors::KargoError::NotImplemented {
             what: format!("Compilation for target {}", self.0),
-            help:
-                "JVM targets build today; see https://dejanradmanovic.github.io/kargo/status.html"
-                    .to_string(),
+            help: "JVM targets build today; see https://dejanradmanovic.github.io/kargo/status.html".to_string(),
         }
         .into())
     }
 
-    fn check_only(
-        &self,
-        _unit: &CompilationUnit,
-        _env: &BuildEnv,
-    ) -> miette::Result<CompilationOutput> {
+    fn check_only(&self, _unit: &CompilationUnit, _env: &BuildEnv) -> miette::Result<CompilationOutput> {
         Err(kargo_util::errors::KargoError::NotImplemented {
             what: format!("Type-checking for target {}", self.0),
             help: "JVM targets type-check today; see https://dejanradmanovic.github.io/kargo/status.html".to_string(),

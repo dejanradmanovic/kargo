@@ -12,12 +12,7 @@ use crate::repository::MavenRepository;
 ///
 /// Tries SHA-256 first, falls back to SHA-1, then MD5.
 /// Logs a warning if no checksum sidecar is available.
-pub async fn verify(
-    client: &Client,
-    repo: &MavenRepository,
-    file_url: &str,
-    data: &[u8],
-) -> miette::Result<()> {
+pub async fn verify(client: &Client, repo: &MavenRepository, file_url: &str, data: &[u8]) -> miette::Result<()> {
     // Try SHA-256
     let sha256_url = format!("{file_url}.sha256");
     if let Some(expected) = download::download_text(client, repo, &sha256_url).await? {
@@ -100,10 +95,7 @@ mod tests {
     #[test]
     fn sha256_computation() {
         let hash = hex_sha256(b"hello world");
-        assert_eq!(
-            hash,
-            "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
-        );
+        assert_eq!(hash, "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9");
     }
 
     #[test]

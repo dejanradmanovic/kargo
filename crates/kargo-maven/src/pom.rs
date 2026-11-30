@@ -1,5 +1,8 @@
 //! POM file parsing: dependency declarations, parent inheritance, property interpolation, BOM imports.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::collections::BTreeMap;
 
 use quick_xml::events::Event;
@@ -153,9 +156,7 @@ impl Pom {
     /// Merge a parent POM's properties and dependency management into this POM.
     pub fn apply_parent(&mut self, parent: &Pom) {
         for (k, v) in &parent.properties {
-            self.properties
-                .entry(k.clone())
-                .or_insert_with(|| v.clone());
+            self.properties.entry(k.clone()).or_insert_with(|| v.clone());
         }
         if self.group_id.is_none() {
             self.group_id = parent.effective_group_id().map(|s| s.to_string());
@@ -187,14 +188,14 @@ impl Pom {
     pub fn bom_imports(&self) -> Vec<&PomDependency> {
         self.dependency_management
             .iter()
-            .filter(|d| {
-                d.scope.as_deref() == Some("import") && d.type_.as_deref().unwrap_or("jar") == "pom"
-            })
+            .filter(|d| d.scope.as_deref() == Some("import") && d.type_.as_deref().unwrap_or("jar") == "pom")
             .collect()
     }
 }
 
 /// Parse a POM XML string into a `Pom` struct.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::cognitive_complexity, clippy::excessive_nesting, clippy::too_many_lines)]
 pub fn parse_pom(xml: &str) -> miette::Result<Pom> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
@@ -221,8 +222,7 @@ pub fn parse_pom(xml: &str) -> miette::Result<Pom> {
                 let ctx = path_context(&path);
 
                 match ctx.as_str() {
-                    "project>dependencyManagement>dependencies>dependency"
-                    | "project>dependencies>dependency" => {
+                    "project>dependencyManagement>dependencies>dependency" | "project>dependencies>dependency" => {
                         if ctx.contains("dependencyManagement") {
                             in_dep_mgmt = true;
                         }
@@ -252,10 +252,7 @@ pub fn parse_pom(xml: &str) -> miette::Result<Pom> {
                         });
                     }
                     "project>licenses>license" => {
-                        current_license = Some(PomLicense {
-                            name: None,
-                            url: None,
-                        });
+                        current_license = Some(PomLicense { name: None, url: None });
                     }
                     _ => {
                         // properties are children of <project><properties>

@@ -1,5 +1,8 @@
 //! maven-metadata.xml parsing for version discovery and SNAPSHOT resolution.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use quick_xml::events::Event;
 use quick_xml::Reader;
 

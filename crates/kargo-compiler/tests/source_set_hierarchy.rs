@@ -1,3 +1,6 @@
+//! The source-set hierarchy: a target's ancestors, and the intermediate sets a mix of targets
+//! implies.
+
 use kargo_compiler::source_set_hierarchy::SourceSetHierarchy;
 
 #[test]

@@ -1,3 +1,5 @@
+//! Manifest parsing from TOML strings: the shapes that parse, and the ones that must not.
+
 use kargo_core::manifest::Manifest;
 
 const MINIMAL_TOML: &str = r#"

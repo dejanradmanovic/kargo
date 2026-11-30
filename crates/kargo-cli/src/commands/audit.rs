@@ -37,11 +37,7 @@ fn load_audit_ignore(manifest_path: &std::path::Path) -> Vec<String> {
     doc.get("audit")
         .and_then(|a| a.get("ignore"))
         .and_then(|i| i.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| v.as_str().map(String::from))
-                .collect()
-        })
+        .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
         .unwrap_or_default()
 }
 
@@ -64,8 +60,7 @@ mod tests {
 
     #[test]
     fn the_ignore_list_is_read_from_the_audit_section() {
-        let (_tmp, path) =
-            manifest_with("\n[audit]\nignore = [\"GHSA-1111\", \"CVE-2024-0001\"]\n");
+        let (_tmp, path) = manifest_with("\n[audit]\nignore = [\"GHSA-1111\", \"CVE-2024-0001\"]\n");
 
         assert_eq!(
             load_audit_ignore(&path),

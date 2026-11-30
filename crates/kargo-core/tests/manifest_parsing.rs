@@ -1,3 +1,5 @@
+//! Manifest parsing against the fixtures under `tests/fixtures`.
+
 use kargo_core::manifest::Manifest;
 use std::path::PathBuf;
 
@@ -83,10 +85,7 @@ fn parse_with_catalog_fixture() {
 fn parse_invalid_missing_name_fixture() {
     let path = fixtures_dir().join("invalid-missing-name.toml");
     let result = Manifest::from_path(&path);
-    assert!(
-        result.is_err(),
-        "Manifest without name should fail to parse"
-    );
+    assert!(result.is_err(), "Manifest without name should fail to parse");
 }
 
 #[test]

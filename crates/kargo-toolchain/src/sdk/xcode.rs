@@ -6,7 +6,9 @@ use std::path::PathBuf;
 /// Information about a discovered Xcode installation.
 #[derive(Debug, Clone)]
 pub struct XcodeInfo {
+    /// The active SDK path, as `xcrun --show-sdk-path` reports it.
     pub sdk_path: PathBuf,
+    /// The Xcode version, when `xcodebuild -version` could be read.
     pub version: Option<String>,
 }
 
@@ -21,20 +23,13 @@ pub fn discover_xcode() -> Option<XcodeInfo> {
     {
         use std::process::Command;
 
-        let sdk_output = Command::new("xcrun")
-            .args(["--show-sdk-path"])
-            .output()
-            .ok()?;
+        let sdk_output = Command::new("xcrun").args(["--show-sdk-path"]).output().ok()?;
 
         if !sdk_output.status.success() {
             return None;
         }
 
-        let sdk_path = PathBuf::from(
-            String::from_utf8_lossy(&sdk_output.stdout)
-                .trim()
-                .to_string(),
-        );
+        let sdk_path = PathBuf::from(String::from_utf8_lossy(&sdk_output.stdout).trim().to_string());
 
         let version = Command::new("xcodebuild")
             .arg("-version")

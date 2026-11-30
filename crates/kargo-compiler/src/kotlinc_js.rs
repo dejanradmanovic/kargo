@@ -12,22 +12,21 @@ use crate::dispatch::TargetCompiler;
 use crate::env::BuildEnv;
 use crate::unit::{CompilationOutput, CompilationUnit};
 
+/// The Kotlin/JS backend. A placeholder: it names `kotlinc-js` but every compile and check returns
+/// `NotImplemented`.
 pub struct JsCompiler {
     target: KotlinTarget,
 }
 
 impl JsCompiler {
+    /// Create a JS backend for one target.
     pub fn new(target: KotlinTarget) -> Self {
         Self { target }
     }
 }
 
 impl TargetCompiler for JsCompiler {
-    fn compile(
-        &self,
-        _unit: &CompilationUnit,
-        _env: &BuildEnv,
-    ) -> miette::Result<CompilationOutput> {
+    fn compile(&self, _unit: &CompilationUnit, _env: &BuildEnv) -> miette::Result<CompilationOutput> {
         Err(kargo_util::errors::KargoError::NotImplemented {
             what: format!("Compilation for target {}", self.target),
             help: "JVM targets build today; JS support is planned for Phase 5 (KMP)".to_string(),
@@ -35,11 +34,7 @@ impl TargetCompiler for JsCompiler {
         .into())
     }
 
-    fn check_only(
-        &self,
-        _unit: &CompilationUnit,
-        _env: &BuildEnv,
-    ) -> miette::Result<CompilationOutput> {
+    fn check_only(&self, _unit: &CompilationUnit, _env: &BuildEnv) -> miette::Result<CompilationOutput> {
         Err(kargo_util::errors::KargoError::NotImplemented {
             what: format!("Type-checking for target {}", self.target),
             help: "JVM targets type-check today; see https://dejanradmanovic.github.io/kargo/status.html".to_string(),

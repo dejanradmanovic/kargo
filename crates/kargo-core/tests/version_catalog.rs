@@ -1,3 +1,5 @@
+//! Version catalog resolution, by version reference and by direct version.
+
 use kargo_core::manifest::{CatalogConfig, CatalogLibrary};
 use kargo_core::version_catalog::resolve_catalog;
 use std::collections::BTreeMap;

@@ -1,3 +1,5 @@
+//! Workspace membership, and when a workspace counts as virtual.
+
 use kargo_core::manifest::Manifest;
 use kargo_core::package::Package;
 use kargo_core::workspace::Workspace;

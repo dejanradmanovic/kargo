@@ -1,3 +1,5 @@
+//! Cryptographic hashing: SHA-256 over bytes and files, and checksum lookup in a sums file.
+
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::Path;

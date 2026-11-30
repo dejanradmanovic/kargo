@@ -6,6 +6,7 @@
 //! configuration, and local properties.
 //!
 //! This crate is intentionally free of async code and network I/O.
+#![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic_in_result_fn)]
 
 pub mod config;
 pub mod defaults;

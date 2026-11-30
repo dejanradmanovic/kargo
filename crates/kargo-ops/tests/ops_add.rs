@@ -1,3 +1,6 @@
+//! `kargo add` writing into each manifest section, and the failures that leave the file
+//! untouched.
+
 use kargo_ops::ops_add::{add_dependency, AddOptions};
 
 #[test]

@@ -1,3 +1,5 @@
+//! `Package` accessors and the directories it resolves against its root.
+
 use std::path::{Path, PathBuf};
 
 use kargo_core::manifest::Manifest;

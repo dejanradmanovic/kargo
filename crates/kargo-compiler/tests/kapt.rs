@@ -1,3 +1,5 @@
+//! KAPT output paths, generated-Java detection and the processor label.
+
 mod support;
 
 use std::path::Path;
@@ -15,8 +17,6 @@ fn processor(kind: ProcessorKind, name: &str) -> ProcessorInfo {
         kind,
     }
 }
-
-// -- KaptPaths -------------------------------------------------------------
 
 #[test]
 fn kapt_paths_sit_under_the_targets_generated_kapt_directory() {
@@ -52,8 +52,6 @@ fn kapt_paths_are_per_target() {
     );
 }
 
-// -- walkdir_has_java ------------------------------------------------------
-
 #[test]
 fn a_directory_with_a_generated_java_file_has_java() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -69,10 +67,7 @@ fn a_directory_with_a_generated_java_file_has_java() {
 fn a_nested_generated_java_file_is_found() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     write(
-        &tmp.path()
-            .join("com")
-            .join("example")
-            .join("DaggerApp.java"),
+        &tmp.path().join("com").join("example").join("DaggerApp.java"),
         "class DaggerApp {}",
     );
 
@@ -110,8 +105,6 @@ fn a_missing_directory_has_no_java() {
         "a processor that generated nothing leaves no directory, which is not an error"
     );
 }
-
-// -- kapt_processor_label --------------------------------------------------
 
 #[test]
 fn the_label_names_only_the_kapt_processors() {

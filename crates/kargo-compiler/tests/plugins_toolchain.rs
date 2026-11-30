@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use kargo_compiler::plugins::{
-    self, detect_processors, ensure_ksp_toolchain, ensure_maven_jar, is_ksp2, resolve_ksp_version,
-    KspToolchain, ProcessorKind,
+    self, detect_processors, ensure_ksp_toolchain, ensure_maven_jar, is_ksp2, resolve_ksp_version, KspToolchain,
+    ProcessorKind,
 };
 use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
@@ -37,8 +37,6 @@ fn seed_jar(cache: &LocalCache, group: &str, artifact: &str, version: &str) -> P
         .expect("the temp cache is writable")
 }
 
-// -- detect_processors -----------------------------------------------------
-
 #[test]
 fn processors_are_detected_from_both_sections() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -50,19 +48,13 @@ fn processors_are_detected_from_both_sections() {
     let processors = detect_processors(&m, &cache(tmp.path()));
 
     assert_eq!(processors.len(), 2, "{processors:?}");
-    let room = processors
-        .iter()
-        .find(|p| p.name == "room")
-        .expect("the ksp entry");
+    let room = processors.iter().find(|p| p.name == "room").expect("the ksp entry");
     assert_eq!(room.kind, ProcessorKind::Ksp);
     assert_eq!(room.group, "androidx.room");
     assert_eq!(room.artifact, "room-compiler");
     assert_eq!(room.version, "2.6.1");
 
-    let dagger = processors
-        .iter()
-        .find(|p| p.name == "dagger")
-        .expect("the kapt entry");
+    let dagger = processors.iter().find(|p| p.name == "dagger").expect("the kapt entry");
     assert_eq!(
         dagger.kind,
         ProcessorKind::Kapt,
@@ -120,8 +112,6 @@ fn a_manifest_with_no_processor_sections_detects_none() {
     assert!(detect_processors(&manifest(""), &cache(tmp.path())).is_empty());
 }
 
-// -- ensure_maven_jar ------------------------------------------------------
-
 #[tokio::test]
 async fn a_cached_jar_is_returned_without_a_download() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -139,8 +129,6 @@ async fn a_cached_jar_is_returned_without_a_download() {
     );
 }
 
-// -- KSP version classification -------------------------------------------
-
 #[test]
 fn a_two_part_version_is_ksp1_and_a_plain_one_is_ksp2() {
     assert!(
@@ -148,10 +136,7 @@ fn a_two_part_version_is_ksp1_and_a_plain_one_is_ksp2() {
         "a `kotlin-ksp` compound version is a KSP1 release"
     );
     assert!(is_ksp2("2.3.6"), "KSP2 versions track Kotlin from 2.3");
-    assert!(
-        !is_ksp2("2.2.0"),
-        "below 2.3 there is no KSP2 release to use"
-    );
+    assert!(!is_ksp2("2.2.0"), "below 2.3 there is no KSP2 release to use");
 }
 
 #[test]
@@ -162,15 +147,16 @@ fn the_ksp_version_falls_back_to_the_kotlin_version() {
         "with no ksp-version declared, the compiler version is the best guess"
     );
     assert_eq!(
-        resolve_ksp_version(&Manifest::parse_toml(
-            "[package]\nname = \"d\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\nksp-version = \"2.3.6\"\n"
-        ).unwrap()),
+        resolve_ksp_version(
+            &Manifest::parse_toml(
+                "[package]\nname = \"d\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\nksp-version = \"2.3.6\"\n"
+            )
+            .unwrap()
+        ),
         "2.3.6",
         "an explicit ksp-version wins"
     );
 }
-
-// -- KSP1 toolchain resolution --------------------------------------------
 
 #[tokio::test]
 async fn a_cached_ksp1_toolchain_resolves_to_its_two_jars() {
@@ -185,10 +171,7 @@ async fn a_cached_ksp1_toolchain_resolves_to_its_two_jars() {
         .expect("a complete KSP1 toolchain");
 
     match toolchain {
-        KspToolchain::Ksp1 {
-            cmdline_jar,
-            api_jar,
-        } => {
+        KspToolchain::Ksp1 { cmdline_jar, api_jar } => {
             assert_eq!(cmdline_jar, cmdline);
             assert_eq!(
                 api_jar, api,

@@ -50,12 +50,7 @@ fn install_error_handler() {
 
     // Fails only if a hook is already set, which cannot happen here.
     let _ = miette::set_hook(Box::new(move |_| {
-        Box::new(
-            miette::MietteHandlerOpts::new()
-                .color(color)
-                .unicode(unicode)
-                .build(),
-        )
+        Box::new(miette::MietteHandlerOpts::new().color(color).unicode(unicode).build())
     }));
 }
 

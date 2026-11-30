@@ -43,17 +43,15 @@ impl KaptPaths {
 }
 
 /// Run the KAPT pass. Returns whether any processor generated sources.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::cognitive_complexity, clippy::too_many_lines)]
 pub fn run_kapt_pass(
     ap: &super::ApContext<'_>,
     profile: &kargo_core::profile::Profile,
     kapt_options: &BTreeMap<String, String>,
     java_target: &str,
 ) -> miette::Result<bool> {
-    let kapt_procs: Vec<&ProcessorInfo> = ap
-        .processors
-        .iter()
-        .filter(|p| p.kind == ProcessorKind::Kapt)
-        .collect();
+    let kapt_procs: Vec<&ProcessorInfo> = ap.processors.iter().filter(|p| p.kind == ProcessorKind::Kapt).collect();
 
     if kapt_procs.is_empty() {
         return Ok(false);
@@ -68,10 +66,7 @@ pub fn run_kapt_pass(
         return Ok(false);
     }
 
-    let kapt_plugin_jar = ap
-        .kotlin_home
-        .join("lib")
-        .join("kotlin-annotation-processing.jar");
+    let kapt_plugin_jar = ap.kotlin_home.join("lib").join("kotlin-annotation-processing.jar");
     if !kapt_plugin_jar.is_file() {
         return Err(KargoError::MissingTool {
             tool: "KAPT plugin JAR".to_string(),
@@ -157,20 +152,14 @@ pub fn run_kapt_pass(
 
     if !ap.library_jars.is_empty() {
         args.push("-classpath".to_string());
-        args.push(classpath_string_with_stdlib(
-            ap.library_jars,
-            ap.kotlin_home,
-        ));
+        args.push(classpath_string_with_stdlib(ap.library_jars, ap.kotlin_home));
     }
 
     // `stubsAndApt` stops before code generation, so nothing the build uses
     // lands here. kotlinc still insists on an output destination.
     let throwaway = ap.generated_dir.join("kapt").join("kapt_classes");
     if let Err(e) = std::fs::create_dir_all(&throwaway) {
-        tracing::warn!(
-            "Failed to create KAPT throwaway directory {}: {e}",
-            throwaway.display()
-        );
+        tracing::warn!("Failed to create KAPT throwaway directory {}: {e}", throwaway.display());
     }
     args.push("-d".to_string());
     args.push(throwaway.to_string_lossy().to_string());
@@ -203,10 +192,7 @@ pub fn run_kapt_pass(
     let combined = format!("{stdout_text}\n{stderr_text}");
 
     if let Err(e) = std::fs::remove_dir_all(&throwaway) {
-        tracing::warn!(
-            "Failed to remove KAPT throwaway directory {}: {e}",
-            throwaway.display()
-        );
+        tracing::warn!("Failed to remove KAPT throwaway directory {}: {e}", throwaway.display());
     }
 
     if !output.status.success() {
@@ -223,9 +209,7 @@ pub fn run_kapt_pass(
     Ok(paths.sources.is_dir() && walkdir_has_java(&paths.sources))
 }
 
-// ---------------------------------------------------------------------------
 // Helpers
-// ---------------------------------------------------------------------------
 
 fn plugin_option(key: &str, value: &str) -> String {
     format!("-P=plugin:{KAPT_PLUGIN_ID}:{key}={value}")
@@ -242,9 +226,7 @@ fn discover_processor_classes(jars: &[PathBuf]) -> Vec<(String, PathBuf)> {
         let Ok(mut archive) = zip::ZipArchive::new(file) else {
             continue;
         };
-        let Ok(mut entry) =
-            archive.by_name("META-INF/services/javax.annotation.processing.Processor")
-        else {
+        let Ok(mut entry) = archive.by_name("META-INF/services/javax.annotation.processing.Processor") else {
             continue;
         };
         let mut buf = String::new();
@@ -298,9 +280,7 @@ fn processor_error_summary(output: &str) -> Option<String> {
             continue;
         }
 
-        if exception.is_none()
-            && (line.contains("An exception occurred") || line.contains("error while processing"))
-        {
+        if exception.is_none() && (line.contains("An exception occurred") || line.contains("error while processing")) {
             exception = Some(truncate(line.trim_start_matches("e: ").trim()));
         }
 
@@ -332,10 +312,7 @@ fn attribute(
     processor_classes: &[(String, PathBuf)],
 ) -> String {
     // A bracket tag names its processor: `[Dagger/MissingBinding]`.
-    if let Some(tag) = summary
-        .strip_prefix('[')
-        .and_then(|rest| rest.split([']', '/']).next())
-    {
+    if let Some(tag) = summary.strip_prefix('[').and_then(|rest| rest.split([']', '/']).next()) {
         if let Some(found) = processors.iter().find(|p| matches_token(p, tag)) {
             return describe(found);
         }
@@ -356,16 +333,8 @@ fn attribute(
     let haystack = summary.to_ascii_lowercase();
     let mut best: Option<(usize, &&ProcessorInfo)> = None;
     for processor in processors {
-        let group_tail = processor
-            .group
-            .rsplit('.')
-            .next()
-            .unwrap_or(&processor.group);
-        for token in [
-            processor.name.as_str(),
-            processor.artifact.as_str(),
-            group_tail,
-        ] {
+        let group_tail = processor.group.rsplit('.').next().unwrap_or(&processor.group);
+        for token in [processor.name.as_str(), processor.artifact.as_str(), group_tail] {
             let token = token.to_ascii_lowercase();
             if token.len() < 4 || !haystack.contains(&token) {
                 continue;
@@ -382,11 +351,7 @@ fn attribute(
     // Nothing points at one of them; the candidates still beat no name at all.
     match processors {
         [only] => describe(only),
-        many => many
-            .iter()
-            .map(|p| describe(p))
-            .collect::<Vec<_>>()
-            .join(", "),
+        many => many.iter().map(|p| describe(p)).collect::<Vec<_>>().join(", "),
     }
 }
 
@@ -408,8 +373,7 @@ fn unloadable_processor(
     let class = detail.split(':').next().unwrap_or(detail).trim();
 
     Some(KargoError::AnnotationProcessing {
-        processor: owner_of_class(class, processors, processor_classes)
-            .unwrap_or_else(|| class.to_string()),
+        processor: owner_of_class(class, processors, processor_classes).unwrap_or_else(|| class.to_string()),
         message: format!("could not load the processor class ({detail})"),
     })
 }
@@ -475,6 +439,8 @@ fn truncate(line: &str) -> String {
     format!("{kept}…")
 }
 
+/// Whether `dir` holds a `.java` file at any depth. KAPT only needs a javac pass when it generated
+/// Java.
 pub fn walkdir_has_java(dir: &std::path::Path) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return false;
@@ -511,11 +477,7 @@ mod tests {
     }
 
     fn metadata() -> ProcessorInfo {
-        processor(
-            "kotlin-metadata-jvm",
-            "org.jetbrains.kotlin",
-            "kotlin-metadata-jvm",
-        )
+        processor("kotlin-metadata-jvm", "org.jetbrains.kotlin", "kotlin-metadata-jvm")
     }
 
     #[test]
@@ -587,10 +549,7 @@ mod tests {
         let output = "error: error: Processor option -Adagger.fastInit may only have ENABLED\n";
         match classify_failure(output, &[&dagger, &metadata], &[]) {
             KargoError::AnnotationProcessing { processor, .. } => {
-                assert_eq!(
-                    processor,
-                    "dagger-compiler (com.google.dagger:dagger-compiler:1.0.0)"
-                );
+                assert_eq!(processor, "dagger-compiler (com.google.dagger:dagger-compiler:1.0.0)");
             }
             other => panic!("expected an annotation processing failure, got {other:?}"),
         }
@@ -620,18 +579,12 @@ mod tests {
         let output = "warning: [kapt] Can't load annotation processor class \
                       dagger.internal.codegen.ComponentProcessor: kotlin/jvm/functions/Function1\n";
 
-        let err = unloadable_processor(output, &[&dagger], &classes)
-            .expect("an unloadable processor should fail the build");
+        let err =
+            unloadable_processor(output, &[&dagger], &classes).expect("an unloadable processor should fail the build");
         match err {
             KargoError::AnnotationProcessing { processor, message } => {
-                assert_eq!(
-                    processor,
-                    "dagger-compiler (com.google.dagger:dagger-compiler:1.0.0)"
-                );
-                assert!(
-                    message.contains("kotlin/jvm/functions/Function1"),
-                    "{message}"
-                );
+                assert_eq!(processor, "dagger-compiler (com.google.dagger:dagger-compiler:1.0.0)");
+                assert!(message.contains("kotlin/jvm/functions/Function1"), "{message}");
             }
             other => panic!("expected an annotation processing failure, got {other:?}"),
         }
@@ -656,11 +609,7 @@ mod tests {
     fn a_long_summary_is_truncated() {
         let long = "x".repeat(400);
         let truncated = truncate(&long);
-        assert_eq!(
-            truncated.chars().count(),
-            201,
-            "200 characters plus an ellipsis"
-        );
+        assert_eq!(truncated.chars().count(), 201, "200 characters plus an ellipsis");
         assert!(truncated.ends_with('…'));
     }
 
@@ -668,8 +617,6 @@ mod tests {
     fn a_short_summary_is_left_alone() {
         assert_eq!(truncate("already short"), "already short");
     }
-
-    // -- processor_error_summary ------------------------------------------
 
     #[test]
     fn the_summary_prefers_a_tag_over_an_exception() {
@@ -712,10 +659,7 @@ mod tests {
         // processor's text is what follows the final `error: `.
         let output = "error: /src/A.java:3: error: the processor's own words\n";
 
-        assert_eq!(
-            processor_error_summary(output).unwrap(),
-            "the processor's own words"
-        );
+        assert_eq!(processor_error_summary(output).unwrap(), "the processor's own words");
     }
 
     #[test]
@@ -732,8 +676,6 @@ mod tests {
 
         assert_eq!(processor_error_summary(output).unwrap(), "the real one");
     }
-
-    // -- matches_token ----------------------------------------------------
 
     #[test]
     fn a_token_matches_a_processors_name_artifact_or_group() {
@@ -763,8 +705,6 @@ mod tests {
         assert!(!matches_token(&dagger, "   "));
     }
 
-    // -- owner_of_class ---------------------------------------------------
-
     #[test]
     fn a_processor_class_is_traced_back_through_its_jar() {
         let dagger = dagger();
@@ -774,11 +714,7 @@ mod tests {
         )];
 
         assert_eq!(
-            owner_of_class(
-                "dagger.internal.codegen.ComponentProcessor",
-                &[&dagger],
-                &classes
-            ),
+            owner_of_class("dagger.internal.codegen.ComponentProcessor", &[&dagger], &classes),
             Some("dagger-compiler (com.google.dagger:dagger-compiler:1.0.0)".to_string())
         );
     }
@@ -809,8 +745,6 @@ mod tests {
         );
     }
 
-    // -- discover_processor_classes ---------------------------------------
-
     /// Write a JAR declaring `classes` through the service-loader file kapt reads.
     fn jar_declaring(path: &std::path::Path, services: Option<&str>) {
         use std::io::Write;
@@ -824,11 +758,8 @@ mod tests {
             .expect("a zip entry can be started");
         zip.write_all(b"Manifest-Version: 1.0\n").expect("writable");
         if let Some(services) = services {
-            zip.start_file(
-                "META-INF/services/javax.annotation.processing.Processor",
-                options,
-            )
-            .expect("a zip entry can be started");
+            zip.start_file("META-INF/services/javax.annotation.processing.Processor", options)
+                .expect("a zip entry can be started");
             zip.write_all(services.as_bytes()).expect("writable");
         }
         zip.finish().expect("the zip can be finalised");
@@ -853,10 +784,7 @@ mod tests {
         assert_eq!(
             classes,
             vec![
-                (
-                    "dagger.internal.codegen.ComponentProcessor".to_string(),
-                    jar.clone()
-                ),
+                ("dagger.internal.codegen.ComponentProcessor".to_string(), jar.clone()),
                 ("dagger.internal.codegen.ModuleProcessor".to_string(), jar),
             ],
             "comments and blank lines are not class names"
@@ -895,10 +823,7 @@ mod tests {
         let first = tmp.path().join("dagger-compiler-2.51.jar");
         let second = tmp.path().join("auto-value-1.10.jar");
         jar_declaring(&first, Some("dagger.internal.codegen.ComponentProcessor\n"));
-        jar_declaring(
-            &second,
-            Some("com.google.auto.value.processor.AutoValueProcessor\n"),
-        );
+        jar_declaring(&second, Some("com.google.auto.value.processor.AutoValueProcessor\n"));
 
         let classes = discover_processor_classes(&[first.clone(), second.clone()]);
 
@@ -910,8 +835,6 @@ mod tests {
              the wrong processor"
         );
     }
-
-    // -- attribute, through classify_failure -------------------------------
 
     #[test]
     fn a_stack_trace_attributes_the_failure_to_the_processor_that_threw() {

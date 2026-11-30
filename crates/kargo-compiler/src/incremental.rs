@@ -49,8 +49,8 @@ pub fn check(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> Inc
     let current_settings = fingerprint::settings_hash(unit, kotlin_version);
     if let Some((stored_mtime, stored_count)) = fingerprint::load_mtime(fp_dir, &unit.name) {
         let count_matches = stored_count == 0 || current_count == stored_count;
-        let settings_match = fingerprint::load_settings(fp_dir, &unit.name)
-            .is_some_and(|stored| stored == current_settings);
+        let settings_match =
+            fingerprint::load_settings(fp_dir, &unit.name).is_some_and(|stored| stored == current_settings);
         if current_mtime <= stored_mtime
             && count_matches
             && settings_match
@@ -93,16 +93,10 @@ pub fn mark_complete(
     fingerprint::save(fp_dir, unit_name, fp)?;
     let mtime = fingerprint::max_mtime(unit);
     fingerprint::save_mtime(fp_dir, unit_name, mtime, unit.sources.len())?;
-    fingerprint::save_settings(
-        fp_dir,
-        unit_name,
-        &fingerprint::settings_hash(unit, kotlin_version),
-    )?;
+    fingerprint::save_settings(fp_dir, unit_name, &fingerprint::settings_hash(unit, kotlin_version))?;
     Ok(())
 }
 
 fn dir_is_empty(dir: &Path) -> bool {
-    std::fs::read_dir(dir)
-        .map(|mut rd| rd.next().is_none())
-        .unwrap_or(true)
+    std::fs::read_dir(dir).map(|mut rd| rd.next().is_none()).unwrap_or(true)
 }

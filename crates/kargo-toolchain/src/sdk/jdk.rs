@@ -1,5 +1,8 @@
 //! JDK discovery, installation, and management.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::fmt;
 use std::fs;
 use std::io::IsTerminal;
@@ -217,10 +220,7 @@ fn common_jdk_paths() -> Vec<PathBuf> {
 
     #[cfg(target_os = "windows")]
     {
-        for base in &[
-            "C:\\Program Files\\Java",
-            "C:\\Program Files\\Eclipse Adoptium",
-        ] {
+        for base in &["C:\\Program Files\\Java", "C:\\Program Files\\Eclipse Adoptium"] {
             let dir = PathBuf::from(base);
             if let Ok(entries) = fs::read_dir(&dir) {
                 for entry in entries.filter_map(|e| e.ok()) {
@@ -268,10 +268,7 @@ pub async fn prompt_and_install_jdk(java_target: &str) -> miette::Result<JdkInfo
 }
 
 /// Download and install a JDK into `~/.kargo/jdks/<dist>-<version>/`.
-pub async fn install_jdk(
-    java_version: &str,
-    distribution: JdkDistribution,
-) -> miette::Result<JdkInfo> {
+pub async fn install_jdk(java_version: &str, distribution: JdkDistribution) -> miette::Result<JdkInfo> {
     let url = jdk_download_url(java_version, distribution)?;
     install_jdk_from(&url, java_version, distribution).await
 }
@@ -281,11 +278,7 @@ pub async fn install_jdk(
 /// The URL is a parameter rather than being derived inside, so the download,
 /// extraction and flattening can be driven against a local server; nothing
 /// about them depends on the archive coming from a vendor.
-pub async fn install_jdk_from(
-    url: &str,
-    java_version: &str,
-    distribution: JdkDistribution,
-) -> miette::Result<JdkInfo> {
+pub async fn install_jdk_from(url: &str, java_version: &str, distribution: JdkDistribution) -> miette::Result<JdkInfo> {
     let dir_name = format!(
         "{}-{}",
         match distribution {
@@ -299,9 +292,7 @@ pub async fn install_jdk_from(
 
     if dest.is_dir() {
         if let Some(info) = validate_jdk(&dest) {
-            ui::note(&format!(
-                "JDK {java_version} ({distribution}) already installed"
-            ));
+            ui::note(&format!("JDK {java_version} ({distribution}) already installed"));
             return Ok(info);
         }
     }
@@ -309,11 +300,7 @@ pub async fn install_jdk_from(
     ui::status("Installing", &format!("{distribution} JDK {java_version}"));
 
     let tmp_dir = tempfile::tempdir().map_err(KargoError::Io)?;
-    let archive_name = if cfg!(windows) {
-        "jdk.zip"
-    } else {
-        "jdk.tar.gz"
-    };
+    let archive_name = if cfg!(windows) { "jdk.zip" } else { "jdk.tar.gz" };
     let archive_path = tmp_dir.path().join(archive_name);
 
     download::download_file(url, &archive_path).await?;
@@ -330,10 +317,7 @@ pub async fn install_jdk_from(
 
     match validate_jdk(&dest) {
         Some(info) => {
-            ui::status(
-                "Installed",
-                &format!("JDK {} at {}", info.version, info.home.display()),
-            );
+            ui::status("Installed", &format!("JDK {} at {}", info.version, info.home.display()));
             Ok(info)
         }
         None => Err(KargoError::Toolchain {
@@ -371,18 +355,12 @@ fn jdk_download_url(version: &str, dist: JdkDistribution) -> miette::Result<Stri
         .into());
     };
 
-    let ext = if cfg!(target_os = "windows") {
-        "zip"
-    } else {
-        "tar.gz"
-    };
+    let ext = if cfg!(target_os = "windows") { "zip" } else { "tar.gz" };
 
     match dist {
-        JdkDistribution::Temurin => {
-            Ok(format!(
-                "https://api.adoptium.net/v3/binary/latest/{version}/ga/{os}/{arch}/jdk/hotspot/normal/eclipse?project=jdk",
-            ))
-        }
+        JdkDistribution::Temurin => Ok(format!(
+            "https://api.adoptium.net/v3/binary/latest/{version}/ga/{os}/{arch}/jdk/hotspot/normal/eclipse?project=jdk",
+        )),
         JdkDistribution::Corretto => {
             let corretto_os = match os {
                 "mac" => "macosx",
@@ -437,10 +415,7 @@ pub fn remove_jdk(major_version: &str) -> miette::Result<u32> {
         if let Some(info) = validate_jdk(&path) {
             if info.version == major_version {
                 fs::remove_dir_all(&path).map_err(KargoError::Io)?;
-                ui::status(
-                    "Removed",
-                    &format!("JDK {} at {}", info.version, path.display()),
-                );
+                ui::status("Removed", &format!("JDK {} at {}", info.version, path.display()));
                 removed += 1;
             }
         }
@@ -479,10 +454,7 @@ fn flatten_jdk_dir(dir: &Path) -> miette::Result<()> {
         };
 
         if jdk_home != *dir {
-            let dir_name = dir
-                .file_name()
-                .unwrap_or(std::ffi::OsStr::new("jdk"))
-                .to_string_lossy();
+            let dir_name = dir.file_name().unwrap_or(std::ffi::OsStr::new("jdk")).to_string_lossy();
             let tmp = dir.with_file_name(format!(".kargo-jdk-flatten-{dir_name}"));
             fs::rename(dir, &tmp).map_err(KargoError::Io)?;
             fs::rename(
@@ -530,10 +502,7 @@ mod tests {
         let tool = jdk_tool(Path::new("/opt/jdk"), "javac");
         let name = tool.file_name().unwrap().to_string_lossy().to_string();
         if cfg!(windows) {
-            assert_eq!(
-                name, "javac.exe",
-                "Windows needs the suffix to exist on disk"
-            );
+            assert_eq!(name, "javac.exe", "Windows needs the suffix to exist on disk");
         } else {
             assert_eq!(name, "javac");
         }
@@ -553,10 +522,7 @@ mod tests {
             jdk_tool(&dest, "java").is_file(),
             "the java binary should sit directly under the install directory"
         );
-        assert!(
-            !nested.exists(),
-            "the wrapper directory should be gone, not duplicated"
-        );
+        assert!(!nested.exists(), "the wrapper directory should be gone, not duplicated");
     }
 
     #[test]
@@ -604,8 +570,6 @@ mod tests {
         );
     }
 
-    // -- parse_java_version ------------------------------------------------
-
     #[test]
     fn the_major_version_is_read_from_the_quoted_version_string() {
         let output = concat!(
@@ -630,10 +594,7 @@ mod tests {
 
     #[test]
     fn a_version_with_no_dot_is_taken_whole() {
-        assert_eq!(
-            parse_java_version("openjdk version \"24\"\n").as_deref(),
-            Some("24")
-        );
+        assert_eq!(parse_java_version("openjdk version \"24\"\n").as_deref(), Some("24"));
     }
 
     #[test]
@@ -666,8 +627,6 @@ mod tests {
         }
     }
 
-    // -- JdkDistribution ---------------------------------------------------
-
     #[test]
     fn each_distribution_has_its_own_name() {
         let names: Vec<String> = [
@@ -687,8 +646,6 @@ mod tests {
         );
     }
 
-    // -- jdk_download_url --------------------------------------------------
-
     /// The URL for a distribution, or `None` on a platform with no build.
     fn url_for(dist: JdkDistribution) -> Option<String> {
         jdk_download_url("21", dist).ok()
@@ -706,14 +663,8 @@ mod tests {
                 // is no URL to assert about.
                 continue;
             };
-            assert!(
-                url.starts_with("https://"),
-                "a JDK is downloaded over TLS: {url}"
-            );
-            assert!(
-                url.contains("21"),
-                "the requested version has to appear: {url}"
-            );
+            assert!(url.starts_with("https://"), "a JDK is downloaded over TLS: {url}");
+            assert!(url.contains("21"), "the requested version has to appear: {url}");
         }
     }
 

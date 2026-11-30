@@ -1,3 +1,9 @@
+//! Dependency declarations and Maven coordinates, in the short, detailed and catalog forms a
+//! manifest may use.
+
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use serde::{Deserialize, Serialize};
 
 /// A dependency specification in Kargo.toml.

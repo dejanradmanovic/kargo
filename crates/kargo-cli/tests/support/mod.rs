@@ -119,12 +119,7 @@ pub fn kargo(dir: &Path, args: &[&str]) -> Run {
 /// Run `kargo <args>` in `dir` and require it to succeed.
 pub fn kargo_ok(dir: &Path, args: &[&str]) -> Run {
     let run = kargo(dir, args);
-    assert!(
-        run.success,
-        "kargo {} failed:\n{}",
-        args.join(" "),
-        run.combined()
-    );
+    assert!(run.success, "kargo {} failed:\n{}", args.join(" "), run.combined());
     run
 }
 

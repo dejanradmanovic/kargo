@@ -1,3 +1,5 @@
+//! `kargo clean` against a populated build directory, whole and per variant.
+
 use std::path::Path;
 
 use kargo_ops::ops_clean::{clean, CleanResult};

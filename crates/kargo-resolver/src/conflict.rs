@@ -1,5 +1,8 @@
 //! Dependency conflict detection and resolution reporting.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::fmt;
 
 /// A report of all version conflicts encountered during resolution.

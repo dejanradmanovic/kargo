@@ -18,18 +18,13 @@ pub struct RemoveOptions {
 
 /// Remove a dependency from `Kargo.toml` using format-preserving edits.
 pub fn remove_dependency(manifest_path: &Path, opts: &RemoveOptions) -> miette::Result<()> {
-    let content = std::fs::read_to_string(manifest_path).map_err(|e| {
-        kargo_util::errors::KargoError::Manifest {
-            message: format!("Failed to read {}: {e}", manifest_path.display()),
-        }
+    let content = std::fs::read_to_string(manifest_path).map_err(|e| kargo_util::errors::KargoError::Manifest {
+        message: format!("Failed to read {}: {e}", manifest_path.display()),
     })?;
 
-    let mut doc: DocumentMut =
-        content
-            .parse()
-            .map_err(|e| kargo_util::errors::KargoError::Manifest {
-                message: format!("Failed to parse Kargo.toml: {e}"),
-            })?;
+    let mut doc: DocumentMut = content.parse().map_err(|e| kargo_util::errors::KargoError::Manifest {
+        message: format!("Failed to parse Kargo.toml: {e}"),
+    })?;
 
     let removed = if let Some(ref target) = opts.target {
         remove_key_at(&mut doc, &["target", target, "dependencies", &opts.name])
@@ -48,8 +43,7 @@ pub fn remove_dependency(manifest_path: &Path, opts: &RemoveOptions) -> miette::
         .into());
     }
 
-    std::fs::write(manifest_path, doc.to_string())
-        .map_err(|e| kargo_util::errors::KargoError::Io(e).into())
+    std::fs::write(manifest_path, doc.to_string()).map_err(|e| kargo_util::errors::KargoError::Io(e).into())
 }
 
 /// Navigate a TOML document path and remove the leaf key.

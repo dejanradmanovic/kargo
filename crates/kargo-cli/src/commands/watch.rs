@@ -113,15 +113,11 @@ async fn run_cycle(cwd: &Path, build_only: bool, verbose: bool) {
 /// Collect all paths that should be watched for changes.
 fn collect_watch_paths(project_dir: &Path) -> Result<Vec<PathBuf>> {
     let manifest = Manifest::from_path(&project_dir.join("Kargo.toml"))?;
-    let discovered = kargo_compiler::source_set_discovery::discover(project_dir, &manifest);
+    let discovered = kargo_ops::discover_sources(project_dir, &manifest);
 
     let mut paths = Vec::new();
 
-    for ss in discovered
-        .main_sources
-        .iter()
-        .chain(discovered.test_sources.iter())
-    {
+    for ss in discovered.main_sources.iter().chain(discovered.test_sources.iter()) {
         for dir in &ss.kotlin_dirs {
             if dir.is_dir() {
                 paths.push(dir.clone());
@@ -221,8 +217,6 @@ mod tests {
         tmp
     }
 
-    // -- is_relevant_event -------------------------------------------------
-
     #[test]
     fn a_modified_kotlin_source_is_relevant() {
         assert!(is_relevant_event(&modified(&["src/main/kotlin/Main.kt"])));
@@ -243,26 +237,14 @@ mod tests {
     #[test]
     fn an_access_event_is_ignored() {
         assert!(
-            !is_relevant_event(&event(
-                EventKind::Access(AccessKind::Any),
-                &["src/main/kotlin/Main.kt"]
-            )),
+            !is_relevant_event(&event(EventKind::Access(AccessKind::Any), &["src/main/kotlin/Main.kt"])),
             "reading a file is not a change, and editors read constantly"
         );
     }
 
     #[test]
     fn every_source_extension_the_project_compiles_is_relevant() {
-        for ext in [
-            "kt",
-            "java",
-            "toml",
-            "properties",
-            "xml",
-            "json",
-            "yaml",
-            "yml",
-        ] {
+        for ext in ["kt", "java", "toml", "properties", "xml", "json", "yaml", "yml"] {
             let path = format!("src/main/kotlin/File.{ext}");
             assert!(
                 is_relevant_event(&modified(&[&path])),
@@ -336,8 +318,6 @@ mod tests {
         );
     }
 
-    // -- collect_watch_paths -----------------------------------------------
-
     #[test]
     fn the_manifest_and_the_source_directories_are_watched() {
         let tmp = jvm_project();
@@ -377,8 +357,7 @@ mod tests {
         )
         .expect("the temp file is writable");
 
-        let paths =
-            collect_watch_paths(tmp.path()).expect("a project with no sources yet is valid");
+        let paths = collect_watch_paths(tmp.path()).expect("a project with no sources yet is valid");
 
         assert_eq!(
             paths,
@@ -395,10 +374,7 @@ mod tests {
 
         let mut sorted = paths.clone();
         sorted.sort();
-        assert_eq!(
-            paths, sorted,
-            "the list is sorted before pruning: {paths:?}"
-        );
+        assert_eq!(paths, sorted, "the list is sorted before pruning: {paths:?}");
 
         let mut deduped = paths.clone();
         deduped.dedup();

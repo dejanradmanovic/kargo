@@ -1,13 +1,11 @@
+//! Repository URL construction, and parsing a repository entry out of a manifest.
+
 use kargo_core::manifest::RepositoryEntry;
 use kargo_maven::repository::MavenRepository;
 
 #[test]
 fn coordinate_path_replaces_dots() {
-    let path = MavenRepository::coordinate_path(
-        "org.jetbrains.kotlinx",
-        "kotlinx-coroutines-core",
-        "1.8.0",
-    );
+    let path = MavenRepository::coordinate_path("org.jetbrains.kotlinx", "kotlinx-coroutines-core", "1.8.0");
     assert_eq!(path, "org/jetbrains/kotlinx/kotlinx-coroutines-core/1.8.0");
 }
 

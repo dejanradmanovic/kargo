@@ -1,3 +1,5 @@
+//! Compiler download URLs, mirrors, and checksum verification.
+
 use std::str::FromStr;
 
 use kargo_toolchain::download;
@@ -7,15 +9,12 @@ fn version(v: &str) -> KotlinVersion {
     KotlinVersion::from_str(v).expect("a literal version parses")
 }
 
-// -- compiler_zip_url ------------------------------------------------------
-
 #[test]
 fn the_default_url_points_at_the_jetbrains_release() {
     let url = download::compiler_zip_url(&version("2.3.0"), None);
 
     assert_eq!(
-        url,
-        "https://github.com/JetBrains/kotlin/releases/download/v2.3.0/kotlin-compiler-2.3.0.zip",
+        url, "https://github.com/JetBrains/kotlin/releases/download/v2.3.0/kotlin-compiler-2.3.0.zip",
         "the tag is `v`-prefixed but the artifact is not, so both spellings have \
          to appear in the same URL"
     );
@@ -52,8 +51,6 @@ fn the_url_carries_the_version_it_was_asked_for() {
     }
 }
 
-// -- checksum_url ----------------------------------------------------------
-
 #[test]
 fn the_checksum_url_is_the_archive_url_plus_a_suffix() {
     let archive = download::compiler_zip_url(&version("2.3.0"), None);
@@ -76,8 +73,6 @@ fn the_checksum_url_follows_the_mirror_too() {
         "https://mirror.test/k/v2.3.0/kotlin-compiler-2.3.0.zip.sha256"
     );
 }
-
-// -- verify_checksum -------------------------------------------------------
 
 /// `sha256` of the bytes written below, computed by the same crate the
 /// implementation uses — so this asserts agreement, not a transcribed constant.
@@ -129,8 +124,7 @@ fn an_empty_file_is_still_checked_rather_than_passed() {
         download::verify_checksum(&file, &digest_of(b"not empty")).is_err(),
         "a zero-byte download is the most likely failure, so it cannot be a pass"
     );
-    download::verify_checksum(&file, &digest_of(b""))
-        .expect("an empty file does hash to the empty digest");
+    download::verify_checksum(&file, &digest_of(b"")).expect("an empty file does hash to the empty digest");
 }
 
 #[test]

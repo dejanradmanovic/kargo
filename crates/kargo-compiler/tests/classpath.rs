@@ -1,3 +1,5 @@
+//! Classpath assembly from the cache and the lockfile, and the string form kotlinc is handed.
+
 use std::path::PathBuf;
 
 use kargo_compiler::classpath::to_classpath_string;

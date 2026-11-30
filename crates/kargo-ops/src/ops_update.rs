@@ -1,5 +1,8 @@
 //! Operation: update direct dependencies to their latest compatible versions.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -94,6 +97,8 @@ pub fn apply_updates(doc: &mut DocumentMut, updates: &[UpdateEntry]) {
 }
 
 /// Update dependencies in `Kargo.toml` to their latest versions, then re-resolve.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::excessive_nesting, clippy::too_many_lines)]
 pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result<()> {
     let manifest_path = project_root.join("Kargo.toml");
     let manifest = Manifest::from_path(&manifest_path)?;
@@ -128,7 +133,10 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
         let allow_major = opts.major;
 
         join_set.spawn(async move {
-            let _permit = sem.acquire().await.unwrap();
+            let _permit = sem
+                .acquire()
+                .await
+                .map_err(|_| miette::miette!("the update check was cancelled before {group}:{artifact}"))?;
             for repo in &repos {
                 let url = repo.metadata_url(&group, &artifact);
                 match download::download_text(&client, repo, &url).await {
@@ -186,18 +194,13 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
         return Ok(());
     }
 
-    let content = std::fs::read_to_string(&manifest_path).map_err(|e| {
-        kargo_util::errors::KargoError::Manifest {
-            message: format!("Failed to read Kargo.toml: {e}"),
-        }
+    let content = std::fs::read_to_string(&manifest_path).map_err(|e| kargo_util::errors::KargoError::Manifest {
+        message: format!("Failed to read Kargo.toml: {e}"),
     })?;
 
-    let mut doc: DocumentMut =
-        content
-            .parse()
-            .map_err(|e| kargo_util::errors::KargoError::Manifest {
-                message: format!("Failed to parse Kargo.toml: {e}"),
-            })?;
+    let mut doc: DocumentMut = content.parse().map_err(|e| kargo_util::errors::KargoError::Manifest {
+        message: format!("Failed to parse Kargo.toml: {e}"),
+    })?;
 
     apply_updates(&mut doc, &updates);
 
@@ -214,12 +217,7 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
 ///
 /// Without `--major`, stays within the same major version.
 /// Prefers the release/latest marker, falls back to the highest from the versions list.
-fn find_best_update(
-    current: &str,
-    release: &Option<String>,
-    versions: &[String],
-    allow_major: bool,
-) -> Option<String> {
+fn find_best_update(current: &str, release: &Option<String>, versions: &[String], allow_major: bool) -> Option<String> {
     let current_v = MavenVersion::parse(current);
     let current_major: Option<u64> = current.split('.').next().and_then(|s| s.parse().ok());
 
@@ -286,9 +284,7 @@ fn collect_updatable_deps(manifest: &Manifest) -> Vec<(String, String, String, S
                 let coord = MavenCoordinate::parse(s)?;
                 Some((coord.group_id, coord.artifact_id, coord.version))
             }
-            Dependency::Detailed(d) => {
-                Some((d.group.clone(), d.artifact.clone(), d.version.clone()))
-            }
+            Dependency::Detailed(d) => Some((d.group.clone(), d.artifact.clone(), d.version.clone())),
             Dependency::Catalog(_) => None,
         }
     };
@@ -343,11 +339,7 @@ mod tests {
 
     #[test]
     fn find_update_allow_major() {
-        let versions = vec![
-            "1.8.0".to_string(),
-            "2.0.0".to_string(),
-            "2.1.0".to_string(),
-        ];
+        let versions = vec!["1.8.0".to_string(), "2.0.0".to_string(), "2.1.0".to_string()];
         let best = find_best_update("1.7.0", &Some("2.1.0".to_string()), &versions, true);
         assert_eq!(best, Some("2.1.0".to_string()));
     }
@@ -409,11 +401,7 @@ mod tests {
 
     #[test]
     fn find_update_picks_the_highest_candidate_regardless_of_list_order() {
-        let versions = vec![
-            "1.10.0".to_string(),
-            "1.2.0".to_string(),
-            "1.9.0".to_string(),
-        ];
+        let versions = vec!["1.10.0".to_string(), "1.2.0".to_string(), "1.9.0".to_string()];
         let best = find_best_update("1.1.0", &None, &versions, false);
         assert_eq!(
             best,
@@ -421,8 +409,6 @@ mod tests {
             "versions are compared as Maven versions, not as strings"
         );
     }
-
-    // -- is_prerelease -----------------------------------------------------
 
     #[test]
     fn is_prerelease_recognises_every_marker_it_knows() {
@@ -457,8 +443,6 @@ mod tests {
             );
         }
     }
-
-    // -- collect_updatable_deps -------------------------------------------
 
     fn manifest(body: &str) -> Manifest {
         Manifest::parse_toml(&format!(
@@ -496,16 +480,8 @@ jvm-only = { group = "com.example", artifact = "jvm-lib", version = "1.0.0" }
                     "kotlinx-coroutines-core".to_string(),
                     "dependencies".to_string()
                 ),
-                (
-                    "junit".to_string(),
-                    "junit".to_string(),
-                    "dev-dependencies".to_string()
-                ),
-                (
-                    "jvm-only".to_string(),
-                    "jvm-lib".to_string(),
-                    "target.jvm".to_string()
-                ),
+                ("junit".to_string(), "junit".to_string(), "dev-dependencies".to_string()),
+                ("jvm-only".to_string(), "jvm-lib".to_string(), "target.jvm".to_string()),
             ],
             "the key and section are how the new version is written back, so an \
              entry that loses either cannot be updated"

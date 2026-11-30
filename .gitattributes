@@ -3,3 +3,13 @@
 # makes the hooks in .githooks/ unrunnable under sh.
 *.sh            text eol=lf
 .githooks/*     text eol=lf
+
+# Read by check-file-length.sh, so it keeps the endings its reader expects.
+scripts/file-length-baseline text eol=lf
+
+# rustfmt.toml pins `newline_style = "Unix"`, so rustfmt rewrites every file
+# with LF. Without this, a checkout under the common Windows default
+# core.autocrlf=true produces CRLF files that `cargo fmt --check` then rejects
+# on every line -- and the pre-commit hook runs that check. The two settings
+# have to agree; this is the half git controls.
+*.rs            text eol=lf

@@ -1,5 +1,6 @@
 //! Maven repository protocol: POM parsing, artifact download, checksum
 //! verification, local cache, and authentication.
+#![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic_in_result_fn)]
 
 pub mod auth;
 pub mod cache;

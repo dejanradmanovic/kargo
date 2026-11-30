@@ -1,3 +1,5 @@
+//! `SourceSet` construction, its directories and its `depends_on` chain.
+
 use kargo_core::source_set::SourceSet;
 use std::path::PathBuf;
 
@@ -6,10 +8,7 @@ fn new_sets_correct_kotlin_and_resource_dirs() {
     let base = PathBuf::from("/project/src");
     let set = SourceSet::new("commonMain", base.clone());
 
-    assert_eq!(
-        set.kotlin_dirs,
-        vec![PathBuf::from("/project/src/commonMain/kotlin")]
-    );
+    assert_eq!(set.kotlin_dirs, vec![PathBuf::from("/project/src/commonMain/kotlin")]);
     assert_eq!(
         set.resource_dirs,
         vec![PathBuf::from("/project/src/commonMain/resources")]

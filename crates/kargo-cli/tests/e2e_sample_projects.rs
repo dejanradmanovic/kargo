@@ -19,8 +19,8 @@
 mod support;
 
 use support::{
-    copy_sample, generated, jar_entries, jar_entry_text, kargo_ok, lockfile_text, read,
-    samples_dir, variant_dir, walk, write,
+    copy_sample, generated, jar_entries, jar_entry_text, kargo_ok, lockfile_text, read, samples_dir, variant_dir, walk,
+    write,
 };
 
 /// Every sample under `tests/projects/`. The lockfile check covers all of
@@ -41,9 +41,7 @@ fn jvm_sample_builds_runs_and_tests() {
         build.combined()
     );
 
-    let jar = variant_dir(dir, "dev")
-        .join("output")
-        .join("jvm-sample-0.1.0.jar");
+    let jar = variant_dir(dir, "dev").join("output").join("jvm-sample-0.1.0.jar");
     assert!(jar.is_file(), "no jar at {}", jar.display());
 
     // The jar is the deliverable, so assert on its contents rather than on the
@@ -79,10 +77,7 @@ fn jvm_sample_builds_runs_and_tests() {
         output.contains("3 tests successful"),
         "the sample's three tests did not all run:\n{output}"
     );
-    assert!(
-        output.contains("0 tests failed"),
-        "a sample test failed:\n{output}"
-    );
+    assert!(output.contains("0 tests failed"), "a sample test failed:\n{output}");
 }
 
 #[test]
@@ -136,22 +131,13 @@ fn a_release_build_lands_beside_the_dev_build() {
     kargo_ok(dir, &["build", "--release"]);
 
     for profile in ["dev", "release"] {
-        let jar = variant_dir(dir, profile)
-            .join("output")
-            .join("jvm-sample-0.1.0.jar");
-        assert!(
-            jar.is_file(),
-            "the {profile} jar is missing at {}",
-            jar.display()
-        );
+        let jar = variant_dir(dir, profile).join("output").join("jvm-sample-0.1.0.jar");
+        assert!(jar.is_file(), "the {profile} jar is missing at {}", jar.display());
     }
 
     // `clean` with no variant takes the whole tree, including both profiles.
     kargo_ok(dir, &["clean"]);
-    assert!(
-        !dir.join("build").exists(),
-        "clean left the build directory behind"
-    );
+    assert!(!dir.join("build").exists(), "clean left the build directory behind");
 }
 
 #[test]
@@ -202,10 +188,7 @@ fn ksp_sample_builds_runs_and_tests_against_the_generated_module() {
 
     let test = kargo_ok(dir, &["test"]);
     let output = test.combined();
-    assert!(
-        output.contains("0 tests failed"),
-        "a sample test failed:\n{output}"
-    );
+    assert!(output.contains("0 tests failed"), "a sample test failed:\n{output}");
     assert!(
         output.contains("3 tests successful"),
         "the sample's three tests did not all run:\n{output}"

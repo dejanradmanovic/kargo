@@ -13,6 +13,8 @@ use kargo_util::ui;
 use crate::ops_self_update::{self, UpdateCheck};
 
 /// `self info` is a report in full, so every line is stdout.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_lines)]
 pub fn cmd_info(pkg_version: &str) -> Result<()> {
     ui::data(&format!("Kargo {pkg_version}"));
     ui::data("");
@@ -43,11 +45,7 @@ pub fn cmd_info(pkg_version: &str) -> Result<()> {
         ui::data(&format!("  Default Kotlin: {d}"));
     }
     for v in &toolchains {
-        let marker = if Some(v) == default.as_ref() {
-            " *"
-        } else {
-            ""
-        };
+        let marker = if Some(v) == default.as_ref() { " *" } else { "" };
         ui::data(&format!("    - {v}{marker}"));
     }
 
@@ -55,11 +53,7 @@ pub fn cmd_info(pkg_version: &str) -> Result<()> {
     if !jdks.is_empty() {
         ui::data(&format!("  Managed JDKs:   {} installed", jdks.len()));
         for jdk in &jdks {
-            ui::data(&format!(
-                "    - JDK {} at {}",
-                jdk.version,
-                jdk.home.display()
-            ));
+            ui::data(&format!("    - JDK {} at {}", jdk.version, jdk.home.display()));
         }
     }
 
@@ -71,11 +65,7 @@ pub fn cmd_info(pkg_version: &str) -> Result<()> {
         }
     };
     if let Some(jdk) = sdk::discover_jdk(config.toolchain.jdk.as_deref()) {
-        ui::data(&format!(
-            "  System JDK:     {} at {}",
-            jdk.version,
-            jdk.home.display()
-        ));
+        ui::data(&format!("  System JDK:     {} at {}", jdk.version, jdk.home.display()));
     }
 
     if let Some(android) = sdk::discover_android_sdk() {
@@ -98,16 +88,13 @@ pub fn cmd_info(pkg_version: &str) -> Result<()> {
 
     if let Some(xcode) = sdk::discover_xcode() {
         let ver = xcode.version.as_deref().unwrap_or("unknown");
-        ui::data(&format!(
-            "  Xcode:          {} ({})",
-            xcode.sdk_path.display(),
-            ver
-        ));
+        ui::data(&format!("  Xcode:          {} ({})", xcode.sdk_path.display(), ver));
     }
 
     Ok(())
 }
 
+/// `kargo self clean`: remove the global caches and report what that freed.
 pub fn cmd_clean() -> Result<()> {
     let mut total_freed: u64 = 0;
 
@@ -115,10 +102,7 @@ pub fn cmd_clean() -> Result<()> {
     if cache_dir.is_dir() {
         let size = dir_size(&cache_dir);
         fs::remove_dir_all(&cache_dir).map_err(kargo_util::errors::KargoError::Io)?;
-        ui::status(
-            "Removed",
-            &format!("dependency cache ({})", format_bytes(size)),
-        );
+        ui::status("Removed", &format!("dependency cache ({})", format_bytes(size)));
         total_freed += size;
     }
 
@@ -139,6 +123,7 @@ pub fn cmd_clean() -> Result<()> {
     Ok(())
 }
 
+/// `kargo self update`: check for a newer release and, unless `check_only`, install it.
 pub async fn cmd_update(pkg_version: &str, check_only: bool) -> Result<()> {
     ui::status_info("Current", &format!("Kargo {pkg_version}"));
     ui::status("Checking", "for updates");

@@ -8,9 +8,7 @@ pub use android::*;
 pub use jdk::*;
 pub use xcode::*;
 
-// -----------------------------------------------------------------------
 // Shared archive extraction helpers used by jdk and android submodules.
-// -----------------------------------------------------------------------
 
 use std::fs;
 use std::path::Path;
@@ -18,6 +16,11 @@ use std::process::Command;
 
 use kargo_util::errors::KargoError;
 
+// #131 baseline, not a reviewed exception: delete with the refactor. Only the
+// `cfg(unix)` permissions block reaches depth 6, so this fires on Linux and
+// macOS but not on Windows -- do not remove it because a Windows clippy run
+// looks clean.
+#[allow(clippy::excessive_nesting)]
 fn extract_zip_to(zip_path: &Path, dest: &Path) -> miette::Result<()> {
     let file = fs::File::open(zip_path).map_err(KargoError::Io)?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| KargoError::Toolchain {
@@ -55,8 +58,7 @@ fn extract_zip_to(zip_path: &Path, dest: &Path) -> miette::Result<()> {
             {
                 use std::os::unix::fs::PermissionsExt;
                 if let Some(mode) = entry.unix_mode() {
-                    if let Err(e) = fs::set_permissions(&out_path, fs::Permissions::from_mode(mode))
-                    {
+                    if let Err(e) = fs::set_permissions(&out_path, fs::Permissions::from_mode(mode)) {
                         tracing::warn!("Failed to set permissions on {}: {e}", out_path.display());
                     }
                 }
@@ -140,8 +142,8 @@ mod tests {
         write_zip(&archive, &[("../escaped.txt", b"owned")]);
         let dest = tmp.path().join("out");
 
-        let err = extract_zip_to(&archive, &dest)
-            .expect_err("an entry pointing outside the destination must not extract");
+        let err =
+            extract_zip_to(&archive, &dest).expect_err("an entry pointing outside the destination must not extract");
 
         assert!(
             err.to_string().contains("escapes the archive root"),
@@ -159,8 +161,8 @@ mod tests {
         let archive = tmp.path().join("truncated.zip");
         fs::write(&archive, b"not a zip").expect("the temp file is writable");
 
-        let err = extract_zip_to(&archive, &tmp.path().join("out"))
-            .expect_err("a truncated download is not extractable");
+        let err =
+            extract_zip_to(&archive, &tmp.path().join("out")).expect_err("a truncated download is not extractable");
 
         assert!(err.to_string().contains("zip"), "got: {err}");
     }

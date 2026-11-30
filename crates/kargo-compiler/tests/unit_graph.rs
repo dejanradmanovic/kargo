@@ -1,3 +1,6 @@
+//! Unit-graph ordering: dependencies before dependents, and what an edge to an unknown unit
+//! does.
+
 mod support;
 
 use std::path::PathBuf;
@@ -7,11 +10,7 @@ use support::unit;
 
 /// The unit names in topological order.
 fn order(graph: &UnitGraph) -> Vec<String> {
-    graph
-        .topological_order()
-        .iter()
-        .map(|u| u.name.clone())
-        .collect()
+    graph.topological_order().iter().map(|u| u.name.clone()).collect()
 }
 
 fn graph_of(names: &[&str]) -> UnitGraph {

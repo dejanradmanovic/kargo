@@ -507,8 +507,6 @@ mod tests {
             .unwrap_or_else(|| panic!("`kargo {args:?}` should not parse"))
     }
 
-    // -- the command surface is complete ----------------------------------
-
     #[test]
     fn every_documented_command_parses() {
         // One invocation per subcommand, with its required arguments. A command
@@ -575,19 +573,11 @@ mod tests {
         assert!(Cli::try_parse_from(["kargo"]).is_err());
     }
 
-    // -- global flags ------------------------------------------------------
-
     #[test]
     fn verbosity_follows_the_quiet_and_verbose_flags() {
         assert_eq!(parse_args(&["build"]).verbosity(), Verbosity::Normal);
-        assert_eq!(
-            parse_args(&["build", "--verbose"]).verbosity(),
-            Verbosity::Verbose
-        );
-        assert_eq!(
-            parse_args(&["build", "--quiet"]).verbosity(),
-            Verbosity::Quiet
-        );
+        assert_eq!(parse_args(&["build", "--verbose"]).verbosity(), Verbosity::Verbose);
+        assert_eq!(parse_args(&["build", "--quiet"]).verbosity(), Verbosity::Quiet);
     }
 
     #[test]
@@ -617,18 +607,9 @@ mod tests {
     #[test]
     fn color_defaults_to_auto_and_accepts_each_value() {
         assert_eq!(parse_args(&["build"]).color, ColorArg::Auto);
-        assert_eq!(
-            parse_args(&["build", "--color", "auto"]).color,
-            ColorArg::Auto
-        );
-        assert_eq!(
-            parse_args(&["build", "--color", "always"]).color,
-            ColorArg::Always
-        );
-        assert_eq!(
-            parse_args(&["build", "--color", "never"]).color,
-            ColorArg::Never
-        );
+        assert_eq!(parse_args(&["build", "--color", "auto"]).color, ColorArg::Auto);
+        assert_eq!(parse_args(&["build", "--color", "always"]).color, ColorArg::Always);
+        assert_eq!(parse_args(&["build", "--color", "never"]).color, ColorArg::Never);
     }
 
     #[test]
@@ -643,26 +624,15 @@ mod tests {
     fn each_color_arg_maps_to_its_util_counterpart() {
         // `kargo-util` must not depend on clap, so the two enums are separate
         // and this conversion is the only thing keeping them in step.
-        assert!(matches!(
-            ColorChoice::from(ColorArg::Auto),
-            ColorChoice::Auto
-        ));
-        assert!(matches!(
-            ColorChoice::from(ColorArg::Always),
-            ColorChoice::Always
-        ));
-        assert!(matches!(
-            ColorChoice::from(ColorArg::Never),
-            ColorChoice::Never
-        ));
+        assert!(matches!(ColorChoice::from(ColorArg::Auto), ColorChoice::Auto));
+        assert!(matches!(ColorChoice::from(ColorArg::Always), ColorChoice::Always));
+        assert!(matches!(ColorChoice::from(ColorArg::Never), ColorChoice::Never));
     }
 
     #[test]
     fn the_default_color_arg_is_auto() {
         assert_eq!(ColorArg::default(), ColorArg::Auto);
     }
-
-    // -- new / init --------------------------------------------------------
 
     #[test]
     fn new_defaults_to_the_jvm_template() {
@@ -677,10 +647,7 @@ mod tests {
 
     #[test]
     fn new_takes_a_template_either_way() {
-        for args in [
-            ["new", "demo", "--template", "lib"],
-            ["new", "demo", "-t", "lib"],
-        ] {
+        for args in [["new", "demo", "--template", "lib"], ["new", "demo", "-t", "lib"]] {
             match parse_args(&args).command {
                 Command::New { template, .. } => assert_eq!(template, "lib"),
                 other => panic!("expected New, got {other:?}"),
@@ -690,10 +657,7 @@ mod tests {
 
     #[test]
     fn new_without_a_name_is_rejected() {
-        assert_eq!(
-            reject(&["new"]).kind(),
-            clap::error::ErrorKind::MissingRequiredArgument
-        );
+        assert_eq!(reject(&["new"]).kind(), clap::error::ErrorKind::MissingRequiredArgument);
     }
 
     #[test]
@@ -703,8 +667,6 @@ mod tests {
             other => panic!("expected Init, got {other:?}"),
         }
     }
-
-    // -- build -------------------------------------------------------------
 
     #[test]
     fn build_defaults_to_nothing_selected() {
@@ -768,17 +730,13 @@ mod tests {
     #[test]
     fn build_takes_the_short_target_and_profile_flags() {
         match parse_args(&["build", "-t", "js", "-p", "release"]).command {
-            Command::Build {
-                target, profile, ..
-            } => {
+            Command::Build { target, profile, .. } => {
                 assert_eq!(target.as_deref(), Some("js"));
                 assert_eq!(profile.as_deref(), Some("release"));
             }
             other => panic!("expected Build, got {other:?}"),
         }
     }
-
-    // -- run ---------------------------------------------------------------
 
     #[test]
     fn run_passes_trailing_arguments_to_the_program() {
@@ -804,8 +762,6 @@ mod tests {
             other => panic!("expected Run, got {other:?}"),
         }
     }
-
-    // -- add / remove ------------------------------------------------------
 
     #[test]
     fn add_takes_a_coordinate_and_its_section_flags() {
@@ -843,8 +799,6 @@ mod tests {
             other => panic!("expected Remove, got {other:?}"),
         }
     }
-
-    // -- tree --------------------------------------------------------------
 
     #[test]
     fn tree_parses_its_report_selectors() {
@@ -904,18 +858,11 @@ mod tests {
         );
     }
 
-    // -- toolchain ---------------------------------------------------------
-
     #[test]
     fn toolchain_install_takes_a_bare_version() {
         match parse_args(&["toolchain", "install", "2.3.0"]).command {
             Command::Toolchain {
-                action:
-                    ToolchainAction::Install {
-                        version,
-                        jdk,
-                        android,
-                    },
+                action: ToolchainAction::Install { version, jdk, android },
             } => {
                 assert_eq!(version.as_deref(), Some("2.3.0"));
                 assert_eq!((jdk, android), (None, None));
@@ -957,12 +904,7 @@ mod tests {
     fn toolchain_remove_separates_a_version_from_the_sdk_flags() {
         match parse_args(&["toolchain", "remove", "--jdk", "21", "--android"]).command {
             Command::Toolchain {
-                action:
-                    ToolchainAction::Remove {
-                        version,
-                        jdk,
-                        android,
-                    },
+                action: ToolchainAction::Remove { version, jdk, android },
             } => {
                 assert_eq!(version, None);
                 assert_eq!(jdk.as_deref(), Some("21"));
@@ -985,8 +927,6 @@ mod tests {
             }
         ));
     }
-
-    // -- nested subcommands ------------------------------------------------
 
     #[test]
     fn the_self_command_is_spelled_self_not_self_cmd() {
@@ -1054,19 +994,11 @@ mod tests {
         ));
     }
 
-    // -- help and version --------------------------------------------------
-
     #[test]
     fn help_and_version_are_reported_as_their_own_outcomes() {
         // clap returns these as errors so the caller exits 0 rather than
         // treating the printed help as a failure.
-        assert_eq!(
-            reject(&["--help"]).kind(),
-            clap::error::ErrorKind::DisplayHelp
-        );
-        assert_eq!(
-            reject(&["--version"]).kind(),
-            clap::error::ErrorKind::DisplayVersion
-        );
+        assert_eq!(reject(&["--help"]).kind(), clap::error::ErrorKind::DisplayHelp);
+        assert_eq!(reject(&["--version"]).kind(), clap::error::ErrorKind::DisplayVersion);
     }
 }

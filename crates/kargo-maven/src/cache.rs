@@ -34,10 +34,7 @@ impl LocalCache {
 
     /// Path within the cache for a given Maven coordinate.
     pub fn artifact_dir(&self, group: &str, artifact: &str, version: &str) -> PathBuf {
-        self.root
-            .join(group.replace('.', "/"))
-            .join(artifact)
-            .join(version)
+        self.root.join(group.replace('.', "/")).join(artifact).join(version)
     }
 
     /// Path to a specific file in the cache.
@@ -46,13 +43,7 @@ impl LocalCache {
     }
 
     /// Check if a JAR is cached and return its path.
-    pub fn get_jar(
-        &self,
-        group: &str,
-        artifact: &str,
-        version: &str,
-        classifier: Option<&str>,
-    ) -> Option<PathBuf> {
+    pub fn get_jar(&self, group: &str, artifact: &str, version: &str, classifier: Option<&str>) -> Option<PathBuf> {
         let filename = match classifier {
             Some(c) => format!("{artifact}-{version}-{c}.jar"),
             None => format!("{artifact}-{version}.jar"),
@@ -89,13 +80,7 @@ impl LocalCache {
     }
 
     /// Store a POM file in the cache.
-    pub fn put_pom(
-        &self,
-        group: &str,
-        artifact: &str,
-        version: &str,
-        pom_xml: &str,
-    ) -> miette::Result<PathBuf> {
+    pub fn put_pom(&self, group: &str, artifact: &str, version: &str, pom_xml: &str) -> miette::Result<PathBuf> {
         let filename = format!("{artifact}-{version}.pom");
         self.put(group, artifact, version, &filename, pom_xml.as_bytes())
     }
@@ -171,6 +156,8 @@ impl LocalCache {
 ///
 /// Cache layout: `<root>/<group-path>/<artifact>/<version>/`
 /// We reconstruct the coordinate by tracking depth from root.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::excessive_nesting)]
 fn collect_version_dirs(
     root: &Path,
     current: &Path,
@@ -206,10 +193,7 @@ fn collect_version_dirs(
                         .unwrap_or(false);
                     if has_jar {
                         if let Err(e) = fs::remove_dir_all(&path) {
-                            tracing::warn!(
-                                "Failed to remove pruned cache artifact {}: {e}",
-                                path.display()
-                            );
+                            tracing::warn!("Failed to remove pruned cache artifact {}: {e}", path.display());
                         }
                         *removed += 1;
                     }
@@ -218,15 +202,9 @@ fn collect_version_dirs(
         } else {
             collect_version_dirs(root, &path, keep, removed);
             // Remove empty parent dirs after pruning children
-            if fs::read_dir(&path)
-                .map(|mut rd| rd.next().is_none())
-                .unwrap_or(true)
-            {
+            if fs::read_dir(&path).map(|mut rd| rd.next().is_none()).unwrap_or(true) {
                 if let Err(e) = fs::remove_dir(&path) {
-                    tracing::warn!(
-                        "Failed to remove empty cache directory {}: {e}",
-                        path.display()
-                    );
+                    tracing::warn!("Failed to remove empty cache directory {}: {e}", path.display());
                 }
             }
         }

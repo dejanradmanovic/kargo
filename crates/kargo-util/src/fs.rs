@@ -1,3 +1,5 @@
+//! Filesystem helpers: ancestor search and directory creation.
+
 use std::path::{Path, PathBuf};
 
 /// Walk up from `start` looking for a file named `filename`.

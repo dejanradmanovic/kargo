@@ -1,5 +1,8 @@
 //! Maven repository abstraction: URL layout, source types, configuration.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use kargo_core::manifest::RepositoryEntry;
 
 /// Maven Central base URL.
@@ -86,13 +89,7 @@ impl MavenRepository {
     }
 
     /// URL to the JAR file for a given coordinate.
-    pub fn jar_url(
-        &self,
-        group: &str,
-        artifact: &str,
-        version: &str,
-        classifier: Option<&str>,
-    ) -> String {
+    pub fn jar_url(&self, group: &str, artifact: &str, version: &str, classifier: Option<&str>) -> String {
         let filename = match classifier {
             Some(c) => format!("{artifact}-{version}-{c}.jar"),
             None => format!("{artifact}-{version}.jar"),

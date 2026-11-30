@@ -1,3 +1,5 @@
+//! Installed-toolchain bookkeeping: the default, the listing and the directory layout.
+
 use std::str::FromStr;
 
 use kargo_toolchain::install;

@@ -1,3 +1,5 @@
+//! Maven version ordering, SNAPSHOT handling and version ranges.
+
 use kargo_resolver::version::{MavenVersion, VersionRange};
 
 #[test]
@@ -113,7 +115,6 @@ fn display() {
     assert_eq!(v.to_string(), "1.8.0");
 }
 
-// -- segment-kind comparisons ---------------------------------------------
 //
 // Maven compares a version segment by segment, and segments are not all the
 // same kind. These cover the kind pairings the simpler tests above never mix:
@@ -188,10 +189,7 @@ fn an_empty_version_parses_and_compares() {
         std::cmp::Ordering::Equal,
         "a missing version and a zero version are indistinguishable to Maven"
     );
-    assert!(
-        empty < MavenVersion::parse("1"),
-        "and both precede any real version"
-    );
+    assert!(empty < MavenVersion::parse("1"), "and both precede any real version");
 }
 
 #[test]
@@ -202,8 +200,6 @@ fn separators_do_not_change_the_ordering() {
         "a dash and a dot both start a new segment"
     );
 }
-
-// -- VersionRange::contains ------------------------------------------------
 
 #[test]
 fn a_range_excludes_a_version_below_its_lower_bound() {

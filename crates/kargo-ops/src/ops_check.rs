@@ -61,10 +61,7 @@ pub async fn check(project_dir: &Path, verbose: bool) -> miette::Result<()> {
 
     ui::status(
         "Checking",
-        &format!(
-            "{} v{}",
-            ctx.manifest.package.name, ctx.manifest.package.version
-        ),
+        &format!("{} v{}", ctx.manifest.package.name, ctx.manifest.package.version),
     );
 
     let mut all_kotlin_dirs: Vec<std::path::PathBuf> = Vec::new();

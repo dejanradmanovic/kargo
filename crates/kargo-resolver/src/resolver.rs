@@ -1,6 +1,9 @@
 //! Core dependency resolution algorithm: nearest-wins BFS, scope propagation,
 //! exclusions, optional dependency handling, and BOM imports.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
@@ -64,6 +67,8 @@ struct QueueEntry {
 /// Resolve all dependencies declared in a manifest.
 ///
 /// Uses BFS with Maven's "nearest wins" strategy.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::cognitive_complexity, clippy::excessive_nesting, clippy::too_many_lines)]
 pub async fn resolve(
     manifest: &Manifest,
     repos: &[MavenRepository],
@@ -151,10 +156,14 @@ pub async fn resolve(
 
     while !queue.is_empty() {
         // Drain the current depth level from the front of the queue
-        let current_depth = queue.front().map(|e| e.depth).unwrap_or(0);
+        let current_depth = queue.front().map_or(0, |e| e.depth);
         let mut level: Vec<QueueEntry> = Vec::new();
-        while queue.front().is_some_and(|e| e.depth == current_depth) {
-            level.push(queue.pop_front().unwrap());
+        while let Some(entry) = queue.pop_front() {
+            if entry.depth != current_depth {
+                queue.push_front(entry);
+                break;
+            }
+            level.push(entry);
         }
 
         // Prefetch POMs for this level in parallel
@@ -179,15 +188,7 @@ pub async fn resolve(
                 join_set.spawn(async move {
                     let _permit = sem.acquire().await;
                     let local_cache = LocalCache::from_root(cache_root);
-                    let result = fetch_pom_from_repos(
-                        &client,
-                        &repos,
-                        &local_cache,
-                        &group,
-                        &artifact,
-                        &version,
-                    )
-                    .await;
+                    let result = fetch_pom_from_repos(&client, &repos, &local_cache, &group, &artifact, &version).await;
                     (format!("{group}:{artifact}:{version}"), result)
                 });
             }
@@ -215,10 +216,7 @@ pub async fn resolve(
                             artifact: entry.artifact.clone(),
                             requested: entry.version.clone(),
                             resolved: existing_ver.clone(),
-                            reason: format!(
-                                "nearest wins (depth {} vs {})",
-                                existing_depth, entry.depth
-                            ),
+                            reason: format!("nearest wins (depth {} vs {})", existing_depth, entry.depth),
                         });
                     }
                     continue;
@@ -273,9 +271,7 @@ pub async fn resolve(
 
                     let dep_key = format!("{}:{}", dep.group_id, dep.artifact_id);
 
-                    if entry.exclusions.contains(&dep_key)
-                        || entry.exclusions.contains(&dep.group_id)
-                    {
+                    if entry.exclusions.contains(&dep_key) || entry.exclusions.contains(&dep.group_id) {
                         continue;
                     }
 
@@ -336,11 +332,7 @@ pub async fn resolve(
 }
 
 /// Resolve a `Dependency` enum to `MavenCoordinate`.
-fn resolve_dep_coordinate(
-    dep: &Dependency,
-    _name: &str,
-    manifest: &Manifest,
-) -> Option<MavenCoordinate> {
+fn resolve_dep_coordinate(dep: &Dependency, _name: &str, manifest: &Manifest) -> Option<MavenCoordinate> {
     match dep {
         Dependency::Short(s) => MavenCoordinate::parse(s),
         Dependency::Detailed(d) => Some(MavenCoordinate {
@@ -381,10 +373,7 @@ fn build_lock_index(lockfile: Option<&Lockfile>) -> HashMap<String, String> {
 /// Walks the lockfile's dependency graph starting from changed direct deps
 /// to find their entire transitive subtree. These entries must be re-resolved
 /// from POMs rather than pinned from the lockfile.
-fn compute_stale_keys(
-    direct_deps: &[(MavenCoordinate, String)],
-    lockfile: Option<&Lockfile>,
-) -> HashSet<String> {
+fn compute_stale_keys(direct_deps: &[(MavenCoordinate, String)], lockfile: Option<&Lockfile>) -> HashSet<String> {
     let mut stale = HashSet::new();
     let lf = match lockfile {
         Some(lf) => lf,
@@ -447,10 +436,7 @@ async fn fetch_pom_from_repos(
     }
 
     for repo in repos {
-        match cache
-            .fetch_pom(client, repo, group, artifact, version)
-            .await?
-        {
+        match cache.fetch_pom(client, repo, group, artifact, version).await? {
             Some(pom) => return Ok(Some(pom)),
             None => continue,
         }
@@ -479,10 +465,7 @@ fn propagate_scope(parent_scope: &str, dep_scope: &str) -> String {
 }
 
 /// Build a flat list of resolved artifacts from the graph.
-fn build_artifact_list(
-    graph: &DependencyGraph,
-    repos: &[MavenRepository],
-) -> Vec<ResolvedArtifact> {
+fn build_artifact_list(graph: &DependencyGraph, repos: &[MavenRepository]) -> Vec<ResolvedArtifact> {
     let mut artifacts = Vec::new();
     for node in graph.all_nodes() {
         let source = repos.first().map(|r| r.url.clone()).unwrap_or_default();
@@ -525,11 +508,7 @@ pub fn build_repos(manifest: &Manifest) -> Vec<MavenRepository> {
     for (name, entry) in &manifest.repositories {
         repos.push(MavenRepository::from_entry(name, entry));
     }
-    if repos.is_empty()
-        || !repos
-            .iter()
-            .any(|r| r.url.contains("repo.maven.apache.org"))
-    {
+    if repos.is_empty() || !repos.iter().any(|r| r.url.contains("repo.maven.apache.org")) {
         repos.push(MavenRepository::maven_central());
     }
     repos
@@ -550,8 +529,7 @@ mod tests {
 
     #[test]
     fn resolve_short_dep() {
-        let dep =
-            Dependency::Short("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0".to_string());
+        let dep = Dependency::Short("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0".to_string());
         let manifest = Manifest::parse_toml(
             r#"
 [package]
@@ -628,8 +606,6 @@ kotlin = "2.3.0"
         }
     }
 
-    // -- resolve_dep_coordinate -------------------------------------------
-
     #[test]
     fn a_detailed_dependency_resolves_to_its_three_fields() {
         let dep = Dependency::Detailed(kargo_core::dependency::DetailedDependency {
@@ -642,8 +618,7 @@ kotlin = "2.3.0"
             classifier: None,
         });
 
-        let resolved =
-            resolve_dep_coordinate(&dep, "lib", &manifest("")).expect("a full coordinate");
+        let resolved = resolve_dep_coordinate(&dep, "lib", &manifest("")).expect("a full coordinate");
 
         assert_eq!(resolved.group_id, "com.example");
         assert_eq!(resolved.artifact_id, "lib");
@@ -745,8 +720,6 @@ kotlin = "2.3.0"
         );
     }
 
-    // -- propagate_scope ---------------------------------------------------
-
     #[test]
     fn the_annotation_processor_scopes_win_over_their_children() {
         assert_eq!(propagate_scope("ksp", "compile"), "ksp");
@@ -768,19 +741,11 @@ kotlin = "2.3.0"
         assert_eq!(propagate_scope("system", "import"), "compile");
     }
 
-    // -- compute_stale_keys ------------------------------------------------
-
     #[test]
     fn nothing_is_stale_without_a_lockfile() {
-        let stale = compute_stale_keys(
-            &[(coord("com.example", "lib", "2.0.0"), "compile".into())],
-            None,
-        );
+        let stale = compute_stale_keys(&[(coord("com.example", "lib", "2.0.0"), "compile".into())], None);
 
-        assert!(
-            stale.is_empty(),
-            "with nothing pinned there is nothing to invalidate"
-        );
+        assert!(stale.is_empty(), "with nothing pinned there is nothing to invalidate");
     }
 
     #[test]
@@ -804,18 +769,8 @@ kotlin = "2.3.0"
     fn a_changed_direct_dependency_invalidates_its_whole_subtree() {
         let lockfile = Lockfile {
             package: vec![
-                locked(
-                    "com.example",
-                    "lib",
-                    "1.0.0",
-                    &[("com.example", "mid", "1.0.0")],
-                ),
-                locked(
-                    "com.example",
-                    "mid",
-                    "1.0.0",
-                    &[("com.example", "leaf", "1.0.0")],
-                ),
+                locked("com.example", "lib", "1.0.0", &[("com.example", "mid", "1.0.0")]),
+                locked("com.example", "mid", "1.0.0", &[("com.example", "leaf", "1.0.0")]),
                 locked("com.example", "leaf", "1.0.0", &[]),
                 locked("com.example", "unrelated", "1.0.0", &[]),
             ],
@@ -859,18 +814,8 @@ kotlin = "2.3.0"
     fn a_cycle_in_the_locked_graph_does_not_hang_the_walk() {
         let lockfile = Lockfile {
             package: vec![
-                locked(
-                    "com.example",
-                    "a",
-                    "1.0.0",
-                    &[("com.example", "b", "1.0.0")],
-                ),
-                locked(
-                    "com.example",
-                    "b",
-                    "1.0.0",
-                    &[("com.example", "a", "1.0.0")],
-                ),
+                locked("com.example", "a", "1.0.0", &[("com.example", "b", "1.0.0")]),
+                locked("com.example", "b", "1.0.0", &[("com.example", "a", "1.0.0")]),
             ],
         };
 

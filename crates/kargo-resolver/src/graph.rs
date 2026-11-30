@@ -1,5 +1,8 @@
 //! Dependency graph construction and traversal.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -138,8 +141,7 @@ impl DependencyGraph {
             }
         }
 
-        let has_non_compile =
-            !test_deps.is_empty() || !ksp_deps.is_empty() || !kapt_deps.is_empty();
+        let has_non_compile = !test_deps.is_empty() || !ksp_deps.is_empty() || !kapt_deps.is_empty();
         let section_count = [&compile_deps, &test_deps, &ksp_deps, &kapt_deps]
             .iter()
             .filter(|s| !s.is_empty())
@@ -205,15 +207,7 @@ impl DependencyGraph {
         let count = deps.len();
         for (i, (child, _)) in deps.iter().enumerate() {
             let is_last = i == count - 1;
-            self.print_subtree(
-                output,
-                *child,
-                &child_prefix,
-                is_last,
-                depth + 1,
-                max_depth,
-                visited,
-            );
+            self.print_subtree(output, *child, &child_prefix, is_last, depth + 1, max_depth, visited);
         }
 
         visited.remove(&idx);

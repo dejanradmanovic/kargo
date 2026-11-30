@@ -5,6 +5,10 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
 
 [[bin]]
 name = "kargo"
@@ -13,7 +17,6 @@ path = "src/main.rs"
 [dependencies]
 kargo-ops.workspace = true
 kargo-core.workspace = true
-kargo-compiler.workspace = true
 kargo-util.workspace = true
 clap.workspace = true
 toml.workspace = true

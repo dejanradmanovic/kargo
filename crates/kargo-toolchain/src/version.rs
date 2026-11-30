@@ -1,5 +1,8 @@
 //! Kotlin version parsing and management.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::fmt;
 use std::path::Path;
 use std::str::FromStr;
@@ -19,10 +22,8 @@ impl KotlinVersion {
 
     /// Read the `kotlin` field from a `Kargo.toml` at the given path.
     pub fn from_manifest(path: &Path) -> miette::Result<Self> {
-        let content = std::fs::read_to_string(path).map_err(|e| {
-            kargo_util::errors::KargoError::Toolchain {
-                message: format!("Failed to read {}: {e}", path.display()),
-            }
+        let content = std::fs::read_to_string(path).map_err(|e| kargo_util::errors::KargoError::Toolchain {
+            message: format!("Failed to read {}: {e}", path.display()),
         })?;
 
         #[derive(Deserialize)]
@@ -34,10 +35,9 @@ impl KotlinVersion {
             kotlin: String,
         }
 
-        let parsed: Partial =
-            toml::from_str(&content).map_err(|e| kargo_util::errors::KargoError::Toolchain {
-                message: format!("Failed to parse {}: {e}", path.display()),
-            })?;
+        let parsed: Partial = toml::from_str(&content).map_err(|e| kargo_util::errors::KargoError::Toolchain {
+            message: format!("Failed to parse {}: {e}", path.display()),
+        })?;
 
         Self::from_str(&parsed.package.kotlin).map_err(|e| {
             kargo_util::errors::KargoError::Toolchain {

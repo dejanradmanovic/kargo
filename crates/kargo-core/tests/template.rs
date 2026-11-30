@@ -1,6 +1,8 @@
+//! Project templates: variable interpolation, rendering to disk, and the builtin registry.
+
 use kargo_core::defaults::{
-    DEFAULT_ANDROID_COMPILE_SDK, DEFAULT_ANDROID_MIN_SDK, DEFAULT_ANDROID_TARGET_SDK,
-    DEFAULT_JAVA_TARGET, DEFAULT_KOTLIN_VERSION,
+    DEFAULT_ANDROID_COMPILE_SDK, DEFAULT_ANDROID_MIN_SDK, DEFAULT_ANDROID_TARGET_SDK, DEFAULT_JAVA_TARGET,
+    DEFAULT_KOTLIN_VERSION,
 };
 use kargo_core::manifest::Manifest;
 use kargo_core::template::{interpolate, ProjectTemplate, TemplateContext, TemplateRegistry};
@@ -147,18 +149,9 @@ content = "fun main() {}"
         "existing Kargo.toml should not be overwritten"
     );
 
-    assert!(
-        tmp.path().join("Kargo.lock").is_file(),
-        "Kargo.lock should be created"
-    );
-    assert!(
-        tmp.path().join(".gitignore").is_file(),
-        ".gitignore should be created"
-    );
-    assert!(
-        tmp.path().join(".kargo.env").is_file(),
-        ".kargo.env should be created"
-    );
+    assert!(tmp.path().join("Kargo.lock").is_file(), "Kargo.lock should be created");
+    assert!(tmp.path().join(".gitignore").is_file(), ".gitignore should be created");
+    assert!(tmp.path().join(".kargo.env").is_file(), ".kargo.env should be created");
 
     assert!(
         !tmp.path().join("src/main/kotlin").exists(),
@@ -215,10 +208,7 @@ fn cmp_template_differs_from_kmp() {
     let kmp = registry.get("kmp").unwrap();
     let cmp = registry.get("cmp").unwrap();
 
-    assert!(
-        cmp.manifest.content.contains("[compose]"),
-        "cmp must enable compose"
-    );
+    assert!(cmp.manifest.content.contains("[compose]"), "cmp must enable compose");
     assert!(
         !kmp.manifest.content.contains("[compose]"),
         "kmp must not enable compose"

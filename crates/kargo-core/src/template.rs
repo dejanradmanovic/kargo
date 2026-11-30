@@ -5,6 +5,9 @@
 //! generate for a new project. Simple `{{variable}}` interpolation is performed
 //! at render time.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -12,8 +15,7 @@ use std::path::Path;
 use kargo_util::errors::KargoError;
 
 use crate::defaults::{
-    DEFAULT_ANDROID_COMPILE_SDK, DEFAULT_ANDROID_MIN_SDK, DEFAULT_ANDROID_TARGET_SDK,
-    DEFAULT_JAVA_TARGET,
+    DEFAULT_ANDROID_COMPILE_SDK, DEFAULT_ANDROID_MIN_SDK, DEFAULT_ANDROID_TARGET_SDK, DEFAULT_JAVA_TARGET,
 };
 
 /// Metadata about a project template (name, description).
@@ -69,14 +71,8 @@ impl TemplateContext {
         vars.insert("project_name".to_string(), project_name.to_string());
         vars.insert("kotlin_version".to_string(), kotlin_version.to_string());
         vars.insert("java_target".to_string(), DEFAULT_JAVA_TARGET.to_string());
-        vars.insert(
-            "android_min_sdk".to_string(),
-            DEFAULT_ANDROID_MIN_SDK.to_string(),
-        );
-        vars.insert(
-            "android_target_sdk".to_string(),
-            DEFAULT_ANDROID_TARGET_SDK.to_string(),
-        );
+        vars.insert("android_min_sdk".to_string(), DEFAULT_ANDROID_MIN_SDK.to_string());
+        vars.insert("android_target_sdk".to_string(), DEFAULT_ANDROID_TARGET_SDK.to_string());
         vars.insert(
             "android_compile_sdk".to_string(),
             DEFAULT_ANDROID_COMPILE_SDK.to_string(),
@@ -145,12 +141,7 @@ impl ProjectTemplate {
         self.write_non_source_files(root, ctx, true)
     }
 
-    fn write_core_files(
-        &self,
-        root: &Path,
-        ctx: &TemplateContext,
-        skip_existing: bool,
-    ) -> miette::Result<()> {
+    fn write_core_files(&self, root: &Path, ctx: &TemplateContext, skip_existing: bool) -> miette::Result<()> {
         let write = |path: std::path::PathBuf, content: &str| -> miette::Result<()> {
             if skip_existing && path.exists() {
                 return Ok(());
@@ -162,10 +153,7 @@ impl ProjectTemplate {
             Ok(())
         };
 
-        write(
-            root.join("Kargo.toml"),
-            &interpolate(&self.manifest.content, ctx),
-        )?;
+        write(root.join("Kargo.toml"), &interpolate(&self.manifest.content, ctx))?;
 
         write(
             root.join("Kargo.lock"),
@@ -185,12 +173,7 @@ impl ProjectTemplate {
     }
 
     /// Write template `[[files]]` entries whose paths do not start with `src/`.
-    fn write_non_source_files(
-        &self,
-        root: &Path,
-        ctx: &TemplateContext,
-        skip_existing: bool,
-    ) -> miette::Result<()> {
+    fn write_non_source_files(&self, root: &Path, ctx: &TemplateContext, skip_existing: bool) -> miette::Result<()> {
         for file in &self.files {
             if file.path.starts_with("src/") {
                 continue;

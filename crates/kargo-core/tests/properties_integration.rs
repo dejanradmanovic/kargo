@@ -1,3 +1,5 @@
+//! Loading a local properties file from a fixture and interpolating a manifest with it.
+
 use kargo_core::properties::{interpolate, load_env_file};
 use std::path::PathBuf;
 
@@ -16,14 +18,8 @@ fn load_env_from_fixture() {
     let env_vars = load_env_file(&path).unwrap();
 
     assert_eq!(env_vars.get("MAPS_API_KEY").unwrap(), "AIzaSyBTestKey456");
-    assert_eq!(
-        env_vars.get("SENTRY_DSN").unwrap(),
-        "https://def@sentry.io/456"
-    );
-    assert_eq!(
-        env_vars.get("DATABASE_URL").unwrap(),
-        "postgres://localhost/testdb"
-    );
+    assert_eq!(env_vars.get("SENTRY_DSN").unwrap(), "https://def@sentry.io/456");
+    assert_eq!(env_vars.get("DATABASE_URL").unwrap(), "postgres://localhost/testdb");
     assert_eq!(env_vars.get("NEXUS_TOKEN").unwrap(), "test-token-abc123");
 }
 
@@ -34,10 +30,7 @@ fn interpolate_with_fixture_env() {
 
     let input = "key=${env:MAPS_API_KEY} dsn=${env:SENTRY_DSN}";
     let result = interpolate(input, &env_overrides);
-    assert_eq!(
-        result,
-        "key=AIzaSyBTestKey456 dsn=https://def@sentry.io/456"
-    );
+    assert_eq!(result, "key=AIzaSyBTestKey456 dsn=https://def@sentry.io/456");
 }
 
 #[test]
@@ -47,8 +40,5 @@ fn interpolate_mixed_env_refs() {
 
     let input = "db=${env:DATABASE_URL} token=${env:NEXUS_TOKEN}";
     let result = interpolate(input, &env_overrides);
-    assert_eq!(
-        result,
-        "db=postgres://localhost/testdb token=test-token-abc123"
-    );
+    assert_eq!(result, "db=postgres://localhost/testdb token=test-token-abc123");
 }

@@ -1,3 +1,6 @@
+//! The build environment exported to the compiler: package variables, version splitting,
+//! variants and build config.
+
 use std::path::Path;
 
 use kargo_compiler::env::BuildEnv;
@@ -105,11 +108,7 @@ fn a_single_segment_version_exports_no_parts_at_all() {
 fn the_optional_metadata_is_exported_only_when_set() {
     let bare = env_for(&manifest(""));
 
-    for key in [
-        "KARGO_PKG_DESCRIPTION",
-        "KARGO_PKG_AUTHORS",
-        "KARGO_PKG_REPOSITORY",
-    ] {
+    for key in ["KARGO_PKG_DESCRIPTION", "KARGO_PKG_AUTHORS", "KARGO_PKG_REPOSITORY"] {
         assert!(
             var(&bare, key).is_none(),
             "{key} must be absent rather than empty when the manifest omits it"
@@ -120,10 +119,7 @@ fn the_optional_metadata_is_exported_only_when_set() {
         "description = \"a demo\"\nauthors = [\"Ada\", \"Grace\"]\nrepository = \"https://example.test/repo\"\n",
     ));
 
-    assert_eq!(
-        var(&full, "KARGO_PKG_DESCRIPTION").as_deref(),
-        Some("a demo")
-    );
+    assert_eq!(var(&full, "KARGO_PKG_DESCRIPTION").as_deref(), Some("a demo"));
     assert_eq!(
         var(&full, "KARGO_PKG_AUTHORS").as_deref(),
         Some("Ada, Grace"),
@@ -189,10 +185,7 @@ fn set_build_config_prefixes_each_entry() {
         var(&env, "KARGO_BUILD_CONFIG_API_URL").as_deref(),
         Some("https://example.test")
     );
-    assert_eq!(
-        var(&env, "KARGO_BUILD_CONFIG_DEBUG").as_deref(),
-        Some("true")
-    );
+    assert_eq!(var(&env, "KARGO_BUILD_CONFIG_DEBUG").as_deref(), Some("true"));
 }
 
 #[test]

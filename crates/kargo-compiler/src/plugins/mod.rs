@@ -13,6 +13,9 @@
 //!   KSP2 processes sources and outputs generated `.kt` files that the
 //!   main `kotlinc` compilation then picks up.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 pub mod kapt;
 pub mod ksp;
 
@@ -45,9 +48,7 @@ pub struct ApContext<'a> {
     pub generated_dir: &'a Path,
 }
 
-// ---------------------------------------------------------------------------
 // Processor detection
-// ---------------------------------------------------------------------------
 
 /// A detected annotation processor.
 #[derive(Debug, Clone)]
@@ -110,9 +111,7 @@ fn parse_processor(name: &str, dep: &Dependency, kind: ProcessorKind) -> Option<
     }
 }
 
-// ---------------------------------------------------------------------------
 // Shared utilities
-// ---------------------------------------------------------------------------
 
 /// Download a single Maven JAR if not already cached.
 pub async fn ensure_maven_jar(
@@ -136,20 +135,14 @@ pub async fn ensure_maven_jar(
             Ok(Some(path))
         }
         None => {
-            ui::status_warn(
-                "Warning",
-                &format!("JAR not found: {group}:{artifact}:{version}"),
-            );
+            ui::status_warn("Warning", &format!("JAR not found: {group}:{artifact}:{version}"));
             Ok(None)
         }
     }
 }
 
 /// Fetch processor JARs from Maven Central if not already cached.
-pub async fn ensure_processor_jars(
-    processors: &[ProcessorInfo],
-    cache: &LocalCache,
-) -> miette::Result<()> {
+pub async fn ensure_processor_jars(processors: &[ProcessorInfo], cache: &LocalCache) -> miette::Result<()> {
     for proc in processors {
         if cache
             .get_jar(&proc.group, &proc.artifact, &proc.version, None)

@@ -19,26 +19,19 @@ pub struct AddOptions {
 
 /// Add a dependency to `Kargo.toml` using format-preserving edits.
 pub fn add_dependency(manifest_path: &Path, opts: &AddOptions) -> miette::Result<()> {
-    let content = std::fs::read_to_string(manifest_path).map_err(|e| {
-        kargo_util::errors::KargoError::Manifest {
-            message: format!("Failed to read {}: {e}", manifest_path.display()),
-        }
+    let content = std::fs::read_to_string(manifest_path).map_err(|e| kargo_util::errors::KargoError::Manifest {
+        message: format!("Failed to read {}: {e}", manifest_path.display()),
     })?;
 
-    let mut doc: DocumentMut =
-        content
-            .parse()
-            .map_err(|e| kargo_util::errors::KargoError::Manifest {
-                message: format!("Failed to parse Kargo.toml: {e}"),
-            })?;
+    let mut doc: DocumentMut = content.parse().map_err(|e| kargo_util::errors::KargoError::Manifest {
+        message: format!("Failed to parse Kargo.toml: {e}"),
+    })?;
 
-    let coord = MavenCoordinate::parse(&opts.spec).ok_or_else(|| {
-        kargo_util::errors::KargoError::Usage {
-            message: format!("`{}` is not a dependency coordinate", opts.spec),
-            help: "Use group:artifact:version, e.g. \
+    let coord = MavenCoordinate::parse(&opts.spec).ok_or_else(|| kargo_util::errors::KargoError::Usage {
+        message: format!("`{}` is not a dependency coordinate", opts.spec),
+        help: "Use group:artifact:version, e.g. \
                    kargo add org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0"
-                .to_string(),
-        }
+            .to_string(),
     })?;
 
     let dep_key = coord.artifact_id.clone();
@@ -46,12 +39,10 @@ pub fn add_dependency(manifest_path: &Path, opts: &AddOptions) -> miette::Result
 
     if let Some(ref target) = opts.target {
         ensure_table(&mut doc, &["target", target, "dependencies"]);
-        doc["target"][target]["dependencies"][&dep_key] =
-            Item::Value(Value::from(dep_value.clone()));
+        doc["target"][target]["dependencies"][&dep_key] = Item::Value(Value::from(dep_value.clone()));
     } else if let Some(ref flavor) = opts.flavor {
         ensure_table(&mut doc, &["flavor", flavor, "dependencies"]);
-        doc["flavor"][flavor]["dependencies"][&dep_key] =
-            Item::Value(Value::from(dep_value.clone()));
+        doc["flavor"][flavor]["dependencies"][&dep_key] = Item::Value(Value::from(dep_value.clone()));
     } else if opts.dev {
         ensure_table(&mut doc, &["dev-dependencies"]);
         doc["dev-dependencies"][&dep_key] = Item::Value(Value::from(dep_value.clone()));
@@ -60,8 +51,7 @@ pub fn add_dependency(manifest_path: &Path, opts: &AddOptions) -> miette::Result
         doc["dependencies"][&dep_key] = Item::Value(Value::from(dep_value.clone()));
     }
 
-    std::fs::write(manifest_path, doc.to_string())
-        .map_err(|e| kargo_util::errors::KargoError::Io(e).into())
+    std::fs::write(manifest_path, doc.to_string()).map_err(|e| kargo_util::errors::KargoError::Io(e).into())
 }
 
 /// Ensure a nested table path exists in the document.

@@ -1,3 +1,5 @@
+//! Conflict report rendering, empty and populated.
+
 use kargo_resolver::conflict::{ConflictReport, VersionConflict};
 
 #[test]

@@ -1,11 +1,13 @@
+//! KSP version selection and jar provisioning, across KSP1 and the standalone KSP2.
+
 mod support;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use kargo_compiler::plugins::ksp::{
-    auto_provisioned_ksp_jars, build_ksp1_args, is_ksp2, references_generated_imports,
-    resolve_ksp_version, KspToolchain,
+    auto_provisioned_ksp_jars, build_ksp1_args, is_ksp2, references_generated_imports, resolve_ksp_version,
+    KspToolchain,
 };
 use kargo_compiler::plugins::{ProcessorInfo, ProcessorKind};
 use kargo_core::manifest::Manifest;
@@ -44,16 +46,11 @@ fn cache_jar(project: &Path, group: &str, artifact: &str, version: &str) -> Path
     jar
 }
 
-// -- is_ksp2 ---------------------------------------------------------------
-
 #[test]
 fn is_ksp2_treats_a_hyphenated_version_as_ksp1() {
     // KSP1 versions are `<kotlinVersion>-<kspVersion>`.
     for version in ["2.2.21-2.0.5", "1.9.24-1.0.20", "2.3.0-2.0.0"] {
-        assert!(
-            !is_ksp2(version),
-            "`{version}` is the KSP1 compiler-plugin format"
-        );
+        assert!(!is_ksp2(version), "`{version}` is the KSP1 compiler-plugin format");
     }
 }
 
@@ -67,10 +64,7 @@ fn is_ksp2_accepts_a_standalone_version_from_2_3_on() {
 #[test]
 fn is_ksp2_rejects_a_standalone_version_before_2_3() {
     for version in ["2.2.21", "2.0.0", "1.9.24"] {
-        assert!(
-            !is_ksp2(version),
-            "`{version}` predates the standalone KSP2 runner"
-        );
+        assert!(!is_ksp2(version), "`{version}` predates the standalone KSP2 runner");
     }
 }
 
@@ -83,8 +77,6 @@ fn is_ksp2_rejects_what_it_cannot_read_as_a_version() {
         );
     }
 }
-
-// -- resolve_ksp_version ---------------------------------------------------
 
 #[test]
 fn resolve_ksp_version_prefers_an_explicit_setting() {
@@ -105,8 +97,6 @@ fn resolve_ksp_version_falls_back_to_the_kotlin_version() {
         "KSP2 releases track the Kotlin version, so it is the default"
     );
 }
-
-// -- auto_provisioned_ksp_jars --------------------------------------------
 
 #[test]
 fn no_jars_are_provisioned_without_a_ksp_version() {
@@ -131,9 +121,7 @@ fn ksp1_provisions_the_two_compiler_plugin_jars() {
         "KSP1 runs as a kotlinc plugin, so only those two are needed"
     );
     assert!(
-        coords
-            .iter()
-            .all(|(g, _, v)| g == KSP_GROUP && v == "2.2.21-2.0.5"),
+        coords.iter().all(|(g, _, v)| g == KSP_GROUP && v == "2.2.21-2.0.5"),
         "every entry carries the requested version: {coords:?}"
     );
 }
@@ -221,26 +209,14 @@ fn ksp2_falls_back_when_the_pom_names_no_coroutines_dependency() {
     );
 }
 
-// -- build_ksp1_args -------------------------------------------------------
-
 /// A KSP1 toolchain with both plugin JARs, plus a cached processor JAR.
 fn ksp1_setup(project: &Path) -> (KspToolchain, Vec<ProcessorInfo>) {
     let toolchain = KspToolchain::Ksp1 {
-        cmdline_jar: cache_jar(
-            project,
-            KSP_GROUP,
-            "symbol-processing-cmdline",
-            "2.2.21-2.0.5",
-        ),
+        cmdline_jar: cache_jar(project, KSP_GROUP, "symbol-processing-cmdline", "2.2.21-2.0.5"),
         api_jar: cache_jar(project, KSP_GROUP, "symbol-processing-api", "2.2.21-2.0.5"),
     };
     let processor = processor(ProcessorKind::Ksp, "koin-ksp-compiler");
-    cache_jar(
-        project,
-        &processor.group,
-        &processor.artifact,
-        &processor.version,
-    );
+    cache_jar(project, &processor.group, &processor.artifact, &processor.version);
     (toolchain, vec![processor])
 }
 
@@ -334,8 +310,7 @@ fn build_ksp1_args_forwards_processor_options() {
     );
 
     assert!(
-        args.iter()
-            .any(|a| a.ends_with("apoption=KOIN_CONFIG_CHECK=true")),
+        args.iter().any(|a| a.ends_with("apoption=KOIN_CONFIG_CHECK=true")),
         "a processor option set in Kargo.toml has to reach the processor: {args:?}"
     );
 }
@@ -433,10 +408,7 @@ fn build_ksp1_args_is_empty_without_a_ksp_processor() {
         &BTreeMap::new(),
     );
 
-    assert!(
-        args.is_empty(),
-        "a KAPT-only project must not run a KSP pass: {args:?}"
-    );
+    assert!(args.is_empty(), "a KAPT-only project must not run a KSP pass: {args:?}");
 }
 
 #[test]
@@ -444,12 +416,7 @@ fn build_ksp1_args_is_empty_when_no_processor_jar_is_cached() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     let project = tmp.path();
     let toolchain = KspToolchain::Ksp1 {
-        cmdline_jar: cache_jar(
-            project,
-            KSP_GROUP,
-            "symbol-processing-cmdline",
-            "2.2.21-2.0.5",
-        ),
+        cmdline_jar: cache_jar(project, KSP_GROUP, "symbol-processing-cmdline", "2.2.21-2.0.5"),
         api_jar: cache_jar(project, KSP_GROUP, "symbol-processing-api", "2.2.21-2.0.5"),
     };
 
@@ -468,8 +435,6 @@ fn build_ksp1_args_is_empty_when_no_processor_jar_is_cached() {
         "running the plugin with an empty processor classpath would do nothing: {args:?}"
     );
 }
-
-// -- references_generated_imports -----------------------------------------
 
 #[test]
 fn a_file_importing_ksp_generated_code_is_recognised() {
@@ -528,10 +493,7 @@ fn only_the_first_lines_are_scanned_for_imports() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     let source = tmp.path().join("App.kt");
     let padding = "// filler\n".repeat(50);
-    write(
-        &source,
-        &format!("{padding}import com.example.generated.Thing\n"),
-    );
+    write(&source, &format!("{padding}import com.example.generated.Thing\n"));
 
     assert!(
         !references_generated_imports(&source),

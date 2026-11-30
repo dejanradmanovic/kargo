@@ -41,21 +41,12 @@ fn dep_xml(group: &str, artifact: &str, version: &str) -> String {
 }
 
 /// Serve the POM and JAR for one coordinate at the standard Maven layout.
-async fn serve_artifact(
-    server: &MockServer,
-    group: &str,
-    artifact: &str,
-    version: &str,
-    deps: &str,
-    jar: &[u8],
-) {
+async fn serve_artifact(server: &MockServer, group: &str, artifact: &str, version: &str, deps: &str, jar: &[u8]) {
     let dir = format!("/{}/{artifact}/{version}", group.replace('.', "/"));
 
     Mock::given(method("GET"))
         .and(path(format!("{dir}/{artifact}-{version}.pom")))
-        .respond_with(
-            ResponseTemplate::new(200).set_body_string(pom_xml(group, artifact, version, deps)),
-        )
+        .respond_with(ResponseTemplate::new(200).set_body_string(pom_xml(group, artifact, version, deps)))
         .mount(server)
         .await;
 
@@ -162,9 +153,7 @@ async fn a_transitive_dependency_is_resolved_and_locked_too() {
         "\n[dependencies]\nlib = \"com.example:lib:1.0.0\"\n",
     );
 
-    fetch(tmp.path(), false)
-        .await
-        .expect("both coordinates are served");
+    fetch(tmp.path(), false).await.expect("both coordinates are served");
 
     let lock = lockfile(tmp.path());
     let names: Vec<&str> = lock.package.iter().map(|p| p.name.as_str()).collect();
@@ -233,8 +222,7 @@ async fn a_fetch_over_a_corrupted_cache_replaces_the_jar() {
         .await
         .expect("a cache that disagrees with the lockfile is repaired, not fatal");
 
-    verify_checksums(tmp.path())
-        .expect("after re-fetching, the cache and the lockfile agree again");
+    verify_checksums(tmp.path()).expect("after re-fetching, the cache and the lockfile agree again");
 }
 
 /// A JAR that is absent from every repository is a warning, not an error:
@@ -336,10 +324,7 @@ async fn a_repository_that_is_down_fails_the_fetch() {
 async fn a_missing_manifest_is_an_error() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
 
-    assert!(
-        fetch(tmp.path(), false).await.is_err(),
-        "there is nothing to fetch"
-    );
+    assert!(fetch(tmp.path(), false).await.is_err(), "there is nothing to fetch");
 }
 
 /// Guards the premise every test in this file rests on. If the manifest stops
@@ -350,8 +335,7 @@ fn the_test_project_never_resolves_against_the_real_maven_central() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     project(tmp.path(), "http://127.0.0.1:1", "");
 
-    let manifest =
-        kargo_core::manifest::Manifest::from_path(&tmp.path().join("Kargo.toml")).unwrap();
+    let manifest = kargo_core::manifest::Manifest::from_path(&tmp.path().join("Kargo.toml")).unwrap();
     let repos = kargo_resolver::resolver::build_repos(&manifest);
 
     assert!(

@@ -1,3 +1,5 @@
+//! Variant naming across one and two flavor dimensions.
+
 use kargo_core::flavor::BuildVariant;
 use std::collections::BTreeMap;
 
