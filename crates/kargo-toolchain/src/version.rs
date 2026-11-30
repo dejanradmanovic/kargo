@@ -1,8 +1,5 @@
 //! Kotlin version parsing and management.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use std::fmt;
 use std::path::Path;
 use std::str::FromStr;
@@ -16,6 +13,7 @@ use serde::{Deserialize, Serialize};
 pub struct KotlinVersion(Version);
 
 impl KotlinVersion {
+    /// A version from its three parts.
     pub fn new(major: u64, minor: u64, patch: u64) -> Self {
         Self(Version::new(major, minor, patch))
     }
@@ -47,14 +45,17 @@ impl KotlinVersion {
         })
     }
 
+    /// The major version, which decides language-level compatibility.
     pub fn major(&self) -> u64 {
         self.0.major
     }
 
+    /// The minor version, which is what a KSP release is paired with.
     pub fn minor(&self) -> u64 {
         self.0.minor
     }
 
+    /// The patch version.
     pub fn patch(&self) -> u64 {
         self.0.patch
     }

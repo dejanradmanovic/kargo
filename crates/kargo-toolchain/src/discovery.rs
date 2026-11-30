@@ -1,8 +1,5 @@
 //! Toolchain discovery: find installed Kotlin compilers and resolve binary paths.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use std::path::{Path, PathBuf};
 
 use kargo_util::errors::KargoError;
@@ -13,9 +10,16 @@ use crate::version::KotlinVersion;
 /// Paths to compiler binaries within a managed Kotlin toolchain.
 #[derive(Debug, Clone)]
 pub struct ToolchainPaths {
+    /// The distribution's root. `lib/` under it holds the runtime JARs a
+    /// compiled program needs.
     pub home: PathBuf,
+    /// The version this distribution is, which may differ from what the
+    /// manifest asked for if discovery settled on a near match.
     pub version: KotlinVersion,
+    /// The `kotlinc` launcher, with the platform's extension already applied.
     pub kotlinc: PathBuf,
+    /// The `kotlinc-native` launcher, present only in a distribution that
+    /// ships Kotlin/Native.
     pub kotlin_native: Option<PathBuf>,
 }
 
