@@ -755,6 +755,54 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_ksp1_pass_tolerates_a_compiler_it_could_not_run() {
+        let fixture = Ksp1Fixture::new();
+        let args = ksp1_args(
+            &ksp1(),
+            &fixture.ap(),
+            &kargo_core::profile::Profile::dev(),
+            &BTreeMap::new(),
+        )
+        .expect("a cached processor jar means there is a pass to run");
+
+        // There is no kotlinc under the fixture's kotlin home. The pass still
+        // reports success, because it only treats output containing `e: ` as a
+        // real failure -- see `invoke_ksp1`, where that leniency exists so a
+        // source referring to not-yet-generated code does not fail the pass.
+        //
+        // Pinning current behaviour, not endorsing it: a missing compiler is
+        // swallowed by the same guard. #131 forbids behaviour changes in a
+        // refactor, so that is reported rather than fixed here.
+        invoke_ksp1(&fixture.ap(), &args).expect("a pass whose output carries no `e: ` is treated as a success");
+    }
+
+    #[test]
+    fn a_ksp1_pass_writes_its_arguments_to_an_argfile() {
+        let fixture = Ksp1Fixture::new();
+        let args = ksp1_args(
+            &ksp1(),
+            &fixture.ap(),
+            &kargo_core::profile::Profile::dev(),
+            &BTreeMap::new(),
+        )
+        .expect("a cached processor jar means there is a pass to run");
+
+        let _ = invoke_ksp1(&fixture.ap(), &args);
+
+        let argfile = fixture.generated_dir.join("ksp").join("ksp1-args.txt");
+        assert!(
+            argfile.is_file(),
+            "a processor generating a file per declaration makes the command line too long for              the platform, so the arguments go through a file"
+        );
+        let written = std::fs::read_to_string(&argfile).expect("the argfile is readable");
+        assert!(
+            written.contains("Xplugin"),
+            "the plugin arguments are the point of the pass, got:
+{written}"
+        );
+    }
+
     /// The paths a KAPT javac pass reads, rooted in a temp directory.
     struct KaptDirs {
         processors: Vec<plugins::ProcessorInfo>,
