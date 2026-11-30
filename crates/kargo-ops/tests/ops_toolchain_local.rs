@@ -25,9 +25,7 @@ fn kargo_home() -> &'static Path {
 /// Create the directory layout `install::list_installed` recognises: a
 /// `toolchains/kotlin-<version>` directory holding a `bin/` with a launcher.
 fn fake_toolchain(version: &str) -> PathBuf {
-    let dir = kargo_home()
-        .join("toolchains")
-        .join(format!("kotlin-{version}"));
+    let dir = kargo_home().join("toolchains").join(format!("kotlin-{version}"));
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).expect("the temp dir is writable");
     for name in ["kotlinc", "kotlinc.bat"] {
@@ -56,8 +54,7 @@ fn listing_reports_an_installed_toolchain() {
 fn removing_nothing_at_all_is_a_usage_error() {
     kargo_home();
 
-    let err = cmd_remove(None, None, false)
-        .expect_err("with no version and no SDK flag there is nothing to act on");
+    let err = cmd_remove(None, None, false).expect_err("with no version and no SDK flag there is nothing to act on");
 
     let msg = format!("{err:?}");
     assert!(
@@ -88,8 +85,7 @@ fn removing_an_installed_toolchain_deletes_its_directory() {
 fn removing_a_toolchain_that_is_not_installed_is_an_error() {
     kargo_home();
 
-    let err = cmd_remove(Some("9.9.9"), None, false)
-        .expect_err("there is nothing at that version to remove");
+    let err = cmd_remove(Some("9.9.9"), None, false).expect_err("there is nothing at that version to remove");
 
     assert!(
         format!("{err:?}").contains("9.9.9"),
@@ -101,8 +97,8 @@ fn removing_a_toolchain_that_is_not_installed_is_an_error() {
 fn removing_an_unparseable_version_is_an_error() {
     kargo_home();
 
-    let err = cmd_remove(Some("not-a-version"), None, false)
-        .expect_err("a version that cannot be parsed cannot be located");
+    let err =
+        cmd_remove(Some("not-a-version"), None, false).expect_err("a version that cannot be parsed cannot be located");
 
     assert!(format!("{err:?}").contains("not-a-version"), "got: {err:?}");
 }
@@ -135,9 +131,7 @@ fn the_toolchains_directory_lives_under_the_overridden_home() {
 async fn exclusive() -> tokio::sync::MutexGuard<'static, ()> {
     static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     kargo_home();
-    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
-        .lock()
-        .await
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(())).lock().await
 }
 
 fn default_marker() -> PathBuf {
@@ -209,7 +203,6 @@ async fn listing_marks_the_default_toolchain() {
     assert!(default_marker().is_file());
 }
 
-// -- toolchain install -----------------------------------------------------
 //
 // Only the branches that reach no network. The `--jdk` and `--android` paths
 // fall through to an interactive prompt when nothing suitable is installed,
@@ -280,9 +273,7 @@ async fn installing_sets_the_default_when_there_is_none() {
         .expect("an installed version needs no download");
 
     assert_eq!(
-        std::fs::read_to_string(&marker)
-            .expect("a default was set")
-            .trim(),
+        std::fs::read_to_string(&marker).expect("a default was set").trim(),
         "2.9.0",
         "the first toolchain installed becomes the default, so a fresh machine \
          has one without a second command"

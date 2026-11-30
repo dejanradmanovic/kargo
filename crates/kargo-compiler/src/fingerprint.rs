@@ -19,6 +19,8 @@ use crate::unit::CompilationUnit;
 /// A computed build fingerprint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fingerprint {
+    /// Hex SHA-256 over every input that affects the output. Equal digests mean nothing needs
+    /// recompiling.
     pub hash: String,
 }
 
@@ -141,9 +143,7 @@ fn hash_processor_jars(hasher: &mut Sha256, unit: &CompilationUnit) {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Mtime fast-path
-// ---------------------------------------------------------------------------
 
 /// Compute the maximum modification time across all source files in a unit.
 /// Returns nanoseconds since the epoch, or 0 if no files have metadata.
@@ -212,12 +212,7 @@ pub fn load_mtime(fp_dir: &Path, unit_name: &str) -> Option<(u64, usize)> {
 }
 
 /// Save the mtime marker and source count after a successful compilation.
-pub fn save_mtime(
-    fp_dir: &Path,
-    unit_name: &str,
-    mtime: u64,
-    source_count: usize,
-) -> miette::Result<()> {
+pub fn save_mtime(fp_dir: &Path, unit_name: &str, mtime: u64, source_count: usize) -> miette::Result<()> {
     let path = mtime_path(fp_dir, unit_name);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(kargo_util::errors::KargoError::Io)?;
@@ -230,9 +225,7 @@ pub fn save_mtime(
     })
 }
 
-// ---------------------------------------------------------------------------
 // Settings marker
-// ---------------------------------------------------------------------------
 
 /// Path where the settings hash is stored for a given unit.
 ///
@@ -266,9 +259,7 @@ pub fn save_settings(fp_dir: &Path, unit_name: &str, hash: &str) -> miette::Resu
     })
 }
 
-// ---------------------------------------------------------------------------
 // Full fingerprint persistence
-// ---------------------------------------------------------------------------
 
 /// Path where a fingerprint is stored for a given unit.
 pub fn fingerprint_path(fp_dir: &Path, unit_name: &str) -> PathBuf {

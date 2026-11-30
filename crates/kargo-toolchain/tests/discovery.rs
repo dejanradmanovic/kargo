@@ -1,3 +1,5 @@
+//! Toolchain resolution, and the launcher paths under a toolchain home.
+
 use std::str::FromStr;
 
 use kargo_toolchain::discovery;
@@ -35,8 +37,6 @@ kotlin = "99.99.99"
     assert!(result.is_err());
 }
 
-// -- launcher --------------------------------------------------------------
-
 #[test]
 fn a_launcher_resolves_under_bin_with_the_platform_wrapper() {
     let kotlinc = discovery::launcher(std::path::Path::new("/kotlin/2.3.0"), "kotlinc");
@@ -46,11 +46,7 @@ fn a_launcher_resolves_under_bin_with_the_platform_wrapper() {
         Some(std::ffi::OsStr::new("bin")),
         "every launcher lives in bin/: {kotlinc:?}"
     );
-    let name = kotlinc
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_string();
+    let name = kotlinc.file_name().unwrap_or_default().to_string_lossy().to_string();
     assert_eq!(
         name.ends_with(".bat"),
         cfg!(windows),

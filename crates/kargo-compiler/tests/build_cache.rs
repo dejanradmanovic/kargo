@@ -1,3 +1,5 @@
+//! The build cache keyed by fingerprint: put, restore, count, size and clean.
+
 use std::fs;
 use std::path::Path;
 
@@ -20,9 +22,7 @@ fn classes_dir(root: &Path, name: &str, size: usize) -> std::path::PathBuf {
 fn cache_put_and_restore() {
     let tmp = tempfile::tempdir().unwrap();
     let cache = BuildCache::new(tmp.path().join("cache"), None);
-    let fp = Fingerprint {
-        hash: "abc123".into(),
-    };
+    let fp = Fingerprint { hash: "abc123".into() };
 
     let src_dir = tmp.path().join("classes");
     fs::create_dir_all(&src_dir).unwrap();
@@ -35,8 +35,6 @@ fn cache_put_and_restore() {
     assert!(cache.restore(&fp, &restore_dir).unwrap());
     assert!(restore_dir.join("Main.class").is_file());
 }
-
-// -- misses ----------------------------------------------------------------
 
 #[test]
 fn an_uncached_fingerprint_is_a_miss() {
@@ -79,16 +77,13 @@ fn a_different_fingerprint_does_not_hit() {
     );
 }
 
-// -- contents --------------------------------------------------------------
-
 #[test]
 fn nested_class_files_survive_a_round_trip() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     let cache = BuildCache::new(tmp.path().join("cache"), None);
     let src = tmp.path().join("classes");
     fs::create_dir_all(src.join("com").join("example")).expect("the temp dir is writable");
-    fs::write(src.join("com").join("example").join("App.class"), b"inner")
-        .expect("the temp file is writable");
+    fs::write(src.join("com").join("example").join("App.class"), b"inner").expect("the temp file is writable");
     fs::write(src.join("Top.class"), b"top").expect("the temp file is writable");
 
     let fp = fingerprint("nested");
@@ -101,10 +96,7 @@ fn nested_class_files_survive_a_round_trip() {
         Some(b"inner".to_vec()),
         "package directories have to be preserved, or the classes do not load"
     );
-    assert_eq!(
-        fs::read(target.join("Top.class")).ok(),
-        Some(b"top".to_vec())
-    );
+    assert_eq!(fs::read(target.join("Top.class")).ok(), Some(b"top".to_vec()));
 }
 
 #[test]
@@ -125,8 +117,6 @@ fn storing_the_same_fingerprint_twice_is_not_an_error() {
         "the same fingerprint is one entry however often it is stored"
     );
 }
-
-// -- entry_count and clean -------------------------------------------------
 
 #[test]
 fn an_unused_cache_has_no_entries() {
@@ -160,10 +150,7 @@ fn cleaning_removes_every_entry_and_reports_what_it_freed() {
 
     let freed = cache.clean().expect("cleaning a temp cache succeeds");
 
-    assert!(
-        freed > 0,
-        "the freed size is what `kargo cache clean` reports"
-    );
+    assert!(freed > 0, "the freed size is what `kargo cache clean` reports");
     assert_eq!(cache.entry_count(), 0);
     assert!(cache.get(&fingerprint("a")).is_none());
 }
@@ -179,8 +166,6 @@ fn cleaning_an_empty_cache_is_not_an_error() {
         "nothing was cached, so nothing was freed"
     );
 }
-
-// -- size tracking ---------------------------------------------------------
 
 #[test]
 fn the_tracked_size_grows_with_what_is_stored() {
@@ -212,8 +197,6 @@ fn rebuild_size_agrees_with_the_tracked_size() {
         "the incremental total has to match a full walk, or stats drift"
     );
 }
-
-// -- eviction --------------------------------------------------------------
 
 /// Backdate an entry's LRU marker.
 ///
@@ -304,9 +287,7 @@ fn an_entry_within_the_limit_is_kept() {
     let cache = BuildCache::new(tmp.path().join("cache"), Some("10GB"));
     let fp = fingerprint("kept");
 
-    cache
-        .put(&fp, &classes_dir(tmp.path(), "a", 4096))
-        .expect("storable");
+    cache.put(&fp, &classes_dir(tmp.path(), "a", 4096)).expect("storable");
 
     assert!(
         cache.get(&fp).is_some(),

@@ -2,7 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use indicatif::{ProgressBar, ProgressStyle};
+use indicatif::ProgressBar;
+use kargo_util::ui;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
@@ -31,21 +32,19 @@ pub fn checksum_url(version: &KotlinVersion, mirror: Option<&str>) -> String {
 pub async fn download_file(url: &str, dest: &Path) -> miette::Result<PathBuf> {
     tracing::info!("Downloading {}", url);
 
-    let client = reqwest::Client::builder()
-        .user_agent("kargo")
-        .build()
-        .map_err(|e| kargo_util::errors::KargoError::Network {
+    let client = reqwest::Client::builder().user_agent("kargo").build().map_err(|e| {
+        kargo_util::errors::KargoError::Network {
             message: format!("Failed to build HTTP client: {e}"),
-        })?;
+        }
+    })?;
 
-    let resp =
-        client
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| kargo_util::errors::KargoError::Network {
-                message: format!("Failed to download {url}: {e}"),
-            })?;
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| kargo_util::errors::KargoError::Network {
+            message: format!("Failed to download {url}: {e}"),
+        })?;
 
     if !resp.status().is_success() {
         return Err(kargo_util::errors::KargoError::Network {
@@ -57,11 +56,7 @@ pub async fn download_file(url: &str, dest: &Path) -> miette::Result<PathBuf> {
     let total = resp.content_length().unwrap_or(0);
     let pb = if total > 0 {
         let pb = ProgressBar::new(total);
-        pb.set_style(
-            ProgressStyle::with_template("  {bar:40.cyan/dim} {bytes}/{total_bytes} ({eta})")
-                .unwrap()
-                .progress_chars("##-"),
-        );
+        pb.set_style(ui::progress_style("  {bar:40.cyan/dim} {bytes}/{total_bytes} ({eta})").progress_chars("##-"));
         Some(pb)
     } else {
         None
@@ -85,9 +80,7 @@ pub async fn download_file(url: &str, dest: &Path) -> miette::Result<PathBuf> {
         }
     }
 
-    out.flush()
-        .await
-        .map_err(kargo_util::errors::KargoError::Io)?;
+    out.flush().await.map_err(kargo_util::errors::KargoError::Io)?;
 
     if let Some(pb) = pb {
         pb.finish_and_clear();
@@ -97,10 +90,7 @@ pub async fn download_file(url: &str, dest: &Path) -> miette::Result<PathBuf> {
 }
 
 /// Fetch the expected sha256 checksum string from the remote `.sha256` file.
-pub async fn fetch_checksum(
-    version: &KotlinVersion,
-    mirror: Option<&str>,
-) -> miette::Result<String> {
+pub async fn fetch_checksum(version: &KotlinVersion, mirror: Option<&str>) -> miette::Result<String> {
     let url = checksum_url(version, mirror);
     let body = reqwest::Client::builder()
         .user_agent("kargo")
@@ -130,8 +120,7 @@ pub fn verify_checksum(file: &Path, expected: &str) -> miette::Result<()> {
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 8192];
     loop {
-        let n =
-            std::io::Read::read(&mut f, &mut buf).map_err(kargo_util::errors::KargoError::Io)?;
+        let n = std::io::Read::read(&mut f, &mut buf).map_err(kargo_util::errors::KargoError::Io)?;
         if n == 0 {
             break;
         }

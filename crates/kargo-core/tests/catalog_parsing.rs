@@ -78,9 +78,7 @@ fn the_quoted_version_ref_spelling_still_parses() {
     );
 
     assert_eq!(
-        c.libraries
-            .get("ktor-core")
-            .and_then(|l| l.version_ref.as_deref()),
+        c.libraries.get("ktor-core").and_then(|l| l.version_ref.as_deref()),
         Some("ktor")
     );
 }
@@ -141,9 +139,7 @@ fn a_plugin_with_the_quoted_spelling_parses() {
     );
 
     assert_eq!(
-        c.plugins
-            .get("serialization")
-            .and_then(|p| p.version_ref.as_deref()),
+        c.plugins.get("serialization").and_then(|p| p.version_ref.as_deref()),
         Some("kotlin")
     );
 }

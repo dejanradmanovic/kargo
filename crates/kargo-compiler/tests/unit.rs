@@ -1,3 +1,5 @@
+//! Compilation units: whether a unit has sources, and the order they are listed in.
+
 mod support;
 
 use std::path::PathBuf;
@@ -49,10 +51,7 @@ fn a_generated_directory_that_does_not_exist_does_not() {
         !u.has_sources(),
         "a declared but unwritten output directory is not a source"
     );
-    assert!(
-        u.all_sources().is_empty(),
-        "and it contributes no files either"
-    );
+    assert!(u.all_sources().is_empty(), "and it contributes no files either");
 }
 
 #[test]

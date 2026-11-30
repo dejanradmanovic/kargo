@@ -1,3 +1,5 @@
+//! `maven-metadata.xml` parsing, for release and SNAPSHOT metadata alike.
+
 use kargo_maven::metadata::{parse_metadata, parse_snapshot_metadata, SnapshotMetadata};
 
 #[test]

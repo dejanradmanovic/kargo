@@ -1,3 +1,6 @@
+//! The kotlinc argument list: the required arguments, classpath joining, profile arguments and
+//! source ordering.
+
 mod support;
 
 use std::path::{Path, PathBuf};
@@ -80,10 +83,7 @@ fn build_args_passes_the_profile_args_through() {
     let args = build_args(&u, &[], "21", Path::new("/out"));
 
     assert!(args.contains(&"-Werror".to_string()), "got: {args:?}");
-    assert!(
-        args.contains(&"-Xjsr305=strict".to_string()),
-        "got: {args:?}"
-    );
+    assert!(args.contains(&"-Xjsr305=strict".to_string()), "got: {args:?}");
 }
 
 #[test]
@@ -120,12 +120,7 @@ fn build_args_takes_the_sources_it_is_given_not_the_units() {
     let mut u = unit("main", PathBuf::from("/out"));
     u.sources = vec![PathBuf::from("/src/Ignored.kt")];
 
-    let args = build_args(
-        &u,
-        &[PathBuf::from("/src/Used.kt")],
-        "21",
-        Path::new("/out"),
-    );
+    let args = build_args(&u, &[PathBuf::from("/src/Used.kt")], "21", Path::new("/out"));
 
     assert!(args.iter().any(|a| a.ends_with("Used.kt")), "got: {args:?}");
     assert!(

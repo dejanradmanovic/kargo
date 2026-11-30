@@ -15,12 +15,10 @@ pub async fn exec(name: &str, template: &str) -> Result<()> {
     }
 
     let registry = TemplateRegistry::new()?;
-    let tmpl = registry
-        .get(template)
-        .ok_or_else(|| KargoError::UnknownTemplate {
-            name: template.to_string(),
-            available: registry.names().join(", "),
-        })?;
+    let tmpl = registry.get(template).ok_or_else(|| KargoError::UnknownTemplate {
+        name: template.to_string(),
+        available: registry.names().join(", "),
+    })?;
 
     std::fs::create_dir_all(project_dir).map_err(KargoError::Io)?;
 

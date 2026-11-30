@@ -205,7 +205,9 @@ in which case `rust-version` and the README prerequisites move together.
 ## Documentation comments
 
 Public items get a doc comment. Modules get a `//!` header saying what the module
-is for.
+is for. `missing_docs` is a hard gate, so this is checked rather than asked for;
+the modules that still carry a `#![allow(missing_docs)]` baseline are the ones
+waiting on [#131](https://github.com/dejanradmanovic/kargo/issues/131).
 
 ```rust
 //! Target-agnostic compiler dispatch.
@@ -225,13 +227,32 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Both are hard CI gates. Default `rustfmt` settings; no local overrides.
+Both are hard CI gates, and the hooks in `.githooks/` run them on commit.
 
-Silencing a clippy lint needs a reason:
+`rustfmt.toml` pins only what the defaults already do, plus
+`newline_style = "Unix"`. That one is paired with `*.rs text eol=lf` in
+`.gitattributes`: without the git half, a checkout under the Windows default
+`core.autocrlf=true` yields CRLF files that `cargo fmt --check` then rejects
+wholesale. `imports_granularity` and `group_imports` are deliberately absent —
+they are nightly-only, and stable rustfmt ignores them with a warning, so
+pinning them would be configuration that does nothing.
+
+The lints are in `[workspace.lints]` in the root `Cargo.toml`, with their
+thresholds in `clippy.toml`. File length has no lint — clippy has never shipped
+one — so `scripts/check-file-length.sh` enforces it from the `Conventions`
+workflow.
+
+Silencing a clippy lint needs a reason, and the reason has to be about this code
+rather than about the backlog:
 
 ```rust
 #[allow(clippy::too_many_arguments)] // mirrors the CLI flag surface
 ```
+
+An `#[allow]` carrying a `#131 baseline` comment is the exception: those are not
+reviewed exceptions but a record of what was already over the limit when the
+gates landed, and each one is deleted by the refactor that brings its item into
+line.
 
 ## Commit messages
 

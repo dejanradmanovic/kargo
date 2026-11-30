@@ -37,9 +37,7 @@ fn kargo_home() -> &'static Path {
 async fn exclusive() -> tokio::sync::MutexGuard<'static, ()> {
     static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     kargo_home();
-    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
-        .lock()
-        .await
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(())).lock().await
 }
 
 /// Remove the managed SDK so each test starts from nothing.
@@ -95,9 +93,7 @@ async fn the_tools_are_extracted_and_the_wrapper_directory_is_flattened() {
         .await
         .expect("a served archive installs");
 
-    let latest = managed_android_sdk_dir()
-        .join("cmdline-tools")
-        .join("latest");
+    let latest = managed_android_sdk_dir().join("cmdline-tools").join("latest");
     assert!(
         latest.starts_with(home),
         "KARGO_HOME has to redirect the install: {}",
@@ -185,17 +181,12 @@ async fn a_second_install_over_an_existing_one_keeps_what_is_there() {
     let server = MockServer::start().await;
     let url = serve_zip(&server, cmdline_tools_zip(&["lib/tools.jar"])).await;
 
-    install_android_sdk_from(&url, 34)
-        .await
-        .expect("the first install");
+    install_android_sdk_from(&url, 34).await.expect("the first install");
 
     // A file the archive does not carry, standing in for a component installed
     // by a previous sdkmanager run.
-    let latest = managed_android_sdk_dir()
-        .join("cmdline-tools")
-        .join("latest");
-    std::fs::write(latest.join("kept.txt"), "previously installed")
-        .expect("the temp file is writable");
+    let latest = managed_android_sdk_dir().join("cmdline-tools").join("latest");
+    std::fs::write(latest.join("kept.txt"), "previously installed").expect("the temp file is writable");
 
     install_android_sdk_from(&url, 34)
         .await
@@ -211,6 +202,10 @@ async fn a_second_install_over_an_existing_one_keeps_what_is_there() {
 /// a terminal, which is what CI and any piped invocation get. Guarded on that:
 /// run from an interactive shell this would block on the prompt, and a test
 /// that hangs on a developer's machine is worse than an uncovered line.
+// This test skips itself when its prerequisite is missing, and says so on
+// the harness's stderr: `ui` is for program output, a different stream of
+// meaning.
+#[allow(clippy::print_stderr)]
 #[tokio::test]
 async fn the_install_prompt_refuses_to_guess_non_interactively() {
     use std::io::IsTerminal;

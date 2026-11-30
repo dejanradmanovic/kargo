@@ -4,6 +4,8 @@ use miette::Result;
 
 use kargo_ops::ops_build::{self, BuildOptions};
 
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_arguments)]
 pub async fn exec(
     target: Option<&str>,
     profile: Option<&str>,

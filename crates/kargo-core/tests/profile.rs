@@ -1,3 +1,5 @@
+//! The built-in dev and release profiles.
+
 use kargo_core::profile::Profile;
 
 #[test]

@@ -1,3 +1,6 @@
+//! `kargo clean` end to end: the whole build directory, a single variant, and the two ways it
+//! fails.
+
 use assert_cmd::Command;
 use predicates::prelude::*;
 use std::fs;
@@ -102,9 +105,5 @@ fn clean_nonexistent_variant() {
 fn clean_without_manifest_fails() {
     let tmp = TempDir::new().unwrap();
 
-    kargo_cmd()
-        .current_dir(tmp.path())
-        .args(["clean"])
-        .assert()
-        .failure();
+    kargo_cmd().current_dir(tmp.path()).args(["clean"]).assert().failure();
 }

@@ -1,15 +1,21 @@
+//! Build profiles: the debug and optimization switches and the extra compiler arguments each
+//! carries.
+
 use serde::{Deserialize, Serialize};
 
 /// Build profile configuration controlling debug/optimization settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Profile {
     #[serde(default)]
+    /// Emit debug information. `None` leaves the compiler default in place.
     pub debug: Option<bool>,
 
     #[serde(default)]
+    /// Enable compiler optimization. `None` leaves the compiler default in place.
     pub optimization: Option<bool>,
 
     #[serde(default, rename = "compiler-args")]
+    /// Extra arguments appended to the compiler invocation.
     pub compiler_args: Vec<String>,
 }
 

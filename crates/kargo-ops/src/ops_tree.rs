@@ -1,5 +1,8 @@
 //! Operation: display the dependency tree.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::path::Path;
 
 use kargo_core::lockfile::Lockfile;
@@ -36,21 +39,17 @@ pub enum TreeOutput {
     /// Pipeable lines, one per `ui::data` call.
     Data(Vec<String>),
     /// An informational status line.
-    Info {
-        label: &'static str,
-        message: String,
-    },
+    Info { label: &'static str, message: String },
     /// A warning status line.
-    Warn {
-        label: &'static str,
-        message: String,
-    },
+    Warn { label: &'static str, message: String },
 }
 
 /// Pick the output for a resolved graph and the requested mode.
 ///
 /// The modes are mutually exclusive and checked in the order the flags are
 /// documented, so passing two of them shows the first rather than both.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_lines)]
 pub fn render(result: &ResolutionResult, cache: &LocalCache, opts: &TreeOptions) -> TreeOutput {
     if let Some(ref target) = opts.why {
         return match result.graph.find_path(target) {
@@ -144,11 +143,7 @@ pub fn render(result: &ResolutionResult, cache: &LocalCache, opts: &TreeOptions)
         };
     }
 
-    TreeOutput::Data(vec![result
-        .graph
-        .print_tree(opts.depth)
-        .trim_end()
-        .to_string()])
+    TreeOutput::Data(vec![result.graph.print_tree(opts.depth).trim_end().to_string()])
 }
 
 fn emit(output: TreeOutput) {
@@ -179,8 +174,7 @@ pub async fn tree(project_root: &Path, opts: &TreeOptions) -> miette::Result<()>
 
     let sp = ui::spinner("Resolving dependencies...");
     let client = download::build_client()?;
-    let result =
-        resolver::resolve(&manifest, &repos, &cache, existing_lock.as_ref(), &client).await?;
+    let result = resolver::resolve(&manifest, &repos, &cache, existing_lock.as_ref(), &client).await?;
     sp.finish_and_clear();
 
     emit(render(&result, &cache, opts));

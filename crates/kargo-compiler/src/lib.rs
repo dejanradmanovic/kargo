@@ -1,3 +1,8 @@
+//! Kotlin compiler orchestration: kotlinc invocation, KSP and KAPT, incremental builds, the unit
+//! graph and the build cache.
+
+#![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic_in_result_fn)]
+
 pub mod argfile;
 pub mod build_cache;
 pub mod buildconfig;

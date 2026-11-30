@@ -1,5 +1,8 @@
 //! Android SDK discovery, installation, and component management.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::fs;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
@@ -118,20 +121,13 @@ pub fn ensure_android_components(info: &AndroidSdkInfo, compile_sdk: u32) -> mie
                  sdkmanager {}",
                 info.home.display(),
                 missing.join(", "),
-                missing
-                    .iter()
-                    .map(|s| format!("\"{s}\""))
-                    .collect::<Vec<_>>()
-                    .join(" "),
+                missing.iter().map(|s| format!("\"{s}\"")).collect::<Vec<_>>().join(" "),
             ),
         }
         .into());
     }
 
-    ui::status(
-        "Installing",
-        &format!("Android SDK components: {}", missing.join(", ")),
-    );
+    ui::status("Installing", &format!("Android SDK components: {}", missing.join(", ")));
 
     accept_licenses(&sdkmanager, &info.home);
 
@@ -159,10 +155,7 @@ pub fn ensure_android_components(info: &AndroidSdkInfo, compile_sdk: u32) -> mie
 
 /// Prompt the user for Android SDK installation when it's missing.
 pub async fn prompt_and_install_android_sdk(compile_sdk: u32) -> miette::Result<AndroidSdkInfo> {
-    let labels = [
-        "Install automatically (recommended)",
-        "Show me what to do manually",
-    ];
+    let labels = ["Install automatically (recommended)", "Show me what to do manually"];
 
     let selection = if std::io::stdin().is_terminal() {
         Select::new()
@@ -203,10 +196,9 @@ pub async fn install_android_sdk(compile_sdk: u32) -> miette::Result<AndroidSdkI
 /// The URL is a parameter rather than being derived inside, so the download,
 /// the extraction and the wrapper-directory flattening can be driven against a
 /// local server.
-pub async fn install_android_sdk_from(
-    cmdline_url: &str,
-    compile_sdk: u32,
-) -> miette::Result<AndroidSdkInfo> {
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_lines)]
+pub async fn install_android_sdk_from(cmdline_url: &str, compile_sdk: u32) -> miette::Result<AndroidSdkInfo> {
     let sdk_home = managed_android_sdk_dir();
     kargo_util::fs::ensure_dir(&sdk_home).map_err(KargoError::Io)?;
 
@@ -274,28 +266,15 @@ pub async fn install_android_sdk_from(
         );
     }
 
-    ui::status(
-        "Installed",
-        &format!("Android SDK at {}", sdk_home.display()),
-    );
+    ui::status("Installed", &format!("Android SDK at {}", sdk_home.display()));
     Ok(inventory_android_sdk(&sdk_home))
 }
 
-// -----------------------------------------------------------------------
 // Helpers
-// -----------------------------------------------------------------------
 
 fn sdkmanager_path(sdk_home: &Path) -> PathBuf {
-    let bin = if cfg!(windows) {
-        "sdkmanager.bat"
-    } else {
-        "sdkmanager"
-    };
-    sdk_home
-        .join("cmdline-tools")
-        .join("latest")
-        .join("bin")
-        .join(bin)
+    let bin = if cfg!(windows) { "sdkmanager.bat" } else { "sdkmanager" };
+    sdk_home.join("cmdline-tools").join("latest").join("bin").join(bin)
 }
 
 fn accept_licenses(sdkmanager: &Path, sdk_home: &Path) {
@@ -338,9 +317,7 @@ fn android_cmdline_tools_url() -> miette::Result<String> {
 fn print_android_sdk_instructions(compile_sdk: u32) {
     ui::blank();
     ui::note("To install the Android SDK manually:");
-    ui::note(
-        "  1. Download command-line tools from https://developer.android.com/studio#command-tools",
-    );
+    ui::note("  1. Download command-line tools from https://developer.android.com/studio#command-tools");
     ui::note("  2. Extract to a directory (e.g. ~/Android/Sdk/)");
     ui::note("  3. Set ANDROID_HOME to that directory");
     ui::note("  4. Run:");
@@ -375,17 +352,10 @@ mod tests {
         }
     }
 
-    // -- inventory_android_sdk ---------------------------------------------
-
     #[test]
     fn the_inventory_reads_platforms_and_build_tools_off_disk() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        sdk_tree(
-            tmp.path(),
-            &["android-34", "android-35"],
-            &["34.0.0", "35.0.0"],
-            true,
-        );
+        sdk_tree(tmp.path(), &["android-34", "android-35"], &["34.0.0", "35.0.0"], true);
 
         let info = inventory_android_sdk(tmp.path());
 
@@ -403,12 +373,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         // Directory order is arbitrary, and `android-9` sorts after `android-35`
         // as a string, so only a numeric sort gives a usable list.
-        sdk_tree(
-            tmp.path(),
-            &["android-35", "android-9", "android-34"],
-            &[],
-            false,
-        );
+        sdk_tree(tmp.path(), &["android-35", "android-9", "android-34"], &[], false);
 
         let info = inventory_android_sdk(tmp.path());
 
@@ -424,12 +389,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         sdk_tree(
             tmp.path(),
-            &[
-                "android-35",
-                "android-UpsideDownCake",
-                "sources",
-                "android-",
-            ],
+            &["android-35", "android-UpsideDownCake", "sources", "android-"],
             &[],
             false,
         );
@@ -471,20 +431,17 @@ mod tests {
         );
     }
 
-    // -- sdkmanager_path ---------------------------------------------------
-
     #[test]
     fn the_sdkmanager_sits_under_cmdline_tools_latest_bin() {
         let path = sdkmanager_path(Path::new("/android-sdk"));
 
         assert!(
-            path.ends_with(Path::new("cmdline-tools").join("latest").join("bin").join(
-                if cfg!(windows) {
-                    "sdkmanager.bat"
-                } else {
-                    "sdkmanager"
-                }
-            )),
+            path.ends_with(
+                Path::new("cmdline-tools")
+                    .join("latest")
+                    .join("bin")
+                    .join(if cfg!(windows) { "sdkmanager.bat" } else { "sdkmanager" })
+            ),
             "the layout is what the Android cmdline-tools zip unpacks to: {path:?}"
         );
     }
@@ -503,8 +460,6 @@ mod tests {
             "only the Windows tools ship a .bat wrapper, got `{name}`"
         );
     }
-
-    // -- android_cmdline_tools_url -----------------------------------------
 
     #[test]
     fn the_cmdline_tools_url_names_this_platform() {

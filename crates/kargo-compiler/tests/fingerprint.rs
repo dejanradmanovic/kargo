@@ -1,3 +1,5 @@
+//! Build fingerprinting: what changes the hash, what does not, and the mtime marker round trip.
+
 mod support;
 
 use std::path::{Path, PathBuf};
@@ -5,8 +7,6 @@ use std::path::{Path, PathBuf};
 use kargo_compiler::fingerprint::{self, Fingerprint};
 use kargo_core::target::KotlinTarget;
 use support::{unit, write};
-
-// -- storage_dir -----------------------------------------------------------
 
 #[test]
 fn storage_dir_keeps_each_target_and_profile_apart() {
@@ -18,30 +18,18 @@ fn storage_dir_keeps_each_target_and_profile_apart() {
 
     assert_eq!(
         dev,
-        project
-            .join(".kargo")
-            .join("fingerprints")
-            .join("jvm")
-            .join("dev"),
+        project.join(".kargo").join("fingerprints").join("jvm").join("dev"),
         "fingerprints live under .kargo/, not in build/, so a clean of build/ keeps them"
     );
     assert_ne!(
         dev, release,
         "a dev build and a release build must not share a fingerprint"
     );
-    assert_ne!(
-        dev, android,
-        "two targets must not share a fingerprint either"
-    );
+    assert_ne!(dev, android, "two targets must not share a fingerprint either");
 }
 
-// -- compute ---------------------------------------------------------------
-
 /// Compute a fingerprint for a one-source unit, letting the caller mutate it.
-fn fingerprint_of(
-    tmp: &Path,
-    mutate: impl FnOnce(&mut kargo_compiler::unit::CompilationUnit),
-) -> Fingerprint {
+fn fingerprint_of(tmp: &Path, mutate: impl FnOnce(&mut kargo_compiler::unit::CompilationUnit)) -> Fingerprint {
     let source = tmp.join("src").join("Main.kt");
     if !source.is_file() {
         write(&source, "fun main() {}");
@@ -63,12 +51,7 @@ fn compute_is_deterministic_for_identical_inputs() {
         first, again,
         "an unchanged unit has to hash the same, or every build recompiles"
     );
-    assert_eq!(
-        first.hash.len(),
-        64,
-        "the fingerprint is a hex SHA-256: {}",
-        first.hash
-    );
+    assert_eq!(first.hash.len(), 64, "the fingerprint is a hex SHA-256: {}", first.hash);
 }
 
 #[test]
@@ -81,10 +64,7 @@ fn compute_tracks_source_contents_not_just_paths() {
     write(&source, "fun main() { println(1) }");
     let after = fingerprint_of(tmp.path(), |_| {});
 
-    assert_ne!(
-        before, after,
-        "editing a source file has to change the fingerprint"
-    );
+    assert_ne!(before, after, "editing a source file has to change the fingerprint");
 }
 
 #[test]
@@ -93,33 +73,23 @@ fn compute_distinguishes_every_input_that_changes_the_output() {
     let baseline = fingerprint_of(tmp.path(), |_| {});
 
     let cases: Vec<(&str, Fingerprint)> = vec![
-        (
-            "unit name",
-            fingerprint_of(tmp.path(), |u| u.name = "test".into()),
-        ),
+        ("unit name", fingerprint_of(tmp.path(), |u| u.name = "test".into())),
         (
             "target",
             fingerprint_of(tmp.path(), |u| u.target = KotlinTarget::Android),
         ),
-        (
-            "test flag",
-            fingerprint_of(tmp.path(), |u| u.is_test = true),
-        ),
+        ("test flag", fingerprint_of(tmp.path(), |u| u.is_test = true)),
         (
             "compiler args",
             fingerprint_of(tmp.path(), |u| u.compiler_args = vec!["-Werror".into()]),
         ),
         (
             "classpath",
-            fingerprint_of(tmp.path(), |u| {
-                u.classpath = vec![PathBuf::from("/d/lib.jar")]
-            }),
+            fingerprint_of(tmp.path(), |u| u.classpath = vec![PathBuf::from("/d/lib.jar")]),
         ),
         (
             "processor jars",
-            fingerprint_of(tmp.path(), |u| {
-                u.processor_jars = vec![PathBuf::from("/d/proc.jar")]
-            }),
+            fingerprint_of(tmp.path(), |u| u.processor_jars = vec![PathBuf::from("/d/proc.jar")]),
         ),
     ];
 
@@ -203,17 +173,13 @@ fn compute_includes_generated_sources() {
 
     let without = fingerprint_of(tmp.path(), |_| {});
     write(&generated.join("BuildConfig.kt"), "object BuildConfig");
-    let with = fingerprint_of(tmp.path(), |u| {
-        u.generated_sources = vec![generated.clone()]
-    });
+    let with = fingerprint_of(tmp.path(), |u| u.generated_sources = vec![generated.clone()]);
 
     assert_ne!(
         without, with,
         "generated code is compiled too, so it belongs in the fingerprint"
     );
 }
-
-// -- max_mtime -------------------------------------------------------------
 
 #[test]
 fn max_mtime_is_nonzero_for_a_real_source() {
@@ -258,8 +224,6 @@ fn max_mtime_reaches_into_nested_generated_directories() {
     );
 }
 
-// -- mtime marker persistence ---------------------------------------------
-
 #[test]
 fn mtime_round_trips_through_the_marker_file() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -279,8 +243,7 @@ fn save_mtime_creates_the_fingerprint_directory() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     let fp_dir = tmp.path().join("a").join("b").join("c");
 
-    fingerprint::save_mtime(&fp_dir, "main", 1, 1)
-        .expect("the first build has no fingerprint directory yet");
+    fingerprint::save_mtime(&fp_dir, "main", 1, 1).expect("the first build has no fingerprint directory yet");
 
     assert!(fp_dir.is_dir(), "the nested path was created");
 }
@@ -335,14 +298,10 @@ fn mtime_markers_are_kept_per_unit() {
     );
 }
 
-// -- fingerprint persistence ----------------------------------------------
-
 #[test]
 fn fingerprint_round_trips_through_disk() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
-    let fp = Fingerprint {
-        hash: "a".repeat(64),
-    };
+    let fp = Fingerprint { hash: "a".repeat(64) };
 
     fingerprint::save(tmp.path(), "main", &fp).expect("the fingerprint is writable");
 
@@ -370,14 +329,8 @@ fn save_creates_the_fingerprint_directory() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     let fp_dir = tmp.path().join("deep").join("fingerprints");
 
-    fingerprint::save(
-        &fp_dir,
-        "main",
-        &Fingerprint {
-            hash: "c".repeat(64),
-        },
-    )
-    .expect("the first build has no fingerprint directory yet");
+    fingerprint::save(&fp_dir, "main", &Fingerprint { hash: "c".repeat(64) })
+        .expect("the first build has no fingerprint directory yet");
 
     assert!(fp_dir.is_dir());
 }
@@ -407,9 +360,8 @@ fn the_fingerprint_byte_format_is_unchanged() {
 
     let mut hasher = Sha256::new();
     for part in [
-        "unit:", "main", "\n", "kotlin:", "2.3.0", "\n", "target:", "jvm", "\n", "test:", "false",
-        "\n", "arg:", "-Werror", "\n", "cp:", "a.jar", "\n", "cp:", "b.jar", "\n", "proc:",
-        "p.jar", "\n",
+        "unit:", "main", "\n", "kotlin:", "2.3.0", "\n", "target:", "jvm", "\n", "test:", "false", "\n", "arg:",
+        "-Werror", "\n", "cp:", "a.jar", "\n", "cp:", "b.jar", "\n", "proc:", "p.jar", "\n",
     ] {
         hasher.update(part.as_bytes());
     }
@@ -421,8 +373,6 @@ fn the_fingerprint_byte_format_is_unchanged() {
         "the fingerprint format changed, which invalidates every stored build cache"
     );
 }
-
-// -- settings hash ---------------------------------------------------------
 
 /// The settings hash for a one-source unit, letting the caller mutate it.
 fn settings_of(
@@ -466,15 +416,10 @@ fn the_settings_hash_covers_every_input_that_is_not_source_content() {
             "target",
             settings_of(tmp.path(), "2.3.0", |u| u.target = KotlinTarget::Android),
         ),
-        (
-            "test flag",
-            settings_of(tmp.path(), "2.3.0", |u| u.is_test = true),
-        ),
+        ("test flag", settings_of(tmp.path(), "2.3.0", |u| u.is_test = true)),
         (
             "compiler args",
-            settings_of(tmp.path(), "2.3.0", |u| {
-                u.compiler_args = vec!["-Werror".into()]
-            }),
+            settings_of(tmp.path(), "2.3.0", |u| u.compiler_args = vec!["-Werror".into()]),
         ),
         (
             "classpath",
@@ -547,8 +492,7 @@ fn save_settings_creates_the_fingerprint_directory() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     let fp_dir = tmp.path().join("deep").join("fingerprints");
 
-    fingerprint::save_settings(&fp_dir, "main", "abc")
-        .expect("the first build has no fingerprint directory yet");
+    fingerprint::save_settings(&fp_dir, "main", "abc").expect("the first build has no fingerprint directory yet");
 
     assert!(fp_dir.is_dir());
 }
@@ -616,10 +560,7 @@ fn settings_markers_are_kept_per_unit() {
     fingerprint::save_settings(tmp.path(), "main", "aaa").expect("writable");
     fingerprint::save_settings(tmp.path(), "test", "bbb").expect("writable");
 
-    assert_eq!(
-        fingerprint::load_settings(tmp.path(), "main").as_deref(),
-        Some("aaa")
-    );
+    assert_eq!(fingerprint::load_settings(tmp.path(), "main").as_deref(), Some("aaa"));
     assert_eq!(
         fingerprint::load_settings(tmp.path(), "test").as_deref(),
         Some("bbb"),
@@ -631,10 +572,7 @@ fn settings_markers_are_kept_per_unit() {
 fn fingerprint_path_is_named_after_the_unit() {
     let fp_dir = Path::new("/fp");
 
-    assert_eq!(
-        fingerprint::fingerprint_path(fp_dir, "main"),
-        fp_dir.join("main.txt")
-    );
+    assert_eq!(fingerprint::fingerprint_path(fp_dir, "main"), fp_dir.join("main.txt"));
     assert_ne!(
         fingerprint::fingerprint_path(fp_dir, "main"),
         fingerprint::fingerprint_path(fp_dir, "test")

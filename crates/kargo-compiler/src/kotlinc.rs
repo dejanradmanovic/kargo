@@ -23,12 +23,8 @@ pub struct JvmCompiler {
 }
 
 impl JvmCompiler {
-    pub fn new(
-        target: KotlinTarget,
-        toolchain: ToolchainPaths,
-        jdk_home: PathBuf,
-        java_target: String,
-    ) -> Self {
+    /// Bind a JVM compiler to one target, toolchain, JDK home and `-jvm-target` value.
+    pub fn new(target: KotlinTarget, toolchain: ToolchainPaths, jdk_home: PathBuf, java_target: String) -> Self {
         Self {
             target,
             toolchain,
@@ -59,13 +55,10 @@ impl JvmCompiler {
         let kotlinc_bin = self.compiler_binary(&self.toolchain);
         tracing::debug!("kotlinc: {} {}", kotlinc_bin.display(), args.join(" "));
 
-        let argfile_path = env
-            .build_dir()
-            .join(format!("kotlinc-{}-args.txt", unit.name));
+        let argfile_path = env.build_dir().join(format!("kotlinc-{}-args.txt", unit.name));
         let argfile_arg = argfile::write(&argfile_path, &args)?;
 
-        let mut cmd =
-            kargo_util::process::CommandBuilder::new(kotlinc_bin.to_string_lossy().to_string());
+        let mut cmd = kargo_util::process::CommandBuilder::new(kotlinc_bin.to_string_lossy().to_string());
         cmd = cmd
             .arg(argfile_arg)
             .env("JAVA_HOME", self.jdk_home.to_string_lossy().to_string());
@@ -108,11 +101,7 @@ impl TargetCompiler for JvmCompiler {
         self.invoke(unit, env, &unit.output_dir)
     }
 
-    fn check_only(
-        &self,
-        unit: &CompilationUnit,
-        env: &BuildEnv,
-    ) -> miette::Result<CompilationOutput> {
+    fn check_only(&self, unit: &CompilationUnit, env: &BuildEnv) -> miette::Result<CompilationOutput> {
         let tmp = tempfile::tempdir().map_err(KargoError::Io)?;
         let tmp_out = tmp.path().to_path_buf();
         self.invoke(unit, env, &tmp_out)
@@ -133,12 +122,7 @@ impl TargetCompiler for JvmCompiler {
 /// `sources` is the unit's sources already expanded, so that a caller that has
 /// to look at the list first — to decide there is nothing to compile — does
 /// not walk the generated directories twice.
-pub fn build_args(
-    unit: &CompilationUnit,
-    sources: &[PathBuf],
-    java_target: &str,
-    output_dir: &Path,
-) -> Vec<String> {
+pub fn build_args(unit: &CompilationUnit, sources: &[PathBuf], java_target: &str, output_dir: &Path) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "-d".into(),
         output_dir.to_string_lossy().into(),
@@ -195,10 +179,7 @@ fn parse_diagnostic_line(line: &str, severity: DiagnosticSeverity) -> Diagnostic
         )
         .collect();
 
-    let (file, line_num) = parts
-        .first()
-        .map(|l| split_location(l))
-        .unwrap_or((None, None));
+    let (file, line_num) = parts.first().map(|l| split_location(l)).unwrap_or((None, None));
 
     let message = parts.get(1).unwrap_or(&line).trim().to_string();
 
@@ -255,8 +236,6 @@ mod tests {
         (DiagnosticSeverity::Info, "info"),
     ];
 
-    // -- parse_diagnostics -------------------------------------------------
-
     #[test]
     fn parse_diagnostics_recognises_each_severity() {
         for (severity, marker) in SEVERITIES {
@@ -272,10 +251,7 @@ mod tests {
 
     #[test]
     fn parse_diagnostics_reads_both_streams() {
-        let diagnostics = parse_diagnostics(
-            "Main.kt:1:1: warning: from stdout",
-            "Main.kt:2:1: error: from stderr",
-        );
+        let diagnostics = parse_diagnostics("Main.kt:1:1: warning: from stdout", "Main.kt:2:1: error: from stderr");
 
         assert_eq!(
             diagnostics.len(),
@@ -316,8 +292,6 @@ mod tests {
         assert!(parse_diagnostics("", "").is_empty());
     }
 
-    // -- parse_diagnostic_line ---------------------------------------------
-
     #[test]
     fn a_diagnostic_line_keeps_the_file_and_the_message() {
         let d = parse_diagnostic_line(
@@ -334,10 +308,7 @@ mod tests {
 
     #[test]
     fn a_windows_path_is_reconstructed_with_its_drive_letter() {
-        let d = parse_diagnostic_line(
-            r"C:\src\Main.kt:7:12: error: boom",
-            DiagnosticSeverity::Error,
-        );
+        let d = parse_diagnostic_line(r"C:\src\Main.kt:7:12: error: boom", DiagnosticSeverity::Error);
 
         assert_eq!(
             d.file.as_deref(),
@@ -401,10 +372,7 @@ mod tests {
     fn a_diagnostic_with_no_position_has_no_line() {
         let d = parse_diagnostic_line("e: warning: a global warning", DiagnosticSeverity::Warning);
 
-        assert_eq!(
-            d.line, None,
-            "a diagnostic that names no position must not invent one"
-        );
+        assert_eq!(d.line, None, "a diagnostic that names no position must not invent one");
         assert_eq!(d.message, "a global warning");
     }
 

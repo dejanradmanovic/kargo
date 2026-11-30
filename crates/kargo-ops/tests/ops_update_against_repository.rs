@@ -33,11 +33,7 @@ fn metadata(group: &str, artifact: &str, latest: &str) -> String {
 }
 
 async fn serve(server: &MockServer, group: &str, artifact: &str, latest: &str) {
-    let url_path = format!(
-        "/{}/{}/maven-metadata.xml",
-        group.replace('.', "/"),
-        artifact
-    );
+    let url_path = format!("/{}/{}/maven-metadata.xml", group.replace('.', "/"), artifact);
     Mock::given(method("GET"))
         .and(path(url_path))
         .respond_with(ResponseTemplate::new(200).set_body_string(metadata(group, artifact, latest)))
@@ -298,8 +294,7 @@ fn the_test_project_never_resolves_against_the_real_maven_central() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     project(tmp.path(), "http://127.0.0.1:1", "");
 
-    let manifest =
-        kargo_core::manifest::Manifest::from_path(&tmp.path().join("Kargo.toml")).unwrap();
+    let manifest = kargo_core::manifest::Manifest::from_path(&tmp.path().join("Kargo.toml")).unwrap();
     let repos = kargo_resolver::resolver::build_repos(&manifest);
 
     assert!(

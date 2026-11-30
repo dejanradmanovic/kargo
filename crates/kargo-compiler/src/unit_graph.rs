@@ -18,6 +18,7 @@ pub struct UnitGraph {
 }
 
 impl UnitGraph {
+    /// Create an empty graph.
     pub fn new() -> Self {
         Self {
             graph: DiGraph::new(),
@@ -35,9 +36,7 @@ impl UnitGraph {
 
     /// Declare that `dependent` depends on `dependency` (must be compiled after).
     pub fn add_dependency(&mut self, dependency: &str, dependent: &str) {
-        if let (Some(&from), Some(&to)) =
-            (self.indices.get(dependency), self.indices.get(dependent))
-        {
+        if let (Some(&from), Some(&to)) = (self.indices.get(dependency), self.indices.get(dependent)) {
             self.graph.add_edge(from, to, ());
         }
     }

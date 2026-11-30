@@ -1,3 +1,5 @@
+//! Source-set discovery for single-target and KMP layouts, intermediate sets included.
+
 use std::collections::BTreeMap;
 
 use kargo_compiler::source_set_discovery::{collect_kotlin_files, discover};
@@ -85,11 +87,7 @@ fn kmp_layout() {
     let result = discover(tmp.path(), &manifest);
 
     assert!(result.main_sources.len() >= 3);
-    let names: Vec<&str> = result
-        .main_sources
-        .iter()
-        .map(|s| s.name.as_str())
-        .collect();
+    let names: Vec<&str> = result.main_sources.iter().map(|s| s.name.as_str()).collect();
     assert!(names.contains(&"commonMain"));
     assert!(names.contains(&"jvmMain"));
     assert!(names.contains(&"jsMain"));
@@ -218,11 +216,7 @@ fn common_is_never_added_as_an_intermediate() {
 
     let result = discover(tmp.path(), &manifest);
 
-    let common_count = result
-        .main_sources
-        .iter()
-        .filter(|s| s.name == "commonMain")
-        .count();
+    let common_count = result.main_sources.iter().filter(|s| s.name == "commonMain").count();
     assert_eq!(
         common_count,
         1,

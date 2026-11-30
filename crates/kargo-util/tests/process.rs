@@ -1,3 +1,5 @@
+//! The process builder: arguments, environment, working directory, and the missing-program case.
+
 use kargo_util::process::CommandBuilder;
 
 #[test]

@@ -8,14 +8,7 @@
 use kargo_ops::ops_update::{apply_updates, dep_filter_matches, render_updates, UpdateEntry};
 use toml_edit::DocumentMut;
 
-fn entry(
-    key: &str,
-    group: &str,
-    artifact: &str,
-    old: &str,
-    new: &str,
-    section: &str,
-) -> UpdateEntry {
+fn entry(key: &str, group: &str, artifact: &str, old: &str, new: &str, section: &str) -> UpdateEntry {
     UpdateEntry {
         key: key.into(),
         group: group.into(),
@@ -100,8 +93,6 @@ fn dep_filter_does_not_match_a_group_on_its_own() {
     );
 }
 
-// -- the report ------------------------------------------------------------
-
 #[test]
 fn the_report_names_the_coordinate_the_versions_and_the_section() {
     let lines = render_updates(
@@ -118,24 +109,14 @@ fn the_report_names_the_coordinate_the_versions_and_the_section() {
 
     assert_eq!(
         lines,
-        [
-            "updated org.jetbrains.kotlinx:kotlinx-coroutines-core 1.8.0 -> 1.9.0 [dependencies]"
-                .to_string()
-        ]
+        ["updated org.jetbrains.kotlinx:kotlinx-coroutines-core 1.8.0 -> 1.9.0 [dependencies]".to_string()]
     );
 }
 
 #[test]
 fn a_dry_run_says_would_update_instead() {
     let lines = render_updates(
-        &[entry(
-            "junit",
-            "junit",
-            "junit",
-            "4.13.1",
-            "4.13.2",
-            "dev-dependencies",
-        )],
+        &[entry("junit", "junit", "junit", "4.13.1", "4.13.2", "dev-dependencies")],
         true,
     );
 
@@ -172,8 +153,6 @@ fn an_empty_update_list_renders_no_lines() {
     assert!(render_updates(&[], false).is_empty());
 }
 
-// -- applying to the manifest ---------------------------------------------
-
 const MANIFEST: &str = r#"[package]
 name = "demo"
 version = "0.1.0"
@@ -191,9 +170,7 @@ jvm-only = "com.example:jvm-lib:1.0.0"
 "#;
 
 fn apply(updates: &[UpdateEntry]) -> String {
-    let mut doc: DocumentMut = MANIFEST
-        .parse()
-        .expect("the fixture manifest is valid TOML");
+    let mut doc: DocumentMut = MANIFEST.parse().expect("the fixture manifest is valid TOML");
     apply_updates(&mut doc, updates);
     doc.to_string()
 }
@@ -213,22 +190,12 @@ fn a_dependency_is_rewritten_as_a_full_coordinate() {
         out.contains(r#"coroutines = "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0""#),
         "the whole coordinate is rewritten, not just the version: {out}"
     );
-    assert!(
-        !out.contains("1.8.0"),
-        "the old version should be gone: {out}"
-    );
+    assert!(!out.contains("1.8.0"), "the old version should be gone: {out}");
 }
 
 #[test]
 fn a_dev_dependency_is_rewritten_in_its_own_section() {
-    let out = apply(&[entry(
-        "junit",
-        "junit",
-        "junit",
-        "4.13.1",
-        "4.13.2",
-        "dev-dependencies",
-    )]);
+    let out = apply(&[entry("junit", "junit", "junit", "4.13.1", "4.13.2", "dev-dependencies")]);
 
     assert!(out.contains(r#"junit = "junit:junit:4.13.2""#), "{out}");
     assert!(
@@ -269,10 +236,7 @@ fn a_target_dependency_is_written_under_its_target() {
         "target.jvm",
     )]);
 
-    assert!(
-        out.contains(r#"jvm-only = "com.example:jvm-lib:1.1.0""#),
-        "{out}"
-    );
+    assert!(out.contains(r#"jvm-only = "com.example:jvm-lib:1.1.0""#), "{out}");
     assert!(
         out.contains("[target.jvm.dependencies]"),
         "the existing table should be reused rather than a new one appended: {out}"
@@ -294,10 +258,7 @@ fn comments_and_layout_survive_the_edit() {
         out.contains("# the compiler version, kept in step with the stdlib"),
         "toml_edit is used precisely so a hand-written manifest keeps its comments: {out}"
     );
-    assert!(
-        out.starts_with("[package]"),
-        "section order should be preserved: {out}"
-    );
+    assert!(out.starts_with("[package]"), "section order should be preserved: {out}");
 }
 
 #[test]
@@ -328,14 +289,7 @@ fn several_updates_apply_together() {
             "1.9.0",
             "dependencies",
         ),
-        entry(
-            "junit",
-            "junit",
-            "junit",
-            "4.13.1",
-            "4.13.2",
-            "dev-dependencies",
-        ),
+        entry("junit", "junit", "junit", "4.13.1", "4.13.2", "dev-dependencies"),
         entry(
             "kotlin",
             "org.jetbrains.kotlin",

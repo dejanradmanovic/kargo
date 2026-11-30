@@ -26,6 +26,8 @@ use miette::Result;
 use crate::cli::{Cli, Command};
 
 /// Route a parsed CLI invocation to the appropriate command handler.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::cognitive_complexity, clippy::too_many_lines)]
 pub async fn dispatch(cli: Cli) -> Result<()> {
     match cli.command {
         Command::New { name, template } => new::exec(&name, &template).await,
@@ -54,9 +56,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             .await
         }
         Command::Run { target, args, .. } => run::exec(target.as_deref(), &args, cli.verbose).await,
-        Command::Test { target, filter, .. } => {
-            test_::exec(target.as_deref(), filter.as_deref(), cli.verbose).await
-        }
+        Command::Test { target, filter, .. } => test_::exec(target.as_deref(), filter.as_deref(), cli.verbose).await,
         Command::Check { .. } => check::exec(cli.verbose).await,
         Command::Cache { action } => cache::exec(action).await,
         Command::Add {
@@ -82,11 +82,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             licenses,
         } => tree::exec(depth, duplicates, inverted, why, conflicts, licenses).await,
         Command::Outdated { major } => outdated::exec(major).await,
-        Command::Update {
-            major,
-            dep,
-            dry_run,
-        } => update::exec(major, dep, dry_run).await,
+        Command::Update { major, dep, dry_run } => update::exec(major, dep, dry_run).await,
         Command::Audit { fail_on } => audit::exec(fail_on).await,
         Command::Watch { build_only } => watch::exec(build_only, cli.verbose).await,
         _ => Err(kargo_util::errors::KargoError::NotImplemented {

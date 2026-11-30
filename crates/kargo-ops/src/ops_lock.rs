@@ -40,10 +40,7 @@ pub async fn lock(project_root: &Path, verbose: bool) -> miette::Result<()> {
             cache
                 .get_jar(&artifact.group, &artifact.artifact, &artifact.version, None)
                 .map(|jar_path| {
-                    let key = format!(
-                        "{}:{}:{}",
-                        artifact.group, artifact.artifact, artifact.version
-                    );
+                    let key = format!("{}:{}:{}", artifact.group, artifact.artifact, artifact.version);
                     (key, jar_path)
                 })
         })
@@ -65,7 +62,7 @@ pub async fn lock(project_root: &Path, verbose: bool) -> miette::Result<()> {
 
         handles
             .into_iter()
-            .filter_map(|h| h.join().unwrap())
+            .filter_map(|h| h.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
             .collect()
     });
 
@@ -74,10 +71,7 @@ pub async fn lock(project_root: &Path, verbose: bool) -> miette::Result<()> {
     let lockfile_path = project_root.join("Kargo.lock");
     lockfile.write_to(&lockfile_path)?;
 
-    status(
-        "Resolved",
-        &format!("{} dependencies", result.artifacts.len()),
-    );
+    status("Resolved", &format!("{} dependencies", result.artifacts.len()));
 
     Ok(())
 }

@@ -1,3 +1,8 @@
+//! Kotlin compilation targets: parsing their names and the family predicates built on them.
+
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -84,9 +89,7 @@ impl KotlinTarget {
             "tvos-arm64" | "tvosArm64" => Some(Self::TvosArm64),
             "tvos-simulator-arm64" | "tvosSimulatorArm64" => Some(Self::TvosSimulatorArm64),
             "watchos-arm64" | "watchosArm64" => Some(Self::WatchosArm64),
-            "watchos-simulator-arm64" | "watchosSimulatorArm64" => {
-                Some(Self::WatchosSimulatorArm64)
-            }
+            "watchos-simulator-arm64" | "watchosSimulatorArm64" => Some(Self::WatchosSimulatorArm64),
             "android-native-arm64" | "androidNativeArm64" => Some(Self::AndroidNativeArm64),
             "android-native-x64" | "androidNativeX64" => Some(Self::AndroidNativeX64),
             _ => None,

@@ -27,14 +27,10 @@ fn with_credentials(url: &str, username: Option<&str>, password: Option<&str>) -
     )
 }
 
-// -- build_client ----------------------------------------------------------
-
 #[test]
 fn a_client_is_built_with_the_configured_timeout_and_agent() {
     build_client().expect("the client builder is given no invalid option");
 }
-
-// -- download_bytes --------------------------------------------------------
 
 #[tokio::test]
 async fn a_successful_response_returns_its_body() {
@@ -204,8 +200,6 @@ async fn an_unreachable_host_is_reported_after_the_retries() {
     );
 }
 
-// -- download_text ---------------------------------------------------------
-
 #[tokio::test]
 async fn text_is_returned_as_a_string() {
     let server = MockServer::start().await;
@@ -235,13 +229,8 @@ async fn missing_text_is_absence_rather_than_failure() {
         .await
         .expect("a repository without metadata is not an error");
 
-    assert_eq!(
-        text, None,
-        "not every repository carries metadata for every artifact"
-    );
+    assert_eq!(text, None, "not every repository carries metadata for every artifact");
 }
-
-// -- download_artifact -----------------------------------------------------
 
 #[tokio::test]
 async fn an_artifact_small_enough_to_need_no_progress_bar_downloads() {
@@ -252,14 +241,9 @@ async fn an_artifact_small_enough_to_need_no_progress_bar_downloads() {
         .await;
 
     let url = format!("{}/small.jar", server.uri());
-    let bytes = download_artifact(
-        &build_client().unwrap(),
-        &anonymous(&server.uri()),
-        &url,
-        "small.jar",
-    )
-    .await
-    .expect("a 200 is a successful download");
+    let bytes = download_artifact(&build_client().unwrap(), &anonymous(&server.uri()), &url, "small.jar")
+        .await
+        .expect("a 200 is a successful download");
 
     assert_eq!(bytes.map(|b| b.len()), Some(1024));
 }
@@ -275,14 +259,9 @@ async fn an_artifact_large_enough_for_a_progress_bar_downloads() {
         .await;
 
     let url = format!("{}/big.jar", server.uri());
-    let bytes = download_artifact(
-        &build_client().unwrap(),
-        &anonymous(&server.uri()),
-        &url,
-        "big.jar",
-    )
-    .await
-    .expect("a 200 is a successful download");
+    let bytes = download_artifact(&build_client().unwrap(), &anonymous(&server.uri()), &url, "big.jar")
+        .await
+        .expect("a 200 is a successful download");
 
     assert_eq!(bytes.map(|b| b.len()), Some(150_000));
 }
@@ -296,14 +275,9 @@ async fn a_missing_artifact_is_absence_rather_than_failure() {
         .await;
 
     let url = format!("{}/missing.jar", server.uri());
-    let bytes = download_artifact(
-        &build_client().unwrap(),
-        &anonymous(&server.uri()),
-        &url,
-        "missing.jar",
-    )
-    .await
-    .expect("a 404 must not be an error");
+    let bytes = download_artifact(&build_client().unwrap(), &anonymous(&server.uri()), &url, "missing.jar")
+        .await
+        .expect("a 404 must not be an error");
 
     assert_eq!(bytes, None);
 }
@@ -318,14 +292,9 @@ async fn an_artifact_error_status_fails_without_retrying() {
         .await;
 
     let url = format!("{}/broken.jar", server.uri());
-    let err = download_artifact(
-        &build_client().unwrap(),
-        &anonymous(&server.uri()),
-        &url,
-        "broken.jar",
-    )
-    .await
-    .expect_err("a 500 on an artifact fetch is a failure");
+    let err = download_artifact(&build_client().unwrap(), &anonymous(&server.uri()), &url, "broken.jar")
+        .await
+        .expect_err("a 500 on an artifact fetch is a failure");
 
     assert!(
         err.to_string().contains("500"),

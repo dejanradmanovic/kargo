@@ -20,9 +20,7 @@ kotlin = "2.3.0"
 }
 
 fn validation_error(manifest: &Manifest) -> String {
-    let report = manifest
-        .validate()
-        .expect_err("manifest should have failed validation");
+    let report = manifest.validate().expect_err("manifest should have failed validation");
     report.to_string()
 }
 

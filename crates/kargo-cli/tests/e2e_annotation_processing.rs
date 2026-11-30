@@ -67,10 +67,7 @@ fn kapt_options_reach_the_processor() {
     // Dagger validates the values of its own options, so a value it rejects is
     // proof the option arrived — nothing else can produce this diagnostic.
     let manifest = dir.join("Kargo.toml");
-    let contents = read(&manifest).replace(
-        r#""dagger.fastInit" = "enabled""#,
-        r#""dagger.fastInit" = "nonsense""#,
-    );
+    let contents = read(&manifest).replace(r#""dagger.fastInit" = "enabled""#, r#""dagger.fastInit" = "nonsense""#);
     assert!(
         contents.contains("nonsense"),
         "the sample no longer declares dagger.fastInit under [kapt-options]"
@@ -172,10 +169,7 @@ fn kapt_and_ksp_run_in_the_same_build() {
         stdout.contains("Dagger 2 via KAPT"),
         "the KAPT half did not run:\n{stdout}"
     );
-    assert!(
-        stdout.contains("Koin via KSP"),
-        "the KSP half did not run:\n{stdout}"
-    );
+    assert!(stdout.contains("Koin via KSP"), "the KSP half did not run:\n{stdout}");
 
     assert!(
         generated(dir)

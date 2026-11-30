@@ -1,3 +1,6 @@
+//! Target-to-backend dispatch: which compiler each target resolves to, and how an unsupported
+//! one fails.
+
 mod support;
 
 use std::path::{Path, PathBuf};
@@ -19,19 +22,12 @@ fn toolchain() -> ToolchainPaths {
 }
 
 fn resolve(target: KotlinTarget) -> Box<dyn kargo_compiler::dispatch::TargetCompiler> {
-    CompilerDispatch::resolve(
-        target,
-        toolchain(),
-        PathBuf::from("/jdk/21"),
-        "21".to_string(),
-    )
+    CompilerDispatch::resolve(target, toolchain(), PathBuf::from("/jdk/21"), "21".to_string())
 }
 
 fn env() -> BuildEnv {
-    let manifest = Manifest::parse_toml(
-        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n",
-    )
-    .expect("the test manifest is valid TOML");
+    let manifest = Manifest::parse_toml("[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n")
+        .expect("the test manifest is valid TOML");
     BuildEnv::new(
         &manifest,
         Path::new("/project"),
@@ -110,9 +106,7 @@ fn an_unsupported_target_fails_with_a_pointer_to_the_status_page() {
     let compiler = resolve(KotlinTarget::WasmJs);
     let u = unit("main", PathBuf::from("/out"));
 
-    let err = compiler
-        .compile(&u, &env())
-        .expect_err("WASM has no backend yet");
+    let err = compiler.compile(&u, &env()).expect_err("WASM has no backend yet");
     let rendered = format!("{err:?}");
 
     assert!(

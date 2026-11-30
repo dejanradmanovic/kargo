@@ -43,10 +43,7 @@ fn write_file(path: &Path, bytes: &[u8]) {
 fn populate_caches() -> (PathBuf, PathBuf) {
     let cache = kargo_home().join("cache");
     let build_cache = kargo_home().join("build-cache");
-    write_file(
-        &cache.join("com").join("example").join("lib.jar"),
-        &[7u8; 4096],
-    );
+    write_file(&cache.join("com").join("example").join("lib.jar"), &[7u8; 4096]);
     write_file(&build_cache.join("abc123").join("output.bin"), &[7u8; 2048]);
     (cache, build_cache)
 }
@@ -59,8 +56,6 @@ fn remove_caches() {
         }
     }
 }
-
-// -- self clean ------------------------------------------------------------
 
 #[test]
 fn cleaning_removes_both_global_caches() {
@@ -113,8 +108,6 @@ fn cleaning_leaves_the_toolchains_alone() {
     );
 }
 
-// -- self info -------------------------------------------------------------
-
 #[test]
 fn info_reports_on_an_empty_home() {
     let _guard = exclusive();
@@ -132,10 +125,7 @@ fn info_reports_an_installed_toolchain_and_the_default() {
 
     cmd_info("0.3.0").expect("a populated home is reportable");
 
-    assert!(
-        toolchain.is_dir(),
-        "reporting must not disturb what it reports on"
-    );
+    assert!(toolchain.is_dir(), "reporting must not disturb what it reports on");
 }
 
 #[test]

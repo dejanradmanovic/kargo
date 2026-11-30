@@ -1,3 +1,5 @@
+//! A resolved package: one manifest plus the directories its relative paths resolve against.
+
 use std::path::PathBuf;
 
 use crate::manifest::Manifest;
@@ -5,8 +7,12 @@ use crate::manifest::Manifest;
 /// A resolved Kargo package: one `Kargo.toml` manifest plus its source sets.
 #[derive(Debug, Clone)]
 pub struct Package {
+    /// The parsed manifest.
     pub manifest: Manifest,
+    /// Where the manifest was read from.
     pub manifest_path: PathBuf,
+    /// The directory the manifest's relative paths resolve against, which need not be the manifest's
+    /// own parent.
     pub root_dir: PathBuf,
 }
 

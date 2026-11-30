@@ -1,3 +1,5 @@
+//! Maven coordinate parsing and the default dependency scope.
+
 use kargo_core::dependency::{DependencyScope, MavenCoordinate};
 
 #[test]

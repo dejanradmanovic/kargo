@@ -49,8 +49,7 @@ fn tarball(dir: &Path, root: &str) -> Option<PathBuf> {
     std::fs::write(bin.join("java"), b"not really java").expect("the temp file is writable");
     std::fs::write(bin.join("java.exe"), b"not really java").expect("the temp file is writable");
     std::fs::create_dir_all(staging.join(root).join("lib")).expect("the temp dir is writable");
-    std::fs::write(staging.join(root).join("lib").join("modules"), b"modules")
-        .expect("the temp file is writable");
+    std::fs::write(staging.join(root).join("lib").join("modules"), b"modules").expect("the temp file is writable");
 
     let archive = dir.join("jdk.tar.gz");
     let status = std::process::Command::new("tar")
@@ -61,10 +60,7 @@ fn tarball(dir: &Path, root: &str) -> Option<PathBuf> {
         .arg(root)
         .status()
         .expect("tar reported a version, so it runs");
-    assert!(
-        status.success(),
-        "tar should have built the fixture archive"
-    );
+    assert!(status.success(), "tar should have built the fixture archive");
     Some(archive)
 }
 
@@ -79,8 +75,7 @@ fn zip_archive(dir: &Path, root: &str) -> PathBuf {
     for name in ["bin/java", "bin/java.exe", "lib/modules"] {
         zip.start_file(format!("{root}/{name}"), options)
             .expect("a zip entry can be started");
-        zip.write_all(b"not really java")
-            .expect("a zip entry can be written");
+        zip.write_all(b"not really java").expect("a zip entry can be written");
     }
     zip.finish().expect("the zip can be finalised");
     archive
@@ -104,6 +99,10 @@ async fn serve_archive(server: &MockServer, dir: &Path, root: &str) -> Option<St
     Some(format!("{}{url_path}", server.uri()))
 }
 
+// This test skips itself when its prerequisite is missing, and says so on
+// the harness's stderr: `ui` is for program output, a different stream of
+// meaning.
+#[allow(clippy::print_stderr)]
 #[tokio::test]
 async fn an_archive_is_downloaded_extracted_and_flattened() {
     let home = kargo_home();

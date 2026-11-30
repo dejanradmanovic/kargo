@@ -1,5 +1,8 @@
 //! Compilation unit: one compiler invocation with sources, classpath, and options.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::path::PathBuf;
 
 use kargo_core::target::KotlinTarget;

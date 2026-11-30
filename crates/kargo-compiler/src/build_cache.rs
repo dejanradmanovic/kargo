@@ -89,10 +89,7 @@ impl BuildCache {
         };
         copy_dir_recursive(&entry_dir, target_dir)?;
         if let Err(e) = fs::remove_file(target_dir.join(".kargo-cache-marker")) {
-            tracing::warn!(
-                "Failed to remove cache marker from {}: {e}",
-                target_dir.display()
-            );
+            tracing::warn!("Failed to remove cache marker from {}: {e}", target_dir.display());
         }
         Ok(true)
     }
@@ -144,17 +141,12 @@ impl BuildCache {
 
     fn read_tracked_size(&self) -> Option<u64> {
         let path = self.size_file_path();
-        fs::read_to_string(path)
-            .ok()
-            .and_then(|s| s.trim().parse::<u64>().ok())
+        fs::read_to_string(path).ok().and_then(|s| s.trim().parse::<u64>().ok())
     }
 
     fn write_tracked_size(&self, size: u64) {
         if let Err(e) = fs::create_dir_all(&self.root) {
-            tracing::warn!(
-                "Failed to create build cache root {}: {e}",
-                self.root.display()
-            );
+            tracing::warn!("Failed to create build cache root {}: {e}", self.root.display());
         }
         if let Err(e) = fs::write(self.size_file_path(), size.to_string()) {
             tracing::warn!(
@@ -304,9 +296,7 @@ mod tests {
         fs::create_dir_all(&src_dir).unwrap();
         fs::write(src_dir.join("A.class"), b"aaaa").unwrap();
 
-        let fp = Fingerprint {
-            hash: "rebuild".into(),
-        };
+        let fp = Fingerprint { hash: "rebuild".into() };
         cache.put(&fp, &src_dir).unwrap();
 
         // Corrupt the size file

@@ -41,10 +41,7 @@ fn every_project_command_refuses_a_directory_with_no_manifest() {
             .args(&args)
             .assert()
             .code(MANIFEST_ERROR)
-            .stderr(
-                predicate::str::contains("No Kargo.toml found")
-                    .and(predicate::str::contains("help:")),
-            );
+            .stderr(predicate::str::contains("No Kargo.toml found").and(predicate::str::contains("help:")));
 
         assert!(
             !tmp.path().join("Kargo.lock").exists(),

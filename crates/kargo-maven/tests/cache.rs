@@ -1,3 +1,5 @@
+//! The local artifact cache: its layout, round trips, misses and pruning.
+
 use kargo_maven::cache::LocalCache;
 
 #[test]
@@ -55,9 +57,9 @@ fn cache_layout_mirrors_maven() {
         )
         .unwrap();
 
-    let expected = tmp.path().join(
-        ".kargo/dependencies/org/jetbrains/kotlin/kotlin-stdlib/2.3.0/kotlin-stdlib-2.3.0.jar",
-    );
+    let expected = tmp
+        .path()
+        .join(".kargo/dependencies/org/jetbrains/kotlin/kotlin-stdlib/2.3.0/kotlin-stdlib-2.3.0.jar");
     assert!(expected.is_file());
 }
 
@@ -66,15 +68,9 @@ fn prune_removes_stale_artifacts() {
     let tmp = tempfile::tempdir().unwrap();
     let cache = LocalCache::new(tmp.path());
 
-    cache
-        .put_jar("org.example", "lib", "1.0", None, b"old jar")
-        .unwrap();
-    cache
-        .put_jar("org.example", "lib", "2.0", None, b"new jar")
-        .unwrap();
-    cache
-        .put_jar("org.other", "util", "3.0", None, b"keep")
-        .unwrap();
+    cache.put_jar("org.example", "lib", "1.0", None, b"old jar").unwrap();
+    cache.put_jar("org.example", "lib", "2.0", None, b"new jar").unwrap();
+    cache.put_jar("org.other", "util", "3.0", None, b"keep").unwrap();
 
     assert!(cache.has_artifact("org.example", "lib", "1.0"));
     assert!(cache.has_artifact("org.example", "lib", "2.0"));
@@ -97,9 +93,7 @@ fn prune_cleans_empty_parent_dirs() {
     let tmp = tempfile::tempdir().unwrap();
     let cache = LocalCache::new(tmp.path());
 
-    cache
-        .put_jar("org.removed", "gone", "1.0", None, b"data")
-        .unwrap();
+    cache.put_jar("org.removed", "gone", "1.0", None, b"data").unwrap();
 
     let keep = std::collections::HashSet::new();
     let pruned = cache.prune(&keep);

@@ -14,11 +14,7 @@ pub async fn exec(major: bool, dep: Option<String>, dry_run: bool) -> Result<()>
         .into());
     }
 
-    let opts = UpdateOptions {
-        major,
-        dep,
-        dry_run,
-    };
+    let opts = UpdateOptions { major, dep, dry_run };
 
     ops_update::update(&project_root, &opts).await
 }

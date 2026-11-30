@@ -18,6 +18,8 @@ const MAX_CONCURRENT_DOWNLOADS: usize = 8;
 
 /// Fetch all dependencies: resolve, download artifacts to the project cache,
 /// and update the lockfile.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::cognitive_complexity, clippy::excessive_nesting, clippy::too_many_lines)]
 pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
     use kargo_util::ui::{spinner, status};
 
@@ -35,8 +37,7 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
 
     let sp = spinner("Resolving dependencies...");
     let client = download::build_client()?;
-    let result =
-        resolver::resolve(&manifest, &repos, &cache, existing_lock.as_ref(), &client).await?;
+    let result = resolver::resolve(&manifest, &repos, &cache, existing_lock.as_ref(), &client).await?;
     sp.finish_and_clear();
 
     if !result.conflicts.is_empty() && verbose {
@@ -55,29 +56,20 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
             lf.package
                 .iter()
                 .filter_map(|pkg| {
-                    pkg.checksum.as_ref().map(|cs| {
-                        (
-                            format!("{}:{}:{}", pkg.group, pkg.name, pkg.version),
-                            cs.clone(),
-                        )
-                    })
+                    pkg.checksum
+                        .as_ref()
+                        .map(|cs| (format!("{}:{}:{}", pkg.group, pkg.name, pkg.version), cs.clone()))
                 })
                 .collect()
         })
         .unwrap_or_default();
 
     // Classify: cached (JAR exists on disk) vs. missing (needs download)
-    let mut cached_entries: Vec<(&resolver::ResolvedArtifact, String, std::path::PathBuf)> =
-        Vec::new();
+    let mut cached_entries: Vec<(&resolver::ResolvedArtifact, String, std::path::PathBuf)> = Vec::new();
     let mut to_download = Vec::new();
     for artifact in &result.artifacts {
-        let coord_key = format!(
-            "{}:{}:{}",
-            artifact.group, artifact.artifact, artifact.version
-        );
-        if let Some(jar_path) =
-            cache.get_jar(&artifact.group, &artifact.artifact, &artifact.version, None)
-        {
+        let coord_key = format!("{}:{}:{}", artifact.group, artifact.artifact, artifact.version);
+        if let Some(jar_path) = cache.get_jar(&artifact.group, &artifact.artifact, &artifact.version, None) {
             cached_entries.push((artifact, coord_key, jar_path));
         } else {
             to_download.push((artifact, coord_key));
@@ -104,7 +96,10 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
                 })
             })
             .collect();
-        handles.into_iter().map(|h| h.join().unwrap()).collect()
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+            .collect()
     });
 
     // Partition cached JARs: intact ones keep their checksums, corrupted ones
@@ -244,10 +239,7 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
             ),
         );
     } else if artifact_count > 0 {
-        status(
-            "Fetched",
-            &format!("all {artifact_count} dependencies up-to-date"),
-        );
+        status("Fetched", &format!("all {artifact_count} dependencies up-to-date"));
     }
 
     Ok(())
@@ -256,6 +248,8 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
 /// Verify that all cached JARs match their lockfile checksums.
 ///
 /// Reports all mismatches at once rather than failing on the first one.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_lines)]
 pub fn verify_checksums(project_root: &Path) -> miette::Result<()> {
     let lockfile_path = project_root.join("Kargo.lock");
     let lockfile = Lockfile::from_path(&lockfile_path)?;
@@ -294,24 +288,24 @@ pub fn verify_checksums(project_root: &Path) -> miette::Result<()> {
                 let jar_path = jar_path.clone();
                 let expected = expected.clone();
                 s.spawn(move || -> Result<Option<String>, miette::Report> {
-                    let actual =
-                        kargo_util::hash::sha256_file_streaming(&jar_path).map_err(|e| {
-                            kargo_util::errors::KargoError::Fs {
-                                message: format!("Failed to read cached JAR {key}: {e}"),
-                            }
-                        })?;
+                    let actual = kargo_util::hash::sha256_file_streaming(&jar_path).map_err(|e| {
+                        kargo_util::errors::KargoError::Fs {
+                            message: format!("Failed to read cached JAR {key}: {e}"),
+                        }
+                    })?;
                     if actual == expected {
                         Ok(None)
                     } else {
-                        Ok(Some(format!(
-                            "{key}\n  expected: {expected}\n  actual:   {actual}"
-                        )))
+                        Ok(Some(format!("{key}\n  expected: {expected}\n  actual:   {actual}")))
                     }
                 })
             })
             .collect();
 
-        handles.into_iter().map(|h| h.join().unwrap()).collect()
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+            .collect()
     });
 
     let mut mismatches: Vec<String> = Vec::new();
@@ -353,9 +347,7 @@ pub fn collect_declared_deps(manifest: &Manifest) -> Vec<(String, String, String
                 let coord = MavenCoordinate::parse(s)?;
                 Some((coord.group_id, coord.artifact_id, coord.version))
             }
-            Dependency::Detailed(d) => {
-                Some((d.group.clone(), d.artifact.clone(), d.version.clone()))
-            }
+            Dependency::Detailed(d) => Some((d.group.clone(), d.artifact.clone(), d.version.clone())),
             Dependency::Catalog(_) => None,
         }
     };

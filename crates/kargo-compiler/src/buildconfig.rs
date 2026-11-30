@@ -17,6 +17,8 @@ use kargo_util::errors::KargoError;
 /// `[build-config]` section in `Kargo.toml` and/or flavor build-config.
 /// Values support `${env:VAR}` interpolation (resolved before this
 /// function is called, during manifest loading).
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_arguments)]
 pub fn generate(
     output_dir: &Path,
     kotlin_package: Option<&str>,
@@ -88,7 +90,5 @@ pub fn package_from_main_class(main_class: &str) -> Option<String> {
 }
 
 fn escape_kotlin_string(s: &str) -> String {
-    s.replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n")
+    s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
 }

@@ -1,3 +1,5 @@
+//! SDK discovery: JDK tool paths and validation, and Android platform detection.
+
 use std::path::{Path, PathBuf};
 
 use kargo_toolchain::sdk::{self, AndroidSdkInfo};
@@ -11,8 +13,6 @@ fn android_info(platforms: Vec<u32>) -> AndroidSdkInfo {
     }
 }
 
-// -- jdk_tool --------------------------------------------------------------
-
 #[test]
 fn a_jdk_tool_resolves_under_bin_with_the_platform_suffix() {
     let java = sdk::jdk_tool(Path::new("/opt/jdk-21"), "java");
@@ -22,11 +22,7 @@ fn a_jdk_tool_resolves_under_bin_with_the_platform_suffix() {
         Some(std::ffi::OsStr::new("bin")),
         "every JDK tool lives in bin/: {java:?}"
     );
-    let name = java
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_string();
+    let name = java.file_name().unwrap_or_default().to_string_lossy().to_string();
     assert_eq!(
         name.ends_with(".exe"),
         cfg!(windows),
@@ -43,8 +39,6 @@ fn each_jdk_tool_gets_its_own_path() {
     assert_ne!(sdk::jdk_tool(home, "java"), sdk::jdk_tool(home, "jar"));
 }
 
-// -- jdk_major -------------------------------------------------------------
-
 #[test]
 fn the_jdk_major_is_the_version_itself() {
     assert_eq!(sdk::jdk_major("21"), 21);
@@ -60,8 +54,6 @@ fn an_unparseable_jdk_version_is_major_zero() {
     assert_eq!(sdk::jdk_major("21.0.2"), 0);
     assert_eq!(sdk::jdk_major("not-a-version"), 0);
 }
-
-// -- validate_jdk ----------------------------------------------------------
 
 #[test]
 fn a_directory_with_no_java_binary_is_not_a_jdk() {
@@ -84,8 +76,7 @@ fn a_path_that_does_not_exist_is_not_a_jdk() {
 fn a_java_binary_that_will_not_run_is_not_a_jdk() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     let java = sdk::jdk_tool(tmp.path(), "java");
-    std::fs::create_dir_all(java.parent().expect("jdk_tool returns a bin/ path"))
-        .expect("the temp dir is writable");
+    std::fs::create_dir_all(java.parent().expect("jdk_tool returns a bin/ path")).expect("the temp dir is writable");
     std::fs::write(&java, b"not an executable").expect("the temp file is writable");
 
     // Validation runs `java -version`; a file that is not a program fails it.
@@ -95,8 +86,6 @@ fn a_java_binary_that_will_not_run_is_not_a_jdk() {
         "a JDK is only valid if its java reports a version"
     );
 }
-
-// -- jdks_dir / managed_android_sdk_dir ------------------------------------
 
 #[test]
 fn the_managed_directories_sit_under_the_kargo_home() {
@@ -110,8 +99,6 @@ fn the_managed_directories_sit_under_the_kargo_home() {
     assert_eq!(sdk::managed_android_sdk_dir(), kargo.join("android-sdk"));
     assert_ne!(sdk::jdks_dir(), sdk::managed_android_sdk_dir());
 }
-
-// -- has_platform ----------------------------------------------------------
 
 #[test]
 fn has_platform_is_an_exact_match() {
@@ -133,8 +120,6 @@ fn has_platform_is_an_exact_match() {
 fn an_sdk_with_no_platforms_has_none() {
     assert!(!sdk::has_platform(&android_info(vec![]), 35));
 }
-
-// -- ensure_android_components --------------------------------------------
 
 /// An SDK home with everything `ensure_android_components` requires present.
 fn complete_android_sdk(home: &Path, compile_sdk: u32) -> AndroidSdkInfo {
@@ -197,8 +182,6 @@ fn missing_platform_tools_and_build_tools_are_both_reported() {
     );
 }
 
-// -- list_installed_jdks ---------------------------------------------------
-
 #[test]
 fn listing_managed_jdks_is_read_only_and_total_order_is_stable() {
     // Read-only against whatever this machine has; the point is that it does
@@ -212,8 +195,6 @@ fn listing_managed_jdks_is_read_only_and_total_order_is_stable() {
         "two reads of an unchanged directory have to agree"
     );
 }
-
-// -- xcode -----------------------------------------------------------------
 
 #[test]
 fn xcode_discovery_is_none_off_macos() {

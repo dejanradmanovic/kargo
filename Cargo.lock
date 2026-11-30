@@ -1215,7 +1215,6 @@ dependencies = [
  "assert_cmd",
  "clap",
  "console 0.16.6",
- "kargo-compiler",
  "kargo-core",
  "kargo-ops",
  "kargo-util",

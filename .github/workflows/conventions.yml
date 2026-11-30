@@ -30,3 +30,32 @@ jobs:
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: scripts/check-conventional-subject.sh --subject "$PR_TITLE"
+
+  # The rules CLAUDE.md states that no lint can express: file length, the
+  # banner ban, the crate dependency direction, and the two error conventions.
+  # Here rather than in ci.yml because every one of them reads the tree and
+  # compiles nothing, so the whole job is seconds and needs no toolchain.
+  #
+  # Each step runs even if an earlier one failed: these are independent rules,
+  # and reporting one at a time would mean a round trip per violation.
+  rules:
+    name: Rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check production line counts
+        if: ${{ !cancelled() }}
+        run: scripts/check-file-length.sh
+
+      - name: Check for banner comments
+        if: ${{ !cancelled() }}
+        run: scripts/check-banner-comments.sh
+
+      - name: Check the crate dependency direction
+        if: ${{ !cancelled() }}
+        run: scripts/check-crate-dependencies.sh
+
+      - name: Check the error conventions
+        if: ${{ !cancelled() }}
+        run: scripts/check-error-conventions.sh

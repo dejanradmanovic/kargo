@@ -1,3 +1,5 @@
+//! Local properties files and the environment interpolation a manifest is loaded through.
+
 use std::collections::BTreeMap;
 use std::path::Path;
 

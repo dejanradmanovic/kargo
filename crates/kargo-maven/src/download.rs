@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use indicatif::{ProgressBar, ProgressStyle};
+use indicatif::ProgressBar;
+use kargo_util::ui;
 use reqwest::Client;
 
 use crate::auth;
@@ -30,11 +31,7 @@ pub fn build_client() -> miette::Result<Client> {
 ///
 /// Returns `Ok(bytes)` on success, or an error after exhausting retries.
 /// Returns `Ok(None)` for 404 (artifact not found in this repo).
-pub async fn download_bytes(
-    client: &Client,
-    repo: &MavenRepository,
-    url: &str,
-) -> miette::Result<Option<Vec<u8>>> {
+pub async fn download_bytes(client: &Client, repo: &MavenRepository, url: &str) -> miette::Result<Option<Vec<u8>>> {
     let mut last_err = String::new();
 
     for attempt in 0..MAX_RETRIES {
@@ -62,12 +59,12 @@ pub async fn download_bytes(
                     .into());
                 }
 
-                let bytes =
-                    resp.bytes()
-                        .await
-                        .map_err(|e| kargo_util::errors::KargoError::Network {
-                            message: format!("Failed to read response from {url}: {e}"),
-                        })?;
+                let bytes = resp
+                    .bytes()
+                    .await
+                    .map_err(|e| kargo_util::errors::KargoError::Network {
+                        message: format!("Failed to read response from {url}: {e}"),
+                    })?;
                 return Ok(Some(bytes.to_vec()));
             }
             Err(e) if e.is_timeout() || e.is_connect() => {
@@ -99,12 +96,9 @@ pub async fn download_artifact(
     let mut req = client.get(url);
     req = auth::apply_auth(req, repo);
 
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| kargo_util::errors::KargoError::Network {
-            message: format!("Request to {url} failed: {e}"),
-        })?;
+    let resp = req.send().await.map_err(|e| kargo_util::errors::KargoError::Network {
+        message: format!("Request to {url} failed: {e}"),
+    })?;
 
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
@@ -119,11 +113,7 @@ pub async fn download_artifact(
     let total = resp.content_length().unwrap_or(0);
     let pb = if total > 100_000 {
         let pb = ProgressBar::new(total);
-        pb.set_style(
-            ProgressStyle::with_template("  {msg} {bar:30.cyan/dim} {bytes}/{total_bytes}")
-                .unwrap()
-                .progress_chars("##-"),
-        );
+        pb.set_style(ui::progress_style("  {msg} {bar:30.cyan/dim} {bytes}/{total_bytes}").progress_chars("##-"));
         pb.set_message(label.to_string());
         Some(pb)
     } else {
@@ -146,11 +136,7 @@ pub async fn download_artifact(
 }
 
 /// Download a text file (POM, metadata, checksum sidecar).
-pub async fn download_text(
-    client: &Client,
-    repo: &MavenRepository,
-    url: &str,
-) -> miette::Result<Option<String>> {
+pub async fn download_text(client: &Client, repo: &MavenRepository, url: &str) -> miette::Result<Option<String>> {
     match download_bytes(client, repo, url).await? {
         Some(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).to_string())),
         None => Ok(None),

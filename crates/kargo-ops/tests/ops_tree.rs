@@ -73,16 +73,10 @@ fn data_lines(output: TreeOutput) -> Vec<String> {
     }
 }
 
-// -- default mode ----------------------------------------------------------
-
 #[test]
 fn the_default_mode_prints_the_tree_as_one_block() {
     let (_tmp, cache) = empty_cache();
-    let lines = data_lines(render(
-        &result(chain_graph()),
-        &cache,
-        &TreeOptions::default(),
-    ));
+    let lines = data_lines(render(&result(chain_graph()), &cache, &TreeOptions::default()));
 
     assert_eq!(
         lines.len(),
@@ -283,10 +277,7 @@ fn licenses_reads_the_name_out_of_the_cached_pom() {
         },
     ));
 
-    assert_eq!(
-        lines,
-        ["com.example:licensed:1.0.0 — Apache-2.0".to_string()]
-    );
+    assert_eq!(lines, ["com.example:licensed:1.0.0 — Apache-2.0".to_string()]);
 }
 
 #[test]
@@ -357,10 +348,8 @@ fn duplicates_lists_every_requested_version_against_the_resolved_one() {
 fn duplicates_skips_artifacts_requested_at_a_single_version() {
     let (_tmp, cache) = empty_cache();
     let mut res = result(chain_graph());
-    res.version_requests.insert(
-        "com.example:mid".to_string(),
-        HashSet::from(["2.0.0".to_string()]),
-    );
+    res.version_requests
+        .insert("com.example:mid".to_string(), HashSet::from(["2.0.0".to_string()]));
 
     let output = render(
         &res,
@@ -448,11 +437,7 @@ fn inverted_renders_the_dependents_tree() {
         },
     ));
 
-    assert_eq!(
-        lines.len(),
-        1,
-        "the inverted tree is one pre-rendered block"
-    );
+    assert_eq!(lines.len(), 1, "the inverted tree is one pre-rendered block");
     assert!(
         lines[0].contains("leaf"),
         "the leaves are the roots of an inverted tree, got: {}",
@@ -480,8 +465,6 @@ fn inverted_on_an_empty_graph_reports_no_dependencies() {
         }
     );
 }
-
-// -- mode precedence -------------------------------------------------------
 
 #[test]
 fn conflicts_outranks_licenses_duplicates_and_inverted() {

@@ -12,12 +12,9 @@ use kargo_util::ui;
 use crate::ops_build::{self, BuildOptions};
 
 /// Run the project after building.
-pub async fn run(
-    project_dir: &Path,
-    target: Option<&str>,
-    run_args: &[String],
-    verbose: bool,
-) -> miette::Result<()> {
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_lines)]
+pub async fn run(project_dir: &Path, target: Option<&str>, run_args: &[String], verbose: bool) -> miette::Result<()> {
     let build_result = ops_build::build(
         project_dir,
         &BuildOptions {
@@ -78,10 +75,7 @@ pub async fn run(
         .arg(&main_class)
         .args(run_args.iter().cloned());
 
-    cmd = cmd.env(
-        "JAVA_HOME",
-        preflight.jdk.home.to_string_lossy().to_string(),
-    );
+    cmd = cmd.env("JAVA_HOME", preflight.jdk.home.to_string_lossy().to_string());
 
     let output = cmd.exec().map_err(|e| KargoError::ProcessSpawn {
         program: "java".to_string(),
@@ -121,18 +115,11 @@ fn detect_main_class(project_dir: &Path) -> Option<String> {
     None
 }
 
-fn derive_main_class(
-    file: &std::path::Path,
-    content: &str,
-    project_dir: &std::path::Path,
-) -> Option<String> {
+fn derive_main_class(file: &std::path::Path, content: &str, project_dir: &std::path::Path) -> Option<String> {
     for line in content.lines() {
         let trimmed = line.trim();
         if trimmed.starts_with("package ") {
-            let pkg = trimmed
-                .trim_start_matches("package ")
-                .trim_end_matches(';')
-                .trim();
+            let pkg = trimmed.trim_start_matches("package ").trim_end_matches(';').trim();
             let stem = file.file_stem()?.to_string_lossy();
             return Some(format!("{pkg}.{stem}Kt"));
         }
@@ -207,10 +194,7 @@ mod tests {
     #[test]
     fn derive_main_class_falls_back_to_the_path_under_a_source_root() {
         let project = Path::new("/project");
-        let file = main_kotlin(project)
-            .join("com")
-            .join("example")
-            .join("App.kt");
+        let file = main_kotlin(project).join("com").join("example").join("App.kt");
 
         let class = derive_main_class(&file, "fun main() {}", project);
 
@@ -225,11 +209,7 @@ mod tests {
     fn derive_main_class_handles_each_source_root_layout() {
         let project = Path::new("/project");
         for root in ["commonMain", "jvmMain"] {
-            let file = project
-                .join("src")
-                .join(root)
-                .join("kotlin")
-                .join("Main.kt");
+            let file = project.join("src").join(root).join("kotlin").join("Main.kt");
             assert_eq!(
                 derive_main_class(&file, "fun main() {}", project),
                 Some("MainKt".to_string()),
@@ -254,10 +234,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let project = tmp.path();
         write(
-            &main_kotlin(project)
-                .join("com")
-                .join("example")
-                .join("App.kt"),
+            &main_kotlin(project).join("com").join("example").join("App.kt"),
             "package com.example\n\nfun main() {\n    println(\"hi\")\n}\n",
         );
 

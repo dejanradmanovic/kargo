@@ -1,3 +1,5 @@
+//! `kargo toolchain` end to end: list, path, install and remove, the JDK flags included.
+
 use assert_cmd::Command;
 use predicates::prelude::*;
 
@@ -33,10 +35,7 @@ fn toolchain_install_invalid_version() {
 
 #[test]
 fn toolchain_remove_not_installed() {
-    kargo()
-        .args(["toolchain", "remove", "99.99.99"])
-        .assert()
-        .failure();
+    kargo().args(["toolchain", "remove", "99.99.99"]).assert().failure();
 }
 
 #[test]
@@ -73,8 +72,5 @@ fn toolchain_remove_no_args_fails() {
 
 #[test]
 fn toolchain_remove_jdk_not_installed() {
-    kargo()
-        .args(["toolchain", "remove", "--jdk", "99"])
-        .assert()
-        .failure();
+    kargo().args(["toolchain", "remove", "--jdk", "99"]).assert().failure();
 }

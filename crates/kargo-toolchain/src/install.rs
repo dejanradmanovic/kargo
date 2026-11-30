@@ -31,10 +31,7 @@ pub fn is_installed(version: &KotlinVersion) -> bool {
 }
 
 /// Download, verify, extract, and register a Kotlin compiler version.
-pub async fn install_kotlin(
-    version: &KotlinVersion,
-    mirror: Option<&str>,
-) -> miette::Result<PathBuf> {
+pub async fn install_kotlin(version: &KotlinVersion, mirror: Option<&str>) -> miette::Result<PathBuf> {
     let dest = toolchain_dir(version);
     if dest.is_dir() {
         ui::note(&format!("Kotlin {version} is already installed"));
@@ -44,9 +41,7 @@ pub async fn install_kotlin(
     ui::status("Downloading", &format!("Kotlin {version}"));
 
     let tmp_dir = tempfile::tempdir().map_err(KargoError::Io)?;
-    let zip_path = tmp_dir
-        .path()
-        .join(format!("kotlin-compiler-{version}.zip"));
+    let zip_path = tmp_dir.path().join(format!("kotlin-compiler-{version}.zip"));
 
     let url = download::compiler_zip_url(version, mirror);
     download::download_file(&url, &zip_path).await?;
@@ -70,10 +65,7 @@ pub async fn install_kotlin(
     // If that's the only entry, move its contents up.
     flatten_single_child(&dest)?;
 
-    ui::status(
-        "Installed",
-        &format!("Kotlin {version} to {}", dest.display()),
-    );
+    ui::status("Installed", &format!("Kotlin {version} to {}", dest.display()));
     Ok(dest)
 }
 
@@ -162,11 +154,9 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> miette::Result<()> {
             }
             let mut out = fs::File::create(&out_path).map_err(KargoError::Io)?;
             let mut buf = Vec::new();
-            entry
-                .read_to_end(&mut buf)
-                .map_err(|e| KargoError::Toolchain {
-                    message: format!("Failed to read zip entry: {e}"),
-                })?;
+            entry.read_to_end(&mut buf).map_err(|e| KargoError::Toolchain {
+                message: format!("Failed to read zip entry: {e}"),
+            })?;
             std::io::Write::write_all(&mut out, &buf).map_err(KargoError::Io)?;
 
             // Preserve executable bit on Unix
@@ -174,8 +164,7 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> miette::Result<()> {
             {
                 use std::os::unix::fs::PermissionsExt;
                 if let Some(mode) = entry.unix_mode() {
-                    fs::set_permissions(&out_path, fs::Permissions::from_mode(mode))
-                        .map_err(KargoError::Io)?;
+                    fs::set_permissions(&out_path, fs::Permissions::from_mode(mode)).map_err(KargoError::Io)?;
                 }
             }
         }
@@ -220,9 +209,7 @@ mod tests {
         let file = fs::File::create(path).unwrap();
         let mut writer = zip::ZipWriter::new(file);
         for (name, contents) in entries {
-            writer
-                .start_file(*name, SimpleFileOptions::default())
-                .unwrap();
+            writer.start_file(*name, SimpleFileOptions::default()).unwrap();
             writer.write_all(contents).unwrap();
         }
         writer.finish().unwrap();
@@ -287,13 +274,10 @@ mod tests {
         let archive = tmp.path().join("truncated.zip");
         fs::write(&archive, b"not a zip").unwrap();
 
-        let err = extract_zip(&archive, &tmp.path().join("out"))
-            .expect_err("a truncated download is not installable");
+        let err = extract_zip(&archive, &tmp.path().join("out")).expect_err("a truncated download is not installable");
 
         assert!(err.to_string().contains("zip"), "got: {err}");
     }
-
-    // -- flatten_single_child ----------------------------------------------
 
     #[test]
     fn flatten_promotes_the_wrapper_directory_an_archive_unpacked_into() {

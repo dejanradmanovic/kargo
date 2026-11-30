@@ -23,11 +23,7 @@ fn platform_asset() -> String {
     } else {
         "x86_64"
     };
-    let ext = if cfg!(target_os = "windows") {
-        "zip"
-    } else {
-        "tar.gz"
-    };
+    let ext = if cfg!(target_os = "windows") { "zip" } else { "tar.gz" };
     format!("kargo-{arch}-{os}.{ext}")
 }
 
@@ -48,12 +44,7 @@ async fn serve_release(server: &MockServer, tag: &str, assets: &[String]) {
 async fn a_newer_release_is_offered_with_its_platform_asset() {
     let server = MockServer::start().await;
     let asset = platform_asset();
-    serve_release(
-        &server,
-        "v9.9.9",
-        &[asset_json(&asset), asset_json("sha256sums.txt")],
-    )
-    .await;
+    serve_release(&server, "v9.9.9", &[asset_json(&asset), asset_json("sha256sums.txt")]).await;
 
     let check = check_for_update_from(&server.uri(), "0.3.0")
         .await
@@ -140,12 +131,7 @@ async fn a_release_with_no_checksums_asset_still_offers_the_update() {
 #[tokio::test]
 async fn a_release_without_an_asset_for_this_platform_lists_what_it_has() {
     let server = MockServer::start().await;
-    serve_release(
-        &server,
-        "v9.9.9",
-        &[asset_json("kargo-sparc-unknown-solaris.tar.gz")],
-    )
-    .await;
+    serve_release(&server, "v9.9.9", &[asset_json("kargo-sparc-unknown-solaris.tar.gz")]).await;
 
     let err = check_for_update_from(&server.uri(), "0.3.0")
         .await

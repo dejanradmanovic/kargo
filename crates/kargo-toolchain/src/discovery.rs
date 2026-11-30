@@ -1,5 +1,8 @@
 //! Toolchain discovery: find installed Kotlin compilers and resolve binary paths.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::path::{Path, PathBuf};
 
 use kargo_util::errors::KargoError;
@@ -76,9 +79,7 @@ pub async fn resolve_toolchain(
     }
 
     Err(KargoError::Toolchain {
-        message: format!(
-            "Kotlin {version} is not installed. Run `kargo toolchain install {version}`"
-        ),
+        message: format!("Kotlin {version} is not installed. Run `kargo toolchain install {version}`"),
     }
     .into())
 }

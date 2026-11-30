@@ -3,6 +3,9 @@
 //! Checks the latest release tag, compares with the running version, and
 //! downloads + replaces the binary if a newer version is available.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -21,9 +24,7 @@ const GITHUB_API_BASE: &str = "https://api.github.com";
 /// the directory holding the archives.
 const CHECKSUMS_ASSET: &str = "sha256sums.txt";
 
-// -----------------------------------------------------------------------
 // GitHub API types
-// -----------------------------------------------------------------------
 
 #[derive(Debug, Deserialize)]
 struct GhRelease {
@@ -37,9 +38,7 @@ struct GhAsset {
     browser_download_url: String,
 }
 
-// -----------------------------------------------------------------------
 // Public types
-// -----------------------------------------------------------------------
 
 /// Information about an available update.
 #[derive(Debug)]
@@ -62,9 +61,7 @@ pub enum UpdateCheck {
     UpToDate(Version),
 }
 
-// -----------------------------------------------------------------------
 // Public API
-// -----------------------------------------------------------------------
 
 /// Query GitHub Releases for the latest version and compare with `current`.
 pub async fn check_for_update(current_version: &str) -> miette::Result<UpdateCheck> {
@@ -76,10 +73,7 @@ pub async fn check_for_update(current_version: &str) -> miette::Result<UpdateChe
 /// The base is a parameter rather than the constant so the release lookup, the
 /// asset selection and the version comparison can be driven against a local
 /// server instead of GitHub.
-pub async fn check_for_update_from(
-    api_base: &str,
-    current_version: &str,
-) -> miette::Result<UpdateCheck> {
+pub async fn check_for_update_from(api_base: &str, current_version: &str) -> miette::Result<UpdateCheck> {
     let current: Version = current_version
         .trim_start_matches('v')
         .parse()
@@ -158,9 +152,7 @@ pub async fn apply_update(info: &UpdateInfo) -> miette::Result<()> {
     Ok(())
 }
 
-// -----------------------------------------------------------------------
 // Internals
-// -----------------------------------------------------------------------
 
 /// Check the downloaded archive against the release's `sha256sums.txt`.
 ///
@@ -188,19 +180,11 @@ async fn verify_download(info: &UpdateInfo, archive: &Path) -> miette::Result<()
 /// The decision `verify_download` makes, with the two network calls and the
 /// file read lifted out. Split out so the rules that decide whether a binary
 /// gets installed are reachable from a test without an HTTP server.
-fn verify_against_sums(
-    sums: &str,
-    asset_name: &str,
-    archive_hash: &str,
-    version: &Version,
-) -> miette::Result<()> {
-    let expected = kargo_util::hash::checksum_in_sums(sums, asset_name).ok_or_else(|| {
-        KargoError::SelfUpdateIntegrity {
-            message: format!(
-                "{CHECKSUMS_ASSET} for v{version} has no usable row for {asset_name}."
-            ),
-        }
-    })?;
+fn verify_against_sums(sums: &str, asset_name: &str, archive_hash: &str, version: &Version) -> miette::Result<()> {
+    let expected =
+        kargo_util::hash::checksum_in_sums(sums, asset_name).ok_or_else(|| KargoError::SelfUpdateIntegrity {
+            message: format!("{CHECKSUMS_ASSET} for v{version} has no usable row for {asset_name}."),
+        })?;
 
     if archive_hash != expected {
         return Err(KargoError::SelfUpdateIntegrity {
@@ -234,10 +218,7 @@ async fn fetch_checksums(url: &str) -> miette::Result<String> {
 
     if !resp.status().is_success() {
         return Err(KargoError::SelfUpdateIntegrity {
-            message: format!(
-                "Cannot fetch {CHECKSUMS_ASSET}: {url} returned HTTP {}",
-                resp.status()
-            ),
+            message: format!("Cannot fetch {CHECKSUMS_ASSET}: {url} returned HTTP {}", resp.status()),
         }
         .into());
     }
@@ -260,13 +241,9 @@ async fn fetch_latest_release(api_base: &str) -> miette::Result<GhRelease> {
             message: format!("HTTP client error: {e}"),
         })?;
 
-    let resp = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|e| KargoError::Network {
-            message: format!("Failed to reach GitHub: {e}"),
-        })?;
+    let resp = client.get(&url).send().await.map_err(|e| KargoError::Network {
+        message: format!("Failed to reach GitHub: {e}"),
+    })?;
 
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         return Err(KargoError::Network {
@@ -320,11 +297,7 @@ fn platform_asset_name() -> Option<String> {
         return None;
     };
 
-    let ext = if cfg!(target_os = "windows") {
-        "zip"
-    } else {
-        "tar.gz"
-    };
+    let ext = if cfg!(target_os = "windows") { "zip" } else { "tar.gz" };
 
     Some(format!("kargo-{arch}-{os}.{ext}"))
 }
@@ -457,16 +430,10 @@ fn replace_binary(new_binary: &Path, current_exe: &Path) -> miette::Result<()> {
 
     fs::copy(new_binary, current_exe).map_err(|e| {
         if let Err(revert_err) = fs::rename(&backup, current_exe) {
-            tracing::warn!(
-                "Failed to restore backup {}: {revert_err}",
-                backup.display()
-            );
+            tracing::warn!("Failed to restore backup {}: {revert_err}", backup.display());
         }
         KargoError::Toolchain {
-            message: format!(
-                "Failed to install new binary to {}: {e}",
-                current_exe.display()
-            ),
+            message: format!("Failed to install new binary to {}: {e}", current_exe.display()),
         }
     })?;
 
@@ -474,10 +441,7 @@ fn replace_binary(new_binary: &Path, current_exe: &Path) -> miette::Result<()> {
     {
         use std::os::unix::fs::PermissionsExt;
         if let Err(e) = fs::set_permissions(current_exe, fs::Permissions::from_mode(0o755)) {
-            tracing::warn!(
-                "Failed to set permissions on {}: {e}",
-                current_exe.display()
-            );
+            tracing::warn!("Failed to set permissions on {}: {e}", current_exe.display());
         }
     }
 
@@ -490,6 +454,7 @@ fn replace_binary(new_binary: &Path, current_exe: &Path) -> miette::Result<()> {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     const HASH: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -526,13 +491,8 @@ mod tests {
 
     #[test]
     fn verify_against_sums_rejects_an_asset_with_no_row() {
-        let err = verify_against_sums(
-            &sums(),
-            "kargo-aarch64-apple-darwin.tar.gz",
-            HASH,
-            &version(),
-        )
-        .expect_err("an asset absent from sha256sums.txt cannot be verified");
+        let err = verify_against_sums(&sums(), "kargo-aarch64-apple-darwin.tar.gz", HASH, &version())
+            .expect_err("an asset absent from sha256sums.txt cannot be verified");
         assert!(err.to_string().contains(CHECKSUMS_ASSET), "got: {err}");
     }
 
@@ -562,8 +522,6 @@ mod tests {
         assert!(err.to_string().contains(CHECKSUMS_ASSET), "got: {err}");
     }
 
-    // -- platform_asset_name ----------------------------------------------
-
     #[test]
     fn platform_asset_name_matches_what_the_release_workflow_publishes() {
         let Some(name) = platform_asset_name() else {
@@ -588,8 +546,6 @@ mod tests {
              self-update installs the wrong binary: {name}"
         );
     }
-
-    // -- find_kargo_binary -------------------------------------------------
 
     fn binary_name() -> &'static str {
         if cfg!(target_os = "windows") {
@@ -630,8 +586,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         fs::write(tmp.path().join("README.md"), b"docs").expect("the temp file is writable");
 
-        let err = find_kargo_binary(tmp.path())
-            .expect_err("an archive with no binary cannot be installed");
+        let err = find_kargo_binary(tmp.path()).expect_err("an archive with no binary cannot be installed");
 
         assert!(
             err.to_string().contains("README.md"),
@@ -648,8 +603,6 @@ mod tests {
         );
     }
 
-    // -- extract_binary ----------------------------------------------------
-
     /// Build a zip at `path` from `(name, contents)` entries.
     fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
         use std::io::Write;
@@ -657,8 +610,7 @@ mod tests {
         let mut zip = zip::ZipWriter::new(file);
         let options = zip::write::SimpleFileOptions::default();
         for (name, contents) in entries {
-            zip.start_file(*name, options)
-                .expect("a zip entry can be started");
+            zip.start_file(*name, options).expect("a zip entry can be started");
             zip.write_all(contents).expect("a zip entry can be written");
         }
         zip.finish().expect("the zip can be finalised");
@@ -713,8 +665,7 @@ mod tests {
         let archive = tmp.path().join("kargo-x86_64-pc-windows-msvc.zip");
         fs::write(&archive, b"not a zip at all").expect("the temp file is writable");
 
-        let err = extract_binary(&archive, tmp.path())
-            .expect_err("a truncated download is not installable");
+        let err = extract_binary(&archive, tmp.path()).expect_err("a truncated download is not installable");
 
         assert!(
             err.to_string().contains("zip"),
@@ -731,8 +682,6 @@ mod tests {
             "there is nothing to extract"
         );
     }
-
-    // -- replace_binary ----------------------------------------------------
 
     #[test]
     fn replace_binary_installs_the_new_bytes_and_leaves_no_backup() {
@@ -804,13 +753,14 @@ mod tests {
             .args(&names)
             .status()
             .expect("tar reported a version, so it runs");
-        assert!(
-            status.success(),
-            "tar should have built the fixture archive"
-        );
+        assert!(status.success(), "tar should have built the fixture archive");
         true
     }
 
+    // This test skips itself when its prerequisite is missing, and says so on
+    // the harness's stderr: `ui` is for program output, a different stream of
+    // meaning.
+    #[allow(clippy::print_stderr)]
     #[test]
     fn extract_binary_unpacks_a_tarball_and_returns_the_binary() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -836,12 +786,13 @@ mod tests {
             dest.join(binary_name()),
             "an archive without a .zip extension goes down the tar path"
         );
-        assert_eq!(
-            fs::read(&binary).ok().as_deref(),
-            Some(b"the new kargo".as_slice())
-        );
+        assert_eq!(fs::read(&binary).ok().as_deref(), Some(b"the new kargo".as_slice()));
     }
 
+    // This test skips itself when its prerequisite is missing, and says so on
+    // the harness's stderr: `ui` is for program output, a different stream of
+    // meaning.
+    #[allow(clippy::print_stderr)]
     #[test]
     fn extract_binary_from_a_tarball_without_the_binary_fails() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -856,8 +807,7 @@ mod tests {
         let dest = tmp.path().join("unpacked");
         fs::create_dir_all(&dest).expect("the temp dir is writable");
 
-        let err = extract_binary(&archive, &dest)
-            .expect_err("an archive with no kargo binary cannot be installed");
+        let err = extract_binary(&archive, &dest).expect_err("an archive with no kargo binary cannot be installed");
         assert!(
             err.to_string().contains(binary_name()),
             "the message names what it looked for: {err}"
@@ -893,8 +843,7 @@ mod tests {
                 .expect("a directory entry can be added");
             zip.start_file(binary_name(), options)
                 .expect("a zip entry can be started");
-            zip.write_all(b"the new kargo")
-                .expect("a zip entry can be written");
+            zip.write_all(b"the new kargo").expect("a zip entry can be written");
             zip.finish().expect("the zip can be finalised");
         }
         let dest = tmp.path().join("unpacked");
@@ -918,8 +867,7 @@ mod tests {
         let new = tmp.path().join("kargo-new");
         fs::create_dir(&new).expect("the temp dir is writable");
 
-        let err = replace_binary(&new, &current)
-            .expect_err("copying a directory over the binary cannot succeed");
+        let err = replace_binary(&new, &current).expect_err("copying a directory over the binary cannot succeed");
 
         assert!(
             err.to_string().contains("Failed to install new binary"),
@@ -941,15 +889,11 @@ mod tests {
         fs::write(&current, b"old version").expect("the temp file is writable");
         fs::write(&new, b"new version").expect("the temp file is writable");
         // Left behind by an earlier interrupted update.
-        fs::write(current.with_extension("old"), b"ancient version")
-            .expect("the temp file is writable");
+        fs::write(current.with_extension("old"), b"ancient version").expect("the temp file is writable");
 
         replace_binary(&new, &current).expect("a stale backup does not block an update");
 
-        assert_eq!(
-            fs::read(&current).ok().as_deref(),
-            Some(b"new version".as_slice())
-        );
+        assert_eq!(fs::read(&current).ok().as_deref(), Some(b"new version".as_slice()));
         assert!(
             !current.with_extension("old").exists(),
             "the stale backup is cleaned up along with the new one"

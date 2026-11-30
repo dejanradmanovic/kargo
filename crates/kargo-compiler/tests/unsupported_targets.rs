@@ -16,10 +16,8 @@ use kargo_core::manifest::Manifest;
 use kargo_core::target::KotlinTarget;
 
 fn env() -> BuildEnv {
-    let manifest = Manifest::parse_toml(
-        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n",
-    )
-    .expect("the literal manifest is valid");
+    let manifest = Manifest::parse_toml("[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n")
+        .expect("the literal manifest is valid");
 
     BuildEnv::new(
         &manifest,
@@ -59,10 +57,7 @@ fn compiling_for_js_is_not_implemented_and_says_so() {
         msg.contains("Compilation for target"),
         "the message should say what was attempted: {msg}"
     );
-    assert!(
-        msg.contains("Phase 5"),
-        "and where the support is tracked: {msg}"
-    );
+    assert!(msg.contains("Phase 5"), "and where the support is tracked: {msg}");
 }
 
 #[test]
@@ -125,9 +120,7 @@ fn every_native_target_fails_rather_than_silently_succeeding() {
         KotlinTarget::AndroidNativeArm64,
     ] {
         assert!(
-            NativeCompiler::new(target)
-                .compile(&unit(target), &env())
-                .is_err(),
+            NativeCompiler::new(target).compile(&unit(target), &env()).is_err(),
             "{target:?} has no compiler yet, and reporting success would produce \
              an empty build directory with no explanation"
         );

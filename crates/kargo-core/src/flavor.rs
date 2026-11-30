@@ -1,3 +1,8 @@
+//! Build flavors and the variants their dimensions combine into.
+
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -58,12 +63,7 @@ impl BuildVariant {
     /// Returns the variant name in camelCase (e.g., `freeStagingRelease`).
     pub fn camel_case_name(&self) -> String {
         let mut result = String::new();
-        for (i, part) in self
-            .flavors
-            .values()
-            .chain(std::iter::once(&self.profile))
-            .enumerate()
-        {
+        for (i, part) in self.flavors.values().chain(std::iter::once(&self.profile)).enumerate() {
             if i == 0 {
                 result.push_str(part);
             } else {

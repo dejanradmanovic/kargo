@@ -1,3 +1,8 @@
+//! Source sets: their directories and the `depends_on` chain that links them.
+
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 

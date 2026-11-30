@@ -1,3 +1,5 @@
+//! `KotlinVersion` parsing, ordering, display, and reading it out of a manifest.
+
 use std::str::FromStr;
 
 use kargo_toolchain::version::KotlinVersion;

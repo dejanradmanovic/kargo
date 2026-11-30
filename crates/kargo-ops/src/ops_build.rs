@@ -8,6 +8,9 @@
 //! - [`run_main_compilation`] — fingerprinting, incremental check, kotlinc + javac
 //! - [`package_output`] — resource copy, JAR packaging
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -69,6 +72,8 @@ struct CompilationOutput {
 }
 
 /// Run the full build pipeline.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_lines)]
 pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<BuildResult> {
     let start = Instant::now();
     use kargo_util::ui::status;
@@ -130,15 +135,7 @@ pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<Bu
     let cache = kargo_maven::cache::LocalCache::new(project_dir);
     let processors = plugins::detect_processors(&ctx.manifest, &cache);
 
-    run_annotation_processing(
-        &ctx,
-        &processors,
-        &main_sources,
-        &all_kotlin_dirs,
-        &cache,
-        opts,
-    )
-    .await?;
+    run_annotation_processing(&ctx, &processors, &main_sources, &all_kotlin_dirs, &cache, opts).await?;
 
     // Phase 2: Main compilation
     let comp_output = run_main_compilation(&ctx, &processors, &main_sources, &cache, opts)?;
@@ -201,10 +198,10 @@ pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<Bu
     })
 }
 
-// ---------------------------------------------------------------------------
 // Phase 1: Annotation processing (KSP/KAPT)
-// ---------------------------------------------------------------------------
 
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_lines)]
 async fn run_annotation_processing(
     ctx: &crate::BuildContext,
     processors: &[plugins::ProcessorInfo],
@@ -219,8 +216,7 @@ async fn run_annotation_processing(
         return Ok(());
     }
 
-    let ap_fp_dir =
-        fingerprint::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name);
+    let ap_fp_dir = fingerprint::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name);
     let decision = annotation_processing_decision(
         main_sources,
         processors,
@@ -242,9 +238,7 @@ async fn run_annotation_processing(
     plugins::ensure_processor_jars(processors, cache).await?;
 
     // KSP pre-build
-    let has_ksp = processors
-        .iter()
-        .any(|p| p.kind == plugins::ProcessorKind::Ksp);
+    let has_ksp = processors.iter().any(|p| p.kind == plugins::ProcessorKind::Ksp);
 
     if has_ksp {
         let ksp_version = plugins::resolve_ksp_version(&ctx.manifest);
@@ -298,9 +292,7 @@ async fn run_annotation_processing(
     }
 
     // KAPT pre-build (no incremental support — always full pass)
-    let has_kapt = processors
-        .iter()
-        .any(|p| p.kind == plugins::ProcessorKind::Kapt);
+    let has_kapt = processors.iter().any(|p| p.kind == plugins::ProcessorKind::Kapt);
 
     if has_kapt {
         let kapt_ap = plugins::ApContext {
@@ -326,20 +318,14 @@ async fn run_annotation_processing(
         }
     }
 
-    mark_annotation_processing_done(
-        main_sources,
-        processors,
-        cache,
-        &ctx.project_dir,
-        &ap_fp_dir,
-    );
+    mark_annotation_processing_done(main_sources, processors, cache, &ctx.project_dir, &ap_fp_dir);
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
 // Phase 2: Main compilation
-// ---------------------------------------------------------------------------
 
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_lines)]
 fn run_main_compilation(
     ctx: &crate::BuildContext,
     processors: &[plugins::ProcessorInfo],
@@ -352,21 +338,13 @@ fn run_main_compilation(
     let kotlin_lib = ctx.preflight.toolchain.home.join("lib");
     for jar_name in kargo_compiler::classpath::STDLIB_RUNTIME_JARS {
         let jar = kotlin_lib.join(jar_name);
-        if jar.is_file()
-            && !compile_classpath
-                .iter()
-                .any(|p| p.file_name() == jar.file_name())
-        {
+        if jar.is_file() && !compile_classpath.iter().any(|p| p.file_name() == jar.file_name()) {
             compile_classpath.push(jar);
         }
     }
 
     let mut compiler_args = ctx.profile.compiler_args.clone();
-    detect_compiler_plugins(
-        &ctx.lockfile,
-        &ctx.preflight.toolchain.home,
-        &mut compiler_args,
-    );
+    detect_compiler_plugins(&ctx.lockfile, &ctx.preflight.toolchain.home, &mut compiler_args);
 
     let kapt_sources_dir = plugins::KaptPaths::new(&ctx.generated_dir).sources;
     let has_kapt_java = kapt_sources_dir.is_dir() && plugins::walkdir_has_java(&kapt_sources_dir);
@@ -402,8 +380,7 @@ fn run_main_compilation(
     graph.add_unit(main_unit.clone());
 
     let kotlin_ver = ctx.preflight.toolchain.version.to_string();
-    let fp_dir =
-        fingerprint::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name);
+    let fp_dir = fingerprint::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name);
     let decision = incremental::check(&main_unit, &fp_dir, &kotlin_ver);
     let mut compiled = false;
 
@@ -458,15 +435,10 @@ fn run_main_compilation(
         }
     }
 
-    Ok(CompilationOutput {
-        compiled,
-        main_unit,
-    })
+    Ok(CompilationOutput { compiled, main_unit })
 }
 
-// ---------------------------------------------------------------------------
 // Phase 3: Package output
-// ---------------------------------------------------------------------------
 
 fn package_output(ctx: &crate::BuildContext, compiled: bool) -> miette::Result<Option<PathBuf>> {
     // Copy resources
@@ -481,10 +453,7 @@ fn package_output(ctx: &crate::BuildContext, compiled: bool) -> miette::Result<O
     if compiled {
         let output_dir = ctx.build_dir.join("output");
         std::fs::create_dir_all(&output_dir).map_err(KargoError::Io)?;
-        let jar_name = format!(
-            "{}-{}.jar",
-            ctx.manifest.package.name, ctx.manifest.package.version
-        );
+        let jar_name = format!("{}-{}.jar", ctx.manifest.package.name, ctx.manifest.package.version);
         let jar_path = output_dir.join(&jar_name);
         package_jar(
             &ctx.preflight.jdk.home,
@@ -494,10 +463,7 @@ fn package_output(ctx: &crate::BuildContext, compiled: bool) -> miette::Result<O
             ctx.manifest.package.main_class.as_deref(),
         )
     } else {
-        let jar_name = format!(
-            "{}-{}.jar",
-            ctx.manifest.package.name, ctx.manifest.package.version
-        );
+        let jar_name = format!("{}-{}.jar", ctx.manifest.package.name, ctx.manifest.package.version);
         let jar_path = ctx.build_dir.join("output").join(&jar_name);
         if jar_path.is_file() {
             Ok(Some(jar_path))
@@ -507,10 +473,10 @@ fn package_output(ctx: &crate::BuildContext, compiled: bool) -> miette::Result<O
     }
 }
 
-// ---------------------------------------------------------------------------
 // BuildConfig generation
-// ---------------------------------------------------------------------------
 
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::excessive_nesting)]
 fn generate_build_config(ctx: &crate::BuildContext, profile_name: &str) -> miette::Result<PathBuf> {
     let is_debug = ctx.profile.debug.unwrap_or(profile_name != "release");
 
@@ -524,8 +490,7 @@ fn generate_build_config(ctx: &crate::BuildContext, profile_name: &str) -> miett
 
     let mut build_config_fields = ctx.manifest.build_config.clone();
     if let Some(ref flavors) = ctx.manifest.flavors {
-        let selected: std::collections::BTreeMap<String, String> =
-            flavors.default.clone().unwrap_or_default();
+        let selected: std::collections::BTreeMap<String, String> = flavors.default.clone().unwrap_or_default();
 
         for (dimension, flavor_name) in &selected {
             if let Some(dim_map) = flavors.dimension_flavors.get(dimension) {
@@ -549,9 +514,7 @@ fn generate_build_config(ctx: &crate::BuildContext, profile_name: &str) -> miett
     )
 }
 
-// ---------------------------------------------------------------------------
 // Helper functions
-// ---------------------------------------------------------------------------
 
 fn copy_resources(resource_dirs: &[PathBuf], target: &Path) {
     for dir in resource_dirs {
@@ -575,11 +538,7 @@ fn copy_dir_contents(src: &Path, dst: &Path) {
             }
             copy_dir_contents(&path, &dest);
         } else if let Err(e) = std::fs::copy(&path, &dest) {
-            tracing::warn!(
-                "Failed to copy {} to {}: {e}",
-                path.display(),
-                dest.display()
-            );
+            tracing::warn!("Failed to copy {} to {}: {e}", path.display(), dest.display());
         }
     }
 }
@@ -645,15 +604,11 @@ fn package_jar(
 }
 
 /// Auto-detect Kotlin compiler plugins needed based on resolved dependencies.
-pub fn detect_compiler_plugins(
-    lockfile: &Lockfile,
-    kotlin_home: &Path,
-    compiler_args: &mut Vec<String>,
-) {
-    let needs_serialization = lockfile.package.iter().any(|pkg| {
-        pkg.group.starts_with("org.jetbrains.kotlinx")
-            && pkg.name.starts_with("kotlinx-serialization")
-    });
+pub fn detect_compiler_plugins(lockfile: &Lockfile, kotlin_home: &Path, compiler_args: &mut Vec<String>) {
+    let needs_serialization = lockfile
+        .package
+        .iter()
+        .any(|pkg| pkg.group.starts_with("org.jetbrains.kotlinx") && pkg.name.starts_with("kotlinx-serialization"));
 
     if needs_serialization {
         let plugin_jar = kotlin_home
@@ -669,6 +624,8 @@ pub fn detect_compiler_plugins(
 }
 
 /// Run KSP1 as a separate `kotlinc` pass with `-Xplugin`.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_lines)]
 fn run_ksp1_pass(
     ksp: &plugins::KspToolchain,
     ap: &plugins::ApContext<'_>,
@@ -706,10 +663,7 @@ fn run_ksp1_pass(
 
     if !ap.library_jars.is_empty() {
         args.push("-classpath".to_string());
-        args.push(crate::classpath_string_with_stdlib(
-            ap.library_jars,
-            ap.kotlin_home,
-        ));
+        args.push(crate::classpath_string_with_stdlib(ap.library_jars, ap.kotlin_home));
     }
 
     args.push("-d".to_string());
@@ -746,16 +700,15 @@ fn run_ksp1_pass(
     }
 
     if let Err(e) = std::fs::remove_dir_all(&ksp_classes) {
-        tracing::warn!(
-            "Failed to remove KSP classes directory {}: {e}",
-            ksp_classes.display()
-        );
+        tracing::warn!("Failed to remove KSP classes directory {}: {e}", ksp_classes.display());
     }
 
     Ok(())
 }
 
 /// Compile KAPT-generated Java sources with `javac`.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_arguments)]
 fn compile_kapt_java(
     processors: &[plugins::ProcessorInfo],
     jdk_home: &Path,
@@ -890,11 +843,7 @@ fn collect_generated_sources(generated_dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf
     if let Ok(entries) = std::fs::read_dir(generated_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_file()
-                && path
-                    .extension()
-                    .is_some_and(|ext| ext == "kt" || ext == "java")
-            {
+            if path.is_file() && path.extension().is_some_and(|ext| ext == "kt" || ext == "java") {
                 files.push(path);
             }
         }
@@ -907,9 +856,7 @@ fn collect_generated_sources(generated_dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf
     (dirs, files)
 }
 
-// ---------------------------------------------------------------------------
 // Annotation processing: two-tier skip logic (mtime + content fingerprint)
-// ---------------------------------------------------------------------------
 
 fn ap_inputs_max_mtime(
     sources: &[PathBuf],
@@ -1013,10 +960,7 @@ fn load_ap_file_hashes(fp_dir: &Path) -> HashMap<String, String> {
 
 fn save_ap_file_hashes(fp_dir: &Path, hashes: &HashMap<String, String>) {
     let path = fp_dir.join("ap.file_hashes");
-    let mut entries: Vec<(&str, &str)> = hashes
-        .iter()
-        .map(|(k, v)| (k.as_str(), v.as_str()))
-        .collect();
+    let mut entries: Vec<(&str, &str)> = hashes.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     entries.sort_by_key(|(k, _)| *k);
     let content: String = entries
         .iter()
@@ -1077,12 +1021,8 @@ fn annotation_processing_decision(
     generated_dir: &Path,
     fp_dir: &Path,
 ) -> ApDecision {
-    let has_kapt = processors
-        .iter()
-        .any(|p| p.kind == plugins::ProcessorKind::Kapt);
-    let has_ksp = processors
-        .iter()
-        .any(|p| p.kind == plugins::ProcessorKind::Ksp);
+    let has_kapt = processors.iter().any(|p| p.kind == plugins::ProcessorKind::Kapt);
+    let has_ksp = processors.iter().any(|p| p.kind == plugins::ProcessorKind::Ksp);
 
     let kapt_output = generated_dir.join("kapt").join("sources");
     let ksp_output = generated_dir.join("ksp").join("kotlin");
@@ -1145,29 +1085,20 @@ fn mark_annotation_processing_done(
     fp_dir: &Path,
 ) {
     if let Err(e) = std::fs::create_dir_all(fp_dir) {
-        tracing::warn!(
-            "Failed to create fingerprint directory {}: {e}",
-            fp_dir.display()
-        );
+        tracing::warn!("Failed to create fingerprint directory {}: {e}", fp_dir.display());
         return;
     }
 
     let current_mtime = ap_inputs_max_mtime(sources, processors, cache, project_dir);
     let mtime_marker = fp_dir.join("ap.mtime");
     if let Err(e) = std::fs::write(&mtime_marker, current_mtime.to_string()) {
-        tracing::warn!(
-            "Failed to write AP mtime marker {}: {e}",
-            mtime_marker.display()
-        );
+        tracing::warn!("Failed to write AP mtime marker {}: {e}", mtime_marker.display());
     }
 
     let current = ap_inputs_fingerprint(sources, processors, cache, project_dir);
     let fp_marker = fp_dir.join("ap.fingerprint");
     if let Err(e) = std::fs::write(&fp_marker, &current.composite) {
-        tracing::warn!(
-            "Failed to write AP fingerprint {}: {e}",
-            fp_marker.display()
-        );
+        tracing::warn!("Failed to write AP fingerprint {}: {e}", fp_marker.display());
     }
 
     save_ap_file_hashes(fp_dir, &current.file_hashes);
@@ -1236,8 +1167,6 @@ mod tests {
         jar
     }
 
-    // -- copy_resources / copy_dir_contents -------------------------------
-
     #[test]
     fn copy_resources_mirrors_nested_directories() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -1279,8 +1208,6 @@ mod tests {
         assert!(dst.join("two.txt").is_file(), "the second root was copied");
     }
 
-    // -- collect_java_files ------------------------------------------------
-
     #[test]
     fn collect_java_files_recurses_and_ignores_other_extensions() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -1311,8 +1238,6 @@ mod tests {
         collect_java_files(Path::new("no-such-directory-for-ops-build"), &mut found);
         assert!(found.is_empty(), "an unreadable directory is not an error");
     }
-
-    // -- collect_generated_sources ----------------------------------------
 
     #[test]
     fn collect_generated_sources_picks_the_known_output_dirs_and_top_level_files() {
@@ -1361,8 +1286,6 @@ mod tests {
         assert!(files.is_empty(), "no individual files were found");
     }
 
-    // -- dir_is_empty ------------------------------------------------------
-
     #[test]
     fn dir_is_empty_sees_through_empty_subdirectories() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -1375,10 +1298,7 @@ mod tests {
         );
 
         write(&root.join("a").join("b").join("Gen.kt"), "");
-        assert!(
-            !dir_is_empty(&root),
-            "one file at any depth makes the tree non-empty"
-        );
+        assert!(!dir_is_empty(&root), "one file at any depth makes the tree non-empty");
     }
 
     #[test]
@@ -1388,8 +1308,6 @@ mod tests {
             "a missing AP output directory means there is nothing to reuse"
         );
     }
-
-    // -- AP file hashes ----------------------------------------------------
 
     #[test]
     fn ap_file_hashes_round_trip_through_the_marker_file() {
@@ -1406,8 +1324,7 @@ mod tests {
             "what was saved has to read back identically"
         );
 
-        let raw = std::fs::read_to_string(fp_dir.join("ap.file_hashes"))
-            .expect("save_ap_file_hashes wrote the marker");
+        let raw = std::fs::read_to_string(fp_dir.join("ap.file_hashes")).expect("save_ap_file_hashes wrote the marker");
         assert_eq!(
             raw.lines().next(),
             Some("a.kt\thash-a"),
@@ -1418,10 +1335,7 @@ mod tests {
     #[test]
     fn load_ap_file_hashes_ignores_lines_without_a_separator() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        write(
-            &tmp.path().join("ap.file_hashes"),
-            "good.kt\thash\ntruncated-line\n",
-        );
+        write(&tmp.path().join("ap.file_hashes"), "good.kt\thash\ntruncated-line\n");
 
         let loaded = load_ap_file_hashes(tmp.path());
 
@@ -1437,8 +1351,6 @@ mod tests {
             "a clean build has no stored hashes"
         );
     }
-
-    // -- compute_changed_sources -------------------------------------------
 
     #[test]
     fn compute_changed_sources_is_none_on_a_first_build() {
@@ -1472,8 +1384,8 @@ mod tests {
             PathBuf::from("added.kt"),
         ];
 
-        let changed = compute_changed_sources(&sources, &current, fp_dir)
-            .expect("stored hashes exist, so a diff is available");
+        let changed =
+            compute_changed_sources(&sources, &current, fp_dir).expect("stored hashes exist, so a diff is available");
         let mut names: Vec<String> = changed.iter().map(|p| p.to_string_lossy().into()).collect();
         names.sort();
 
@@ -1487,8 +1399,6 @@ mod tests {
             "a removed file has to reach the processor too, or its output is never withdrawn"
         );
     }
-
-    // -- fingerprints ------------------------------------------------------
 
     #[test]
     fn ap_inputs_fingerprint_is_stable_and_tracks_source_content() {
@@ -1560,8 +1470,7 @@ mod tests {
         let cache = LocalCache::new(project);
         let processor = ksp_processor();
 
-        let without_jar =
-            ap_inputs_fingerprint(&[], std::slice::from_ref(&processor), &cache, project);
+        let without_jar = ap_inputs_fingerprint(&[], std::slice::from_ref(&processor), &cache, project);
         cache_processor_jar(project, &processor);
         let with_jar = ap_inputs_fingerprint(&[], &[processor], &cache, project);
 
@@ -1579,10 +1488,7 @@ mod tests {
         let cache = LocalCache::new(project);
 
         let manifest_only = ap_inputs_max_mtime(&[], &[], &cache, project);
-        assert!(
-            manifest_only > 0,
-            "Kargo.toml alone gives a non-zero high-water mark"
-        );
+        assert!(manifest_only > 0, "Kargo.toml alone gives a non-zero high-water mark");
 
         let processor = ksp_processor();
         cache_processor_jar(project, &processor);
@@ -1603,18 +1509,11 @@ mod tests {
 
         // No Kargo.toml, no sources, no cached JARs: nothing is stattable.
         assert_eq!(
-            ap_inputs_max_mtime(
-                &[project.join("gone.kt")],
-                &[ksp_processor()],
-                &cache,
-                project
-            ),
+            ap_inputs_max_mtime(&[project.join("gone.kt")], &[ksp_processor()], &cache, project),
             0,
             "an input with no metadata contributes 0 rather than panicking"
         );
     }
-
-    // -- annotation_processing_decision ------------------------------------
 
     /// A project with one source, one cached KSP processor, and KSP output
     /// already on disk — the shape every decision test starts from.
@@ -1812,8 +1711,6 @@ mod tests {
         }
     }
 
-    // -- detect_compiler_plugins -------------------------------------------
-
     fn locked(group: &str, name: &str) -> kargo_core::lockfile::LockedPackage {
         kargo_core::lockfile::LockedPackage {
             name: name.into(),
@@ -1837,10 +1734,7 @@ mod tests {
         write(&plugin_jar, "jar");
 
         let lockfile = Lockfile {
-            package: vec![locked(
-                "org.jetbrains.kotlinx",
-                "kotlinx-serialization-json",
-            )],
+            package: vec![locked("org.jetbrains.kotlinx", "kotlinx-serialization-json")],
         };
         let mut args = Vec::new();
         detect_compiler_plugins(&lockfile, kotlin_home, &mut args);
@@ -1857,9 +1751,7 @@ mod tests {
     fn detect_compiler_plugins_is_quiet_without_a_serialization_dependency() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         write(
-            &tmp.path()
-                .join("lib")
-                .join("kotlinx-serialization-compiler-plugin.jar"),
+            &tmp.path().join("lib").join("kotlinx-serialization-compiler-plugin.jar"),
             "jar",
         );
         let lockfile = Lockfile {
@@ -1879,10 +1771,7 @@ mod tests {
     fn detect_compiler_plugins_is_quiet_when_the_plugin_jar_is_absent() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let lockfile = Lockfile {
-            package: vec![locked(
-                "org.jetbrains.kotlinx",
-                "kotlinx-serialization-core",
-            )],
+            package: vec![locked("org.jetbrains.kotlinx", "kotlinx-serialization-core")],
         };
 
         let mut args = Vec::new();
@@ -1893,8 +1782,6 @@ mod tests {
             "an older Kotlin distribution ships no plugin jar, which is not an error"
         );
     }
-
-    // -- package_jar -------------------------------------------------------
 
     #[test]
     fn package_jar_declines_when_the_jdk_has_no_jar_tool() {
@@ -1932,13 +1819,8 @@ mod tests {
         )
         .expect("an empty classes dir is reported as `no jar`, not an error");
 
-        assert!(
-            packaged.is_none(),
-            "an empty classes directory produces no artifact"
-        );
+        assert!(packaged.is_none(), "an empty classes directory produces no artifact");
     }
-
-    // -- print_diagnostics -------------------------------------------------
 
     #[test]
     fn print_diagnostics_accepts_every_severity_and_location_shape() {
@@ -1967,8 +1849,6 @@ mod tests {
             },
         ]);
     }
-
-    // -- copy_dir_contents -------------------------------------------------
 
     #[test]
     fn copying_a_directory_brings_its_nested_files() {
@@ -2006,9 +1886,7 @@ mod tests {
         copy_dir_contents(&src, &dst);
 
         assert_eq!(
-            std::fs::read_to_string(dst.join("config.properties"))
-                .ok()
-                .as_deref(),
+            std::fs::read_to_string(dst.join("config.properties")).ok().as_deref(),
             Some("new"),
             "a stale copy from an earlier build must not win"
         );

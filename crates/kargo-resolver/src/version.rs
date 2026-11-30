@@ -7,6 +7,9 @@
 //!   `alpha` < `beta` < `milestone` < `rc` < `snapshot` < `""` (release) < `sp`
 //! - SNAPSHOT versions sort before their release equivalent
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::cmp::Ordering;
 use std::fmt;
 
@@ -59,9 +62,7 @@ impl MavenVersion {
 
     /// The base version without the `-SNAPSHOT` suffix.
     pub fn base_version(&self) -> &str {
-        self.original
-            .strip_suffix("-SNAPSHOT")
-            .unwrap_or(&self.original)
+        self.original.strip_suffix("-SNAPSHOT").unwrap_or(&self.original)
     }
 }
 

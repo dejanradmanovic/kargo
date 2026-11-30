@@ -8,6 +8,9 @@
 //! [`KargoError::exit_code`] maps a failure onto the process exit status, so
 //! scripts can branch on the kind of failure rather than parsing output.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use miette::Diagnostic;
 use thiserror::Error;
 
@@ -79,10 +82,7 @@ pub enum KargoError {
 
     /// The requested template does not exist.
     #[error("Unknown template `{name}`")]
-    #[diagnostic(
-        code(kargo::unknown_template),
-        help("Available templates: {available}")
-    )]
+    #[diagnostic(code(kargo::unknown_template), help("Available templates: {available}"))]
     UnknownTemplate { name: String, available: String },
 
     /// The target path is already occupied.
@@ -110,9 +110,7 @@ pub enum KargoError {
     #[error("Dependency `{name}` is not in Kargo.toml")]
     #[diagnostic(
         code(kargo::dependency_not_found),
-        help(
-            "Dependencies are addressed by manifest key, not coordinate; `kargo tree` lists them"
-        )
+        help("Dependencies are addressed by manifest key, not coordinate; `kargo tree` lists them")
     )]
     DependencyNotFound { name: String },
 
@@ -270,13 +268,9 @@ impl KargoError {
             | Self::Checksum { .. }
             | Self::SelfUpdateIntegrity { .. } => EXIT_NETWORK,
 
-            Self::Toolchain { .. } | Self::MissingTool { .. } | Self::ProcessSpawn { .. } => {
-                EXIT_TOOLCHAIN
-            }
+            Self::Toolchain { .. } | Self::MissingTool { .. } | Self::ProcessSpawn { .. } => EXIT_TOOLCHAIN,
 
-            Self::Compilation { .. }
-            | Self::AnnotationProcessing { .. }
-            | Self::TestFailure { .. } => EXIT_BUILD,
+            Self::Compilation { .. } | Self::AnnotationProcessing { .. } | Self::TestFailure { .. } => EXIT_BUILD,
 
             // The program's own status, so `kargo run` is transparent to a
             // caller that checks `$?`. Zero would read as success, so a child

@@ -1,3 +1,8 @@
+//! High-level operations wiring the CLI to the subsystems beneath it: one module per `kargo`
+//! command.
+
+#![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic_in_result_fn)]
+
 pub mod ops_add;
 pub mod ops_audit;
 pub mod ops_build;
@@ -33,6 +38,10 @@ use kargo_util::errors::KargoError;
 use crate::ops_setup::PreflightResult;
 
 /// Shared build context assembled once and reused by build, test, run, check.
+// #131 baseline, not a reviewed exception: delete with the refactor. Scoped to
+// the struct rather than the module, because a crate-root `#![allow]` here
+// would silently cover all 21 `ops_*` modules.
+#[allow(missing_docs)]
 pub struct BuildContext {
     pub project_dir: PathBuf,
     pub manifest: Manifest,
@@ -53,6 +62,8 @@ pub struct BuildContext {
 
 impl BuildContext {
     /// Load all project metadata and resolve build configuration.
+    // #131 baseline, not a reviewed exception: delete with the refactor.
+    #[allow(clippy::too_many_lines)]
     pub async fn load(
         project_dir: &Path,
         target: Option<&str>,
@@ -63,26 +74,19 @@ impl BuildContext {
         crate::ops_setup::ensure_lockfile(project_dir).await?;
 
         let manifest = Manifest::from_path(&project_dir.join("Kargo.toml"))?;
-        let lockfile = Lockfile::from_path(&project_dir.join("Kargo.lock"))
-            .unwrap_or(Lockfile { package: vec![] });
+        let lockfile = Lockfile::from_path(&project_dir.join("Kargo.lock")).unwrap_or(Lockfile { package: vec![] });
 
         let target_name = target
             .or_else(|| manifest.targets.keys().next().map(|s| s.as_str()))
             .unwrap_or("jvm");
 
-        let kotlin_target =
-            KotlinTarget::parse(target_name).ok_or_else(|| KargoError::Manifest {
-                message: format!(
-                    "unknown target `{}`; this project declares: {}",
-                    target_name,
-                    manifest
-                        .targets
-                        .keys()
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-            })?;
+        let kotlin_target = KotlinTarget::parse(target_name).ok_or_else(|| KargoError::Manifest {
+            message: format!(
+                "unknown target `{}`; this project declares: {}",
+                target_name,
+                manifest.targets.keys().cloned().collect::<Vec<_>>().join(", ")
+            ),
+        })?;
 
         let profile_name = if let Some(p) = profile {
             p.to_string()
@@ -92,17 +96,13 @@ impl BuildContext {
             "dev".to_string()
         };
 
-        let resolved_profile = manifest
-            .profile
-            .get(&profile_name)
-            .cloned()
-            .unwrap_or_else(|| {
-                if profile_name == "release" {
-                    kargo_core::profile::Profile::release()
-                } else {
-                    kargo_core::profile::Profile::dev()
-                }
-            });
+        let resolved_profile = manifest.profile.get(&profile_name).cloned().unwrap_or_else(|| {
+            if profile_name == "release" {
+                kargo_core::profile::Profile::release()
+            } else {
+                kargo_core::profile::Profile::dev()
+            }
+        });
 
         let build_dir = project_dir
             .join("build")
@@ -163,4 +163,13 @@ impl BuildContext {
 /// Re-export `classpath_string_with_stdlib` from the compiler crate for convenience.
 pub fn classpath_string_with_stdlib(jars: &[PathBuf], kotlin_home: &Path) -> String {
     kargo_compiler::classpath::classpath_string_with_stdlib(jars, kotlin_home)
+}
+
+/// Discover a project's source sets.
+///
+/// Re-exported so `kargo watch` can find the directories to watch without
+/// `kargo-cli` depending on `kargo-compiler`, which the crate dependency
+/// direction in CLAUDE.md forbids.
+pub fn discover_sources(project_dir: &Path, manifest: &Manifest) -> DiscoveredSources {
+    source_set_discovery::discover(project_dir, manifest)
 }

@@ -1,3 +1,5 @@
+//! Lockfile generation, ordering, staleness and the TOML round trip.
+
 use kargo_core::lockfile::{LockedDependencyRef, LockedPackage, Lockfile, ResolvedPackageInfo};
 
 #[test]
@@ -26,10 +28,7 @@ fn round_trip_serialize_deserialize() {
     assert_eq!(deserialized.package[0].name, lockfile.package[0].name);
     assert_eq!(deserialized.package[0].group, lockfile.package[0].group);
     assert_eq!(deserialized.package[0].version, lockfile.package[0].version);
-    assert_eq!(
-        deserialized.package[0].checksum,
-        lockfile.package[0].checksum
-    );
+    assert_eq!(deserialized.package[0].checksum, lockfile.package[0].checksum);
     assert_eq!(deserialized.package[0].source, lockfile.package[0].source);
     assert_eq!(
         deserialized.package[0].dependencies.len(),
@@ -137,8 +136,6 @@ fn locked_version_lookup() {
     assert_eq!(lf.locked_version("org.missing", "lib"), None);
 }
 
-// -- reading and writing on disk -------------------------------------------
-
 /// `write_to` renames a temporary file into place, so a crash mid-write leaves
 /// the previous lockfile intact rather than a truncated one.
 #[test]
@@ -200,8 +197,7 @@ fn writing_over_an_existing_lockfile_replaces_it() {
 fn a_missing_lockfile_reports_that_it_could_not_be_read() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
 
-    let err =
-        Lockfile::from_path(&tmp.path().join("absent.lock")).expect_err("there is no file to read");
+    let err = Lockfile::from_path(&tmp.path().join("absent.lock")).expect_err("there is no file to read");
 
     assert!(
         err.to_string().contains("failed to read"),
@@ -229,11 +225,7 @@ fn a_lockfile_missing_a_required_field_is_rejected() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     let path = tmp.path().join("Kargo.lock");
     // No `version`, which every locked package must carry.
-    std::fs::write(
-        &path,
-        "[[package]]\nname = \"lib\"\ngroup = \"com.example\"\n",
-    )
-    .expect("the temp file is writable");
+    std::fs::write(&path, "[[package]]\nname = \"lib\"\ngroup = \"com.example\"\n").expect("the temp file is writable");
 
     assert!(
         Lockfile::from_path(&path).is_err(),
@@ -256,9 +248,7 @@ fn serializing_round_trips_through_a_string() {
         }],
     };
 
-    let text = lockfile
-        .to_string_pretty()
-        .expect("the lockfile serializes");
+    let text = lockfile.to_string_pretty().expect("the lockfile serializes");
     let parsed: Lockfile = toml::from_str(&text).expect("and parses back");
 
     assert_eq!(parsed.package[0].targets, vec!["jvm".to_string()]);
@@ -267,8 +257,6 @@ fn serializing_round_trips_through_a_string() {
         "an absent checksum stays absent rather than becoming an empty string"
     );
 }
-
-// -- len / is_empty --------------------------------------------------------
 
 #[test]
 fn an_empty_lockfile_reports_itself_as_empty() {

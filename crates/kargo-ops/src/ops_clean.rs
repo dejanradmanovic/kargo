@@ -1,5 +1,8 @@
 //! Operation: remove build artifacts and compiler metadata.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::path::Path;
 
 use kargo_util::errors::KargoError;

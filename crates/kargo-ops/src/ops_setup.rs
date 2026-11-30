@@ -4,6 +4,9 @@
 //! - [`post_scaffold`] — interactive, best-effort (used by `new`/`init`)
 //! - [`preflight`] — strict, returns errors if something is missing (used by `build`)
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::path::Path;
 
 use kargo_core::config::GlobalConfig;
@@ -16,9 +19,7 @@ use kargo_toolchain::version::KotlinVersion;
 use kargo_util::errors::KargoError;
 use kargo_util::ui;
 
-// ---------------------------------------------------------------------------
 // Pre-build preflight (strict)
-// ---------------------------------------------------------------------------
 
 /// Result of a successful preflight check.
 pub struct PreflightResult {
@@ -35,6 +36,8 @@ pub struct PreflightResult {
 /// critical is missing. It will auto-download the Kotlin compiler if
 /// `auto_download` is enabled in the global config, but will not interactively
 /// prompt the user for JDK/SDK installation — those must already be present.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_lines)]
 pub async fn preflight(project_dir: &Path) -> miette::Result<PreflightResult> {
     let manifest = load_manifest(project_dir)?;
     let config = match GlobalConfig::load() {
@@ -47,21 +50,12 @@ pub async fn preflight(project_dir: &Path) -> miette::Result<PreflightResult> {
     let mirror = config.toolchain.kotlin_mirror.as_deref();
 
     // 1. Kotlin compiler
-    let version: KotlinVersion =
-        manifest
-            .package
-            .kotlin
-            .parse()
-            .map_err(|e| KargoError::Toolchain {
-                message: format!("Invalid kotlin version '{}': {e}", manifest.package.kotlin),
-            })?;
+    let version: KotlinVersion = manifest.package.kotlin.parse().map_err(|e| KargoError::Toolchain {
+        message: format!("Invalid kotlin version '{}': {e}", manifest.package.kotlin),
+    })?;
 
-    let toolchain = kargo_toolchain::discovery::resolve_toolchain(
-        &version,
-        config.toolchain.auto_download,
-        mirror,
-    )
-    .await?;
+    let toolchain =
+        kargo_toolchain::discovery::resolve_toolchain(&version, config.toolchain.auto_download, mirror).await?;
 
     // 2. JDK (always required for Kotlin compilation)
     let java_target = manifest
@@ -71,25 +65,24 @@ pub async fn preflight(project_dir: &Path) -> miette::Result<PreflightResult> {
         .unwrap_or("21");
     let required_major: u32 = java_target.parse().unwrap_or(21);
 
-    let jdk = sdk::discover_jdk_for_target(config.toolchain.jdk.as_deref(), required_major)
-        .ok_or_else(|| {
-            // Check if there's *any* JDK to give a better error message
-            let hint = match sdk::discover_jdk(config.toolchain.jdk.as_deref()) {
-                Some(found) => format!(
-                    "\n  Found JDK {} at {}, but java-target requires >= {java_target}.",
-                    found.version,
-                    found.home.display()
-                ),
-                None => String::new(),
-            };
-            KargoError::Toolchain {
-                message: format!(
-                    "No JDK >= {java_target} found. Kotlin requires a compatible JDK.{hint}\n  \
+    let jdk = sdk::discover_jdk_for_target(config.toolchain.jdk.as_deref(), required_major).ok_or_else(|| {
+        // Check if there's *any* JDK to give a better error message
+        let hint = match sdk::discover_jdk(config.toolchain.jdk.as_deref()) {
+            Some(found) => format!(
+                "\n  Found JDK {} at {}, but java-target requires >= {java_target}.",
+                found.version,
+                found.home.display()
+            ),
+            None => String::new(),
+        };
+        KargoError::Toolchain {
+            message: format!(
+                "No JDK >= {java_target} found. Kotlin requires a compatible JDK.{hint}\n  \
                  Set JAVA_HOME, configure [toolchain].jdk in ~/.kargo/config.toml,\n  \
                  or install one with: kargo toolchain install --jdk {java_target}"
-                ),
-            }
-        })?;
+            ),
+        }
+    })?;
 
     // 3. Target-specific checks
     let has_android = manifest.targets.keys().any(|k| k == "android");
@@ -156,11 +149,7 @@ pub fn print_preflight_summary(result: &PreflightResult) {
         result.java_target,
     ));
     if let Some(ref android) = result.android_sdk {
-        let platforms: Vec<String> = android
-            .installed_platforms
-            .iter()
-            .map(|p| p.to_string())
-            .collect();
+        let platforms: Vec<String> = android.installed_platforms.iter().map(|p| p.to_string()).collect();
         ui::note(&format!(
             "Android SDK at {} (platforms: {})",
             android.home.display(),
@@ -177,9 +166,7 @@ pub fn print_preflight_summary(result: &PreflightResult) {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Post-scaffold (interactive, best-effort)
-// ---------------------------------------------------------------------------
 
 /// Run toolchain and SDK setup after project scaffolding.
 ///
@@ -223,9 +210,7 @@ pub async fn post_scaffold(project_dir: &Path) {
     ui::status_success("Ready", "run `kargo build` to compile");
 }
 
-// ---------------------------------------------------------------------------
 // Helpers
-// ---------------------------------------------------------------------------
 
 fn load_manifest(project_dir: &Path) -> miette::Result<Manifest> {
     let manifest_path = kargo_util::fs::find_ancestor_with(project_dir, "Kargo.toml")
@@ -252,10 +237,7 @@ async fn setup_kotlin(manifest_path: &Path, config: &GlobalConfig, mirror: Optio
         match install::install_kotlin(&version, mirror).await {
             Ok(_) => {}
             Err(e) => {
-                ui::status_warn(
-                    "Warning",
-                    &format!("failed to install Kotlin {version}: {e}"),
-                );
+                ui::status_warn("Warning", &format!("failed to install Kotlin {version}: {e}"));
             }
         }
     } else {
@@ -289,10 +271,7 @@ async fn setup_jdk(config: &GlobalConfig, manifest: &Manifest) {
             if let Some(found) = sdk::discover_jdk(config.toolchain.jdk.as_deref()) {
                 ui::status_warn(
                     "Warning",
-                    &format!(
-                        "JDK {} found, but java-target requires >= {java_target}",
-                        found.version
-                    ),
+                    &format!("JDK {} found, but java-target requires >= {java_target}", found.version),
                 );
             }
             match sdk::prompt_and_install_jdk(java_target).await {
@@ -332,10 +311,7 @@ async fn setup_target_sdks(manifest: &Manifest) {
                 } else {
                     ui::status("Installing", &format!("android-{compile_sdk} platform"));
                     if let Err(e) = sdk::ensure_android_components(&android, compile_sdk) {
-                        ui::status_warn(
-                            "Warning",
-                            &format!("could not install android-{compile_sdk}: {e}"),
-                        );
+                        ui::status_warn("Warning", &format!("could not install android-{compile_sdk}: {e}"));
                     }
                 }
             }
@@ -358,10 +334,7 @@ async fn setup_target_sdks(manifest: &Manifest) {
                 ui::note(&format!("Xcode {} at {}", ver, xcode.sdk_path.display()));
             }
             None => {
-                ui::status_warn(
-                    "Warning",
-                    "Xcode not found (required for iOS/macOS targets)",
-                );
+                ui::status_warn("Warning", "Xcode not found (required for iOS/macOS targets)");
                 sdk::print_xcode_instructions();
             }
         }
@@ -394,6 +367,8 @@ async fn resolve_lockfile(project_dir: &Path) {
 /// Called during `preflight`. If the lockfile is missing or stale, triggers
 /// a fresh resolution. Also verifies cached JAR checksums against the lockfile
 /// to detect corruption or tampering.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::excessive_nesting)]
 pub async fn ensure_lockfile(project_dir: &Path) -> miette::Result<()> {
     let manifest_path = project_dir.join("Kargo.toml");
     let manifest = Manifest::from_path(&manifest_path)?;
@@ -420,9 +395,7 @@ pub async fn ensure_lockfile(project_dir: &Path) -> miette::Result<()> {
                         if scope == "ksp" || scope == "kapt" {
                             return false;
                         }
-                        cache
-                            .get_jar(&pkg.group, &pkg.name, &pkg.version, None)
-                            .is_none()
+                        cache.get_jar(&pkg.group, &pkg.name, &pkg.version, None).is_none()
                     })
                 }
             }
@@ -447,10 +420,7 @@ pub async fn ensure_lockfile(project_dir: &Path) -> miette::Result<()> {
 /// Verify that cached JARs match the checksums recorded in `Kargo.lock`.
 ///
 /// Skips entries without a recorded checksum or without a cached JAR.
-fn verify_cached_checksums(
-    project_dir: &Path,
-    lockfile: &kargo_core::lockfile::Lockfile,
-) -> miette::Result<()> {
+fn verify_cached_checksums(project_dir: &Path, lockfile: &kargo_core::lockfile::Lockfile) -> miette::Result<()> {
     let cache = kargo_maven::cache::LocalCache::new(project_dir);
 
     let mut tasks: Vec<(String, std::path::PathBuf, String)> = Vec::new();
@@ -479,12 +449,9 @@ fn verify_cached_checksums(
                 let jar_path = jar_path.clone();
                 let expected = expected.clone();
                 s.spawn(move || -> miette::Result<()> {
-                    let actual =
-                        kargo_util::hash::sha256_file_streaming(&jar_path).map_err(|e| {
-                            KargoError::Fs {
-                                message: format!("Failed to read cached JAR {key}: {e}"),
-                            }
-                        })?;
+                    let actual = kargo_util::hash::sha256_file_streaming(&jar_path).map_err(|e| KargoError::Fs {
+                        message: format!("Failed to read cached JAR {key}: {e}"),
+                    })?;
                     if actual != expected {
                         return Err(KargoError::Checksum {
                             message: format!(
@@ -500,7 +467,10 @@ fn verify_cached_checksums(
             })
             .collect();
 
-        handles.into_iter().map(|h| h.join().unwrap()).collect()
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+            .collect()
     });
 
     for result in results {
@@ -554,8 +524,6 @@ mod tests {
         }
     }
 
-    // -- load_manifest -----------------------------------------------------
-
     #[test]
     fn load_manifest_reads_the_manifest_in_the_given_directory() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -573,8 +541,7 @@ mod tests {
         let nested = tmp.path().join("src").join("main").join("kotlin");
         std::fs::create_dir_all(&nested).expect("the temp dir is writable");
 
-        let manifest =
-            load_manifest(&nested).expect("a build run from a subdirectory finds the project");
+        let manifest = load_manifest(&nested).expect("a build run from a subdirectory finds the project");
 
         assert_eq!(manifest.package.name, "demo");
     }
@@ -602,8 +569,6 @@ mod tests {
         );
     }
 
-    // -- verify_cached_checksums -------------------------------------------
-
     #[test]
     fn verify_cached_checksums_accepts_a_jar_that_matches() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -612,8 +577,7 @@ mod tests {
             package: vec![locked("lib", Some(&digest))],
         };
 
-        verify_cached_checksums(tmp.path(), &lockfile)
-            .expect("a JAR whose digest matches the lockfile verifies");
+        verify_cached_checksums(tmp.path(), &lockfile).expect("a JAR whose digest matches the lockfile verifies");
     }
 
     #[test]
@@ -650,8 +614,6 @@ mod tests {
             .expect("an entry with no checksum or no cached JAR has nothing to disagree with");
     }
 
-    // -- ensure_lockfile ---------------------------------------------------
-
     #[tokio::test]
     async fn ensure_lockfile_does_nothing_for_a_project_with_no_dependencies() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -677,8 +639,6 @@ mod tests {
         );
     }
 
-    // -- post_scaffold -----------------------------------------------------
-
     #[tokio::test]
     async fn post_scaffold_returns_early_without_a_manifest() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -687,8 +647,6 @@ mod tests {
         // this runs, so a missing manifest is a no-op rather than a failure.
         post_scaffold(tmp.path()).await;
     }
-
-    // -- print_preflight_summary -------------------------------------------
 
     fn preflight_result() -> PreflightResult {
         PreflightResult {

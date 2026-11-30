@@ -1,3 +1,9 @@
+//! The global `config.toml`: default target, job count, cache location, repositories and the
+//! auto-download switch.
+
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -137,10 +143,8 @@ impl GlobalConfig {
     pub fn load() -> miette::Result<Self> {
         let path = Self::default_path();
         if path.is_file() {
-            let content = std::fs::read_to_string(&path).map_err(|e| {
-                kargo_util::errors::KargoError::Config {
-                    message: format!("failed to read: {e}"),
-                }
+            let content = std::fs::read_to_string(&path).map_err(|e| kargo_util::errors::KargoError::Config {
+                message: format!("failed to read: {e}"),
             })?;
             toml::from_str(&content).map_err(|e| {
                 kargo_util::errors::KargoError::Config {

@@ -1,5 +1,8 @@
 //! Operation: scan resolved dependencies for known vulnerabilities via OSV.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::path::Path;
 
 use kargo_core::lockfile::Lockfile;
@@ -128,25 +131,18 @@ pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<(
 
     let sp = ui::spinner("Resolving dependencies...");
     let client = download::build_client()?;
-    let result =
-        resolver::resolve(&manifest, &repos, &cache, existing_lock.as_ref(), &client).await?;
+    let result = resolver::resolve(&manifest, &repos, &cache, existing_lock.as_ref(), &client).await?;
     sp.finish_and_clear();
 
     let dep_count = result.artifacts.len();
-    let sp = ui::spinner(&format!(
-        "Scanning {dep_count} dependencies for vulnerabilities..."
-    ));
+    let sp = ui::spinner(&format!("Scanning {dep_count} dependencies for vulnerabilities..."));
 
-    let all_findings =
-        scan_artifacts(&client, OSV_BATCH_URL, &result.artifacts, &opts.ignore).await?;
+    let all_findings = scan_artifacts(&client, OSV_BATCH_URL, &result.artifacts, &opts.ignore).await?;
 
     sp.finish_and_clear();
 
     if all_findings.is_empty() {
-        ui::status(
-            "Audit",
-            &format!("{dep_count} dependencies — no vulnerabilities found"),
-        );
+        ui::status("Audit", &format!("{dep_count} dependencies — no vulnerabilities found"));
         return Ok(());
     }
 
@@ -170,10 +166,7 @@ pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<(
 fn render_report(findings: &[Finding], dep_count: usize) -> Vec<String> {
     let mut lines = vec![
         String::new(),
-        format!(
-            "Found {} vulnerabilities in {dep_count} dependencies:",
-            findings.len()
-        ),
+        format!("Found {} vulnerabilities in {dep_count} dependencies:", findings.len()),
         String::new(),
     ];
 
@@ -207,9 +200,7 @@ fn render_report(findings: &[Finding], dep_count: usize) -> Vec<String> {
 /// turns into a non-zero exit status.
 fn exceeds_threshold(findings: &[Finding], threshold: &str) -> bool {
     let threshold_rank = severity_rank(threshold);
-    findings
-        .iter()
-        .any(|f| severity_rank(&f.severity) >= threshold_rank)
+    findings.iter().any(|f| severity_rank(&f.severity) >= threshold_rank)
 }
 
 /// Query OSV for every resolved artifact, drop the ignored IDs, and order the
@@ -252,11 +243,14 @@ async fn query_osv_batch(
     batch: &OsvBatchQuery,
     artifacts: &[resolver::ResolvedArtifact],
 ) -> miette::Result<Vec<Finding>> {
-    let resp = client.post(osv_url).json(batch).send().await.map_err(|e| {
-        kargo_util::errors::KargoError::Network {
+    let resp = client
+        .post(osv_url)
+        .json(batch)
+        .send()
+        .await
+        .map_err(|e| kargo_util::errors::KargoError::Network {
             message: format!("OSV API request failed: {e}"),
-        }
-    })?;
+        })?;
 
     if !resp.status().is_success() {
         return Err(kargo_util::errors::KargoError::Network {
@@ -265,12 +259,9 @@ async fn query_osv_batch(
         .into());
     }
 
-    let body: OsvBatchResponse =
-        resp.json()
-            .await
-            .map_err(|e| kargo_util::errors::KargoError::Network {
-                message: format!("Failed to parse OSV response: {e}"),
-            })?;
+    let body: OsvBatchResponse = resp.json().await.map_err(|e| kargo_util::errors::KargoError::Network {
+        message: format!("Failed to parse OSV response: {e}"),
+    })?;
 
     Ok(findings_from_response(&body, artifacts))
 }
@@ -281,10 +272,7 @@ async fn query_osv_batch(
 /// a shorter `artifacts` slice than `results` would mean reporting a
 /// vulnerability against the wrong dependency, so the extra results are
 /// dropped instead.
-fn findings_from_response(
-    body: &OsvBatchResponse,
-    artifacts: &[resolver::ResolvedArtifact],
-) -> Vec<Finding> {
+fn findings_from_response(body: &OsvBatchResponse, artifacts: &[resolver::ResolvedArtifact]) -> Vec<Finding> {
     let mut findings = Vec::new();
 
     for (i, query_result) in body.results.iter().enumerate() {
@@ -421,8 +409,6 @@ mod tests {
         }
     }
 
-    // -- severity_rank -----------------------------------------------------
-
     #[test]
     fn severity_rank_orders_the_levels_and_accepts_both_spellings_of_moderate() {
         assert!(severity_rank("critical") > severity_rank("high"));
@@ -440,8 +426,6 @@ mod tests {
             "the comparison is case-insensitive, so `--fail-on HIGH` works"
         );
     }
-
-    // -- cvss_to_severity --------------------------------------------------
 
     #[test]
     fn cvss_to_severity_reads_the_vector_when_there_is_no_numeric_score() {
@@ -461,8 +445,6 @@ mod tests {
             "local-only access is the least urgent bucket"
         );
     }
-
-    // -- extract_severity --------------------------------------------------
 
     #[test]
     fn extract_severity_buckets_a_numeric_cvss_score() {
@@ -517,8 +499,6 @@ mod tests {
         );
     }
 
-    // -- findings_from_response -------------------------------------------
-
     #[test]
     fn findings_from_response_carries_the_artifact_the_query_was_for() {
         let body = parse(
@@ -539,11 +519,7 @@ mod tests {
 
         let findings = findings_from_response(&body, &artifacts);
 
-        assert_eq!(
-            findings.len(),
-            1,
-            "only the second query had a vulnerability"
-        );
+        assert_eq!(findings.len(), 1, "only the second query had a vulnerability");
         let f = &findings[0];
         assert_eq!(f.id, "GHSA-two");
         assert_eq!(
@@ -592,8 +568,7 @@ mod tests {
 
     #[test]
     fn findings_from_response_drops_results_with_no_matching_artifact() {
-        let body =
-            parse(r#"{"results":[{"vulns":[{"id":"GHSA-x"}]},{"vulns":[{"id":"GHSA-y"}]}]}"#);
+        let body = parse(r#"{"results":[{"vulns":[{"id":"GHSA-x"}]},{"vulns":[{"id":"GHSA-y"}]}]}"#);
 
         let findings = findings_from_response(&body, &[artifact("g", "a", "1")]);
 
@@ -614,8 +589,6 @@ mod tests {
         );
     }
 
-    // -- extract_fixed_version --------------------------------------------
-
     #[test]
     fn extract_fixed_version_is_none_when_no_event_names_a_fix() {
         let body = parse(
@@ -631,8 +604,6 @@ mod tests {
             "an advisory with no fixed version must not suggest an upgrade"
         );
     }
-
-    // -- render_report -----------------------------------------------------
 
     #[test]
     fn render_report_includes_the_fix_summary_and_url_when_present() {
@@ -654,10 +625,7 @@ mod tests {
             "the row has to name the upgrade target: {report}"
         );
         assert!(report.contains("a summary"), "got: {report}");
-        assert!(
-            report.contains("https://example.test/advisory"),
-            "got: {report}"
-        );
+        assert!(report.contains("https://example.test/advisory"), "got: {report}");
     }
 
     #[test]
@@ -678,8 +646,6 @@ mod tests {
             "an empty summary is omitted rather than printed blank: {report}"
         );
     }
-
-    // -- exceeds_threshold -------------------------------------------------
 
     #[test]
     fn exceeds_threshold_fails_at_or_above_the_requested_level() {
@@ -703,10 +669,7 @@ mod tests {
     fn exceeds_threshold_with_an_unrecognised_level_matches_anything() {
         // An unknown word ranks 0, which every finding is at or above. Failing
         // loudly beats silently passing an audit the user asked to gate on.
-        assert!(exceeds_threshold(
-            &[finding("GHSA-a", "low")],
-            "catastrophic"
-        ));
+        assert!(exceeds_threshold(&[finding("GHSA-a", "low")], "catastrophic"));
     }
 
     #[test]

@@ -1,3 +1,5 @@
+//! The dependency graph: node identity, tree rendering, path finding and the inverted tree.
+
 use kargo_resolver::graph::{DepEdge, DependencyGraph, ResolvedNode};
 
 fn make_node(group: &str, artifact: &str, version: &str) -> ResolvedNode {
@@ -244,8 +246,6 @@ fn find_path_partial_key() {
     assert_eq!(path[1].artifact, "my-lib");
 }
 
-// -- len / is_empty --------------------------------------------------------
-
 #[test]
 fn len_excludes_the_root() {
     let mut graph = DependencyGraph::new();
@@ -271,11 +271,7 @@ fn len_counts_every_node_when_there_is_no_root() {
     graph.add_node(node("com.example", "a", "1.0.0"));
     graph.add_node(node("com.example", "b", "1.0.0"));
 
-    assert_eq!(
-        graph.len(),
-        2,
-        "with no root set there is nothing to exclude"
-    );
+    assert_eq!(graph.len(), 2, "with no root set there is nothing to exclude");
     assert!(!graph.is_empty());
 }
 
@@ -292,18 +288,12 @@ fn a_default_graph_is_empty() {
     );
 }
 
-// -- print_tree edge cases -------------------------------------------------
-
 #[test]
 fn printing_a_tree_with_no_root_produces_nothing() {
     let mut graph = DependencyGraph::new();
     graph.add_node(node("com.example", "orphan", "1.0.0"));
 
-    assert_eq!(
-        graph.print_tree(None),
-        "",
-        "without a root there is no tree to walk"
-    );
+    assert_eq!(graph.print_tree(None), "", "without a root there is no tree to walk");
 }
 
 #[test]
@@ -351,8 +341,6 @@ fn a_cycle_does_not_make_tree_printing_diverge() {
     assert!(out.contains("com.example:b:1.0.0"), "got: {out}");
 }
 
-// -- print_full_inverted_tree ---------------------------------------------
-
 #[test]
 fn the_full_inverted_tree_lists_each_node_with_its_dependents() {
     let graph = chain();
@@ -380,10 +368,7 @@ fn the_full_inverted_tree_is_ordered_by_coordinate() {
     }
 
     let out = graph.print_full_inverted_tree();
-    let headings: Vec<&str> = out
-        .lines()
-        .filter(|l| l.starts_with("com.example:"))
-        .collect();
+    let headings: Vec<&str> = out.lines().filter(|l| l.starts_with("com.example:")).collect();
 
     let mut sorted = headings.clone();
     sorted.sort();
@@ -438,15 +423,11 @@ fn the_full_inverted_tree_of_a_rootless_graph_is_empty() {
     assert_eq!(graph.print_full_inverted_tree(), "");
 }
 
-// -- find_path -------------------------------------------------------------
-
 #[test]
 fn find_path_returns_the_whole_chain_from_the_root() {
     let graph = chain();
 
-    let path = graph
-        .find_path("com.example:leaf")
-        .expect("the leaf is reachable");
+    let path = graph.find_path("com.example:leaf").expect("the leaf is reachable");
 
     assert_eq!(
         path.iter().map(|n| n.artifact.as_str()).collect::<Vec<_>>(),

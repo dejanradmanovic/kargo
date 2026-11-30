@@ -1,3 +1,5 @@
+//! Properties-file parsing and environment substitution.
+
 use kargo_core::properties::{interpolate, load_env_file};
 use std::collections::BTreeMap;
 use std::io::Write;

@@ -1,3 +1,5 @@
+//! Environment interpolation when a manifest is loaded from disk.
+
 use std::fs;
 use tempfile::TempDir;
 
@@ -19,17 +21,10 @@ description = "${env:MY_APP_DESC}"
     )
     .unwrap();
 
-    fs::write(
-        tmp.path().join(".kargo.env"),
-        "MY_APP_DESC=A great Kotlin app\n",
-    )
-    .unwrap();
+    fs::write(tmp.path().join(".kargo.env"), "MY_APP_DESC=A great Kotlin app\n").unwrap();
 
     let manifest = Manifest::from_path(&tmp.path().join("Kargo.toml")).unwrap();
-    assert_eq!(
-        manifest.package.description.as_deref(),
-        Some("A great Kotlin app")
-    );
+    assert_eq!(manifest.package.description.as_deref(), Some("A great Kotlin app"));
 }
 
 #[test]
@@ -89,11 +84,7 @@ nexus = { url = "https://nexus.example.com", username = "${env:NEXUS_USER}", pas
     )
     .unwrap();
 
-    fs::write(
-        tmp.path().join(".kargo.env"),
-        "NEXUS_USER=deploy\nNEXUS_PASS=s3cret\n",
-    )
-    .unwrap();
+    fs::write(tmp.path().join(".kargo.env"), "NEXUS_USER=deploy\nNEXUS_PASS=s3cret\n").unwrap();
 
     let manifest = Manifest::from_path(&tmp.path().join("Kargo.toml")).unwrap();
     let nexus = manifest.repositories.get("nexus");

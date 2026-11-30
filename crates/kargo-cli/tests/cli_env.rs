@@ -1,3 +1,5 @@
+//! `kargo env` end to end: values are masked by default and shown only under `--reveal`.
+
 use assert_cmd::Command;
 use predicates::prelude::*;
 use std::fs;
@@ -36,9 +38,7 @@ fn env_empty_project_shows_no_entries() {
         .args(["env"])
         .assert()
         .success()
-        .stderr(predicate::str::contains(
-            "no environment variables configured",
-        ));
+        .stderr(predicate::str::contains("no environment variables configured"));
 }
 
 #[test]

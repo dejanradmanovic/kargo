@@ -1,3 +1,6 @@
+//! The incremental rebuild decision: which edits invalidate a unit and which leave it up to
+//! date.
+
 mod support;
 
 use kargo_compiler::fingerprint;
@@ -34,8 +37,6 @@ fn build_once(built: &BuiltUnit) {
     }
 }
 
-// -- first build -----------------------------------------------------------
-
 #[test]
 fn a_unit_with_no_output_directory_needs_a_rebuild() {
     let mut built = BuiltUnit::new();
@@ -50,8 +51,7 @@ fn a_unit_with_no_output_directory_needs_a_rebuild() {
 #[test]
 fn a_unit_with_an_empty_output_directory_needs_a_rebuild() {
     let built = BuiltUnit::new();
-    std::fs::remove_file(built.unit.output_dir.join("MainKt.class"))
-        .expect("the fixture wrote a class file");
+    std::fs::remove_file(built.unit.output_dir.join("MainKt.class")).expect("the fixture wrote a class file");
     build_once(&built);
 
     // `BuildContext` re-creates the output directory before every build, so
@@ -73,8 +73,6 @@ fn a_first_build_needs_a_rebuild_even_with_output_present() {
     );
 }
 
-// -- the up-to-date path ---------------------------------------------------
-
 #[test]
 fn an_unchanged_unit_is_up_to_date_after_being_marked_complete() {
     let built = BuiltUnit::new();
@@ -93,16 +91,13 @@ fn an_unchanged_unit_is_up_to_date_after_being_marked_complete() {
 fn a_stored_mtime_without_a_stored_fingerprint_still_rebuilds() {
     let built = BuiltUnit::new();
     build_once(&built);
-    std::fs::remove_file(fingerprint::fingerprint_path(&built.fp_dir, "main"))
-        .expect("the fingerprint was written");
+    std::fs::remove_file(fingerprint::fingerprint_path(&built.fp_dir, "main")).expect("the fingerprint was written");
 
     assert!(
         matches!(check(&built), IncrementalDecision::NeedsRebuild(_)),
         "the fast path requires both markers; half a record proves nothing"
     );
 }
-
-// -- change detection ------------------------------------------------------
 
 #[test]
 fn an_edited_source_needs_a_rebuild() {
@@ -123,8 +118,7 @@ fn a_touched_but_unmodified_source_is_up_to_date() {
     build_once(&built);
     // Rewind the stored mtime so the fast path fails and the content
     // fingerprint is what decides.
-    fingerprint::save_mtime(&built.fp_dir, "main", 1, built.unit.sources.len())
-        .expect("the marker is writable");
+    fingerprint::save_mtime(&built.fp_dir, "main", 1, built.unit.sources.len()).expect("the marker is writable");
 
     let decision = check(&built);
 
@@ -133,8 +127,8 @@ fn a_touched_but_unmodified_source_is_up_to_date() {
         "identical content must not recompile just because the mtime moved — got {}",
         describe(&decision)
     );
-    let (restored, _) = fingerprint::load_mtime(&built.fp_dir, "main")
-        .expect("the marker is still there after the check");
+    let (restored, _) =
+        fingerprint::load_mtime(&built.fp_dir, "main").expect("the marker is still there after the check");
     assert!(
         restored > 1,
         "the fast path is re-primed, so the next build skips the hashing too"
@@ -240,10 +234,7 @@ fn a_changed_classpath_needs_a_rebuild() {
     let mut built = BuiltUnit::new();
     build_once(&built);
 
-    built
-        .unit
-        .classpath
-        .push(std::path::PathBuf::from("/deps/new-lib.jar"));
+    built.unit.classpath.push(std::path::PathBuf::from("/deps/new-lib.jar"));
 
     assert!(
         matches!(check(&built), IncrementalDecision::NeedsRebuild(_)),
@@ -258,8 +249,7 @@ fn a_unit_built_before_the_settings_marker_existed_is_not_rebuilt_twice() {
     // An older Kargo wrote no settings marker. The first check then has to fall
     // through to the fingerprint, find the content unchanged, and write the
     // marker so the next check takes the fast path again.
-    std::fs::remove_file(built.fp_dir.join("main.settings"))
-        .expect("mark_complete wrote the settings marker");
+    std::fs::remove_file(built.fp_dir.join("main.settings")).expect("mark_complete wrote the settings marker");
 
     assert!(
         matches!(check(&built), IncrementalDecision::UpToDate),
@@ -287,23 +277,20 @@ fn a_legacy_marker_without_a_count_still_allows_a_skip() {
     );
 }
 
-// -- mark_complete ---------------------------------------------------------
-
 #[test]
 fn mark_complete_writes_both_markers() {
     let built = BuiltUnit::new();
     let fp = fingerprint::compute(&built.unit, "2.3.0");
 
-    incremental::mark_complete(&built.fp_dir, "main", &fp, &built.unit, "2.3.0")
-        .expect("recording a build succeeds");
+    incremental::mark_complete(&built.fp_dir, "main", &fp, &built.unit, "2.3.0").expect("recording a build succeeds");
 
     assert_eq!(
         fingerprint::load(&built.fp_dir, "main"),
         Some(fp),
         "the fingerprint has to be stored for the slow path"
     );
-    let (_, count) = fingerprint::load_mtime(&built.fp_dir, "main")
-        .expect("the mtime marker has to be stored for the fast path");
+    let (_, count) =
+        fingerprint::load_mtime(&built.fp_dir, "main").expect("the mtime marker has to be stored for the fast path");
     assert_eq!(count, 1, "the source count is recorded alongside the mtime");
 }
 
@@ -314,8 +301,7 @@ fn mark_complete_keeps_units_independent() {
     test_unit.name = "test".into();
 
     let main_fp = fingerprint::compute(&built.unit, "2.3.0");
-    incremental::mark_complete(&built.fp_dir, "main", &main_fp, &built.unit, "2.3.0")
-        .expect("writable");
+    incremental::mark_complete(&built.fp_dir, "main", &main_fp, &built.unit, "2.3.0").expect("writable");
 
     assert!(
         fingerprint::load(&built.fp_dir, "test").is_none(),

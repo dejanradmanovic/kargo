@@ -70,11 +70,7 @@ async fn a_clean_scan_finds_nothing() {
 #[tokio::test]
 async fn a_finding_carries_the_artifact_it_was_queried_for() {
     let server = MockServer::start().await;
-    serve_results(
-        &server,
-        &[&vuln("GHSA-xxxx", "a problem", Some("9.8"), Some("1.1.0"))],
-    )
-    .await;
+    serve_results(&server, &[&vuln("GHSA-xxxx", "a problem", Some("9.8"), Some("1.1.0"))]).await;
 
     let findings = scan_artifacts(
         &build_client().unwrap(),
@@ -106,11 +102,7 @@ async fn a_finding_carries_the_artifact_it_was_queried_for() {
 async fn results_are_paired_with_artifacts_by_position() {
     let server = MockServer::start().await;
     // The middle artifact is the vulnerable one.
-    serve_results(
-        &server,
-        &[NO_VULNS, &vuln("GHSA-middle", "", None, None), NO_VULNS],
-    )
-    .await;
+    serve_results(&server, &[NO_VULNS, &vuln("GHSA-middle", "", None, None), NO_VULNS]).await;
 
     let findings = scan_artifacts(
         &build_client().unwrap(),
@@ -138,10 +130,7 @@ async fn more_results_than_artifacts_are_dropped() {
     let server = MockServer::start().await;
     serve_results(
         &server,
-        &[
-            &vuln("GHSA-real", "", None, None),
-            &vuln("GHSA-extra", "", None, None),
-        ],
+        &[&vuln("GHSA-real", "", None, None), &vuln("GHSA-extra", "", None, None)],
     )
     .await;
 
@@ -248,11 +237,7 @@ async fn a_vulnerability_with_no_severity_still_reports() {
     .await
     .expect("a 200 is a successful scan");
 
-    assert_eq!(
-        findings.len(),
-        1,
-        "an unscored advisory is still an advisory"
-    );
+    assert_eq!(findings.len(), 1, "an unscored advisory is still an advisory");
     assert_eq!(findings[0].fixed, None);
 }
 

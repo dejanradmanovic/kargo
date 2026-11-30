@@ -31,6 +31,8 @@ struct OutdatedEntry {
 }
 
 /// Check direct dependencies for available updates and print a report.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::excessive_nesting, clippy::too_many_lines)]
 pub async fn outdated(project_root: &Path, opts: &OutdatedOptions) -> miette::Result<()> {
     let manifest_path = project_root.join("Kargo.toml");
     let manifest = Manifest::from_path(&manifest_path)?;
@@ -57,7 +59,10 @@ pub async fn outdated(project_root: &Path, opts: &OutdatedOptions) -> miette::Re
         let sem = semaphore.clone();
 
         join_set.spawn(async move {
-            let _permit = sem.acquire().await.unwrap();
+            let _permit = sem
+                .acquire()
+                .await
+                .map_err(|_| miette::miette!("the outdated check was cancelled before {group}:{artifact}"))?;
             for repo in &repos {
                 let url = repo.metadata_url(&group, &artifact);
                 match download::download_text(&client, repo, &url).await {
@@ -119,10 +124,7 @@ pub async fn outdated(project_root: &Path, opts: &OutdatedOptions) -> miette::Re
 /// asked for, because applying one is not a routine update.
 fn render_report(entries: &[OutdatedEntry], include_major: bool) -> Vec<String> {
     let mut lines = vec![
-        format!(
-            "{:<50} {:<15} {:<15} Section",
-            "Dependency", "Current", "Latest"
-        ),
+        format!("{:<50} {:<15} {:<15} Section", "Dependency", "Current", "Latest"),
         "-".repeat(90),
     ];
 
@@ -146,9 +148,7 @@ fn render_report(entries: &[OutdatedEntry], include_major: bool) -> Vec<String> 
 }
 
 /// Collect direct dependencies with their section label for display.
-fn collect_declared_deps_with_section(
-    manifest: &Manifest,
-) -> Vec<(String, String, String, String)> {
+fn collect_declared_deps_with_section(manifest: &Manifest) -> Vec<(String, String, String, String)> {
     use kargo_core::dependency::{Dependency, MavenCoordinate};
 
     let mut declared = Vec::new();
@@ -159,9 +159,7 @@ fn collect_declared_deps_with_section(
                 let coord = MavenCoordinate::parse(s)?;
                 Some((coord.group_id, coord.artifact_id, coord.version))
             }
-            Dependency::Detailed(d) => {
-                Some((d.group.clone(), d.artifact.clone(), d.version.clone()))
-            }
+            Dependency::Detailed(d) => Some((d.group.clone(), d.artifact.clone(), d.version.clone())),
             Dependency::Catalog(_) => None,
         }
     };
@@ -199,10 +197,7 @@ fn collect_declared_deps_with_section(
 
 /// Quick heuristic: check if the first numeric segment differs.
 fn is_major_bump(current: &str, latest: &str) -> bool {
-    let c_major = current
-        .split('.')
-        .next()
-        .and_then(|s| s.parse::<u64>().ok());
+    let c_major = current.split('.').next().and_then(|s| s.parse::<u64>().ok());
     let l_major = latest.split('.').next().and_then(|s| s.parse::<u64>().ok());
     match (c_major, l_major) {
         (Some(c), Some(l)) => c != l,
@@ -226,24 +221,15 @@ mod tests {
             group: "com.example".into(),
             artifact: "lib".into(),
             current: "1.0.0".into(),
-            latest: if is_major {
-                "2.0.0".into()
-            } else {
-                "1.1.0".into()
-            },
+            latest: if is_major { "2.0.0".into() } else { "1.1.0".into() },
             is_major,
             section: section.into(),
         }
     }
 
-    // -- is_major_bump -----------------------------------------------------
-
     #[test]
     fn is_major_bump_compares_only_the_first_segment() {
-        assert!(
-            is_major_bump("1.9.0", "2.0.0"),
-            "1.x to 2.x is a major bump"
-        );
+        assert!(is_major_bump("1.9.0", "2.0.0"), "1.x to 2.x is a major bump");
         assert!(
             !is_major_bump("1.9.0", "1.10.0"),
             "a minor bump within the same major is not"
@@ -261,8 +247,6 @@ mod tests {
         assert!(!is_major_bump("RELEASE", "2.0.0"));
         assert!(!is_major_bump("1.0.0", "SNAPSHOT"));
     }
-
-    // -- collect_declared_deps_with_section --------------------------------
 
     #[test]
     fn collect_declared_deps_labels_each_section_it_came_from() {
@@ -298,10 +282,7 @@ dagger = \"com.google.dagger:dagger-compiler:2.51\"
                 ("dagger-compiler".to_string(), "kapt".to_string()),
                 ("junit".to_string(), "dev-dependencies".to_string()),
                 ("jvm-lib".to_string(), "target.jvm".to_string()),
-                (
-                    "kotlinx-coroutines-core".to_string(),
-                    "dependencies".to_string()
-                ),
+                ("kotlinx-coroutines-core".to_string(), "dependencies".to_string()),
                 ("room-compiler".to_string(), "ksp".to_string()),
             ],
             "every section a version can be declared in has to be reported, \
@@ -361,8 +342,6 @@ from-catalog = { catalog = \"coroutines\" }
         );
     }
 
-    // -- render_report -----------------------------------------------------
-
     #[test]
     fn render_report_hides_major_bumps_unless_they_are_asked_for() {
         let entries = vec![entry("dependencies", false), entry("dependencies", true)];
@@ -370,11 +349,7 @@ from-catalog = { catalog = \"coroutines\" }
         let without = render_report(&entries, false);
         let with = render_report(&entries, true);
 
-        assert_eq!(
-            without.len(),
-            3,
-            "header, rule, and the one non-major row: {without:?}"
-        );
+        assert_eq!(without.len(), 3, "header, rule, and the one non-major row: {without:?}");
         assert_eq!(with.len(), 4, "--major adds the major row: {with:?}");
         assert!(
             with.last().is_some_and(|row| row.ends_with("(major)")),

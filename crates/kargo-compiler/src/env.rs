@@ -11,6 +11,7 @@ use kargo_core::manifest::Manifest;
 /// Collected build environment variables.
 #[derive(Debug, Clone)]
 pub struct BuildEnv {
+    /// The variables by name, exactly as they are handed to the compiler process.
     pub vars: HashMap<String, String>,
     build_dir: PathBuf,
 }
@@ -31,10 +32,7 @@ impl BuildEnv {
         let mut vars = HashMap::new();
 
         // Package variables
-        vars.insert(
-            "KARGO_MANIFEST_DIR".into(),
-            project_root.to_string_lossy().into(),
-        );
+        vars.insert("KARGO_MANIFEST_DIR".into(), project_root.to_string_lossy().into());
         vars.insert("KARGO_PKG_NAME".into(), manifest.package.name.clone());
         vars.insert("KARGO_PKG_VERSION".into(), manifest.package.version.clone());
 
@@ -50,10 +48,7 @@ impl BuildEnv {
             vars.insert("KARGO_PKG_DESCRIPTION".into(), desc.clone());
         }
         if !manifest.package.authors.is_empty() {
-            vars.insert(
-                "KARGO_PKG_AUTHORS".into(),
-                manifest.package.authors.join(", "),
-            );
+            vars.insert("KARGO_PKG_AUTHORS".into(), manifest.package.authors.join(", "));
         }
         if let Some(repo) = &manifest.package.repository {
             vars.insert("KARGO_PKG_REPOSITORY".into(), repo.clone());
@@ -65,10 +60,7 @@ impl BuildEnv {
         vars.insert("KARGO_PROFILE".into(), profile.into());
         vars.insert("KARGO_JOBS".into(), jobs.to_string());
         vars.insert("KARGO_KOTLIN_VERSION".into(), kotlin_version.into());
-        vars.insert(
-            "KARGO_TOOLCHAIN_DIR".into(),
-            toolchain_dir.to_string_lossy().into(),
-        );
+        vars.insert("KARGO_TOOLCHAIN_DIR".into(), toolchain_dir.to_string_lossy().into());
 
         Self {
             vars,
@@ -87,8 +79,7 @@ impl BuildEnv {
 
     /// Set flavor/variant variables if flavors are configured.
     pub fn set_variant(&mut self, variant_name: &str, flavor_values: &[(String, String)]) {
-        self.vars
-            .insert("KARGO_VARIANT".into(), variant_name.into());
+        self.vars.insert("KARGO_VARIANT".into(), variant_name.into());
         for (dimension, value) in flavor_values {
             let key = format!("KARGO_FLAVOR_{}", dimension.to_uppercase());
             self.vars.insert(key, value.clone());

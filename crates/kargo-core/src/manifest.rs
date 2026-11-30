@@ -1,3 +1,8 @@
+//! `Kargo.toml` parsing: every section of the manifest and the types each deserializes into.
+
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -269,10 +274,7 @@ struct WireCatalogPlugin {
 
 /// Split a wire `version` into a literal and a reference, keeping an
 /// already-parsed `"version.ref"` key if there was one.
-fn split_version(
-    version: Option<WireVersion>,
-    version_ref: Option<String>,
-) -> (Option<String>, Option<String>) {
+fn split_version(version: Option<WireVersion>, version_ref: Option<String>) -> (Option<String>, Option<String>) {
     match version {
         Some(WireVersion::Literal(v)) => (Some(v), version_ref),
         Some(WireVersion::Ref { reference }) => (None, Some(reference)),
@@ -351,15 +353,12 @@ impl Manifest {
     /// resolved using `.kargo.env` (if present alongside `Kargo.toml`) and
     /// process environment variables.
     pub fn from_path(path: &Path) -> miette::Result<Self> {
-        let content = std::fs::read_to_string(path).map_err(|e| {
-            kargo_util::errors::KargoError::Manifest {
-                message: format!("Failed to read {}: {e}", path.display()),
-            }
+        let content = std::fs::read_to_string(path).map_err(|e| kargo_util::errors::KargoError::Manifest {
+            message: format!("Failed to read {}: {e}", path.display()),
         })?;
 
         let dir = path.parent().unwrap_or(Path::new("."));
-        let env_vars =
-            crate::properties::load_env_file(&dir.join(".kargo.env")).unwrap_or_default();
+        let env_vars = crate::properties::load_env_file(&dir.join(".kargo.env")).unwrap_or_default();
         let resolved = crate::properties::interpolate(&content, &env_vars);
 
         let manifest = Self::parse_toml(&resolved)?;
@@ -378,6 +377,8 @@ impl Manifest {
     }
 
     /// Validate semantic constraints that TOML deserialization cannot enforce.
+    // #131 baseline, not a reviewed exception: delete with the refactor.
+    #[allow(clippy::too_many_lines)]
     pub fn validate(&self) -> miette::Result<()> {
         use kargo_util::errors::KargoError;
         let err = |msg: String| -> miette::Report { KargoError::Manifest { message: msg }.into() };
@@ -417,12 +418,9 @@ impl Manifest {
         // group: if present, valid Maven group (dot-separated identifiers)
         if let Some(ref group) = self.package.group {
             if group.is_empty()
-                || !group.split('.').all(|seg| {
-                    !seg.is_empty()
-                        && seg
-                            .chars()
-                            .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
-                })
+                || !group
+                    .split('.')
+                    .all(|seg| !seg.is_empty() && seg.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-'))
             {
                 return Err(err(format!(
                     "package.group '{}' is not a valid Maven group ID (expected dot-separated identifiers)",
@@ -461,10 +459,7 @@ impl Manifest {
         }
 
         for (name, entry) in &self.repositories {
-            if let RepositoryEntry::Detailed {
-                password: Some(pw), ..
-            } = entry
-            {
+            if let RepositoryEntry::Detailed { password: Some(pw), .. } = entry {
                 if !pw.starts_with("${env:") {
                     tracing::warn!(
                         "Repository '{name}' has a plain-text password in Kargo.toml. \

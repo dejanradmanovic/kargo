@@ -20,17 +20,17 @@ use kargo_util::ui;
 
 use crate::ops_build::{self, BuildOptions};
 
+/// Maven group of the JUnit Platform console launcher that `kargo test` runs tests with.
 pub const JUNIT_PLATFORM_GROUP: &str = "org.junit.platform";
+/// Artifact id of that launcher.
 pub const JUNIT_PLATFORM_STANDALONE: &str = "junit-platform-console-standalone";
+/// Version of that launcher, pinned here rather than taken from the project's own dependencies.
 pub const JUNIT_PLATFORM_VERSION: &str = "1.11.4";
 
 /// Run project tests.
-pub async fn test(
-    project_dir: &Path,
-    target: Option<&str>,
-    filter: Option<&str>,
-    verbose: bool,
-) -> miette::Result<()> {
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::cognitive_complexity, clippy::too_many_lines)]
+pub async fn test(project_dir: &Path, target: Option<&str>, filter: Option<&str>, verbose: bool) -> miette::Result<()> {
     use kargo_util::ui::status;
 
     let build_result = ops_build::build(
@@ -98,20 +98,13 @@ pub async fn test(
     test_classpath.extend(cp.test_jars.clone());
 
     let kotlin_lib = preflight.toolchain.home.join("lib");
-    for jar_name in kargo_compiler::classpath::STDLIB_RUNTIME_JARS
-        .iter()
-        .chain(&[
-            "kotlin-test.jar",
-            "kotlin-test-junit5.jar",
-            "kotlin-test-junit.jar",
-        ])
-    {
+    for jar_name in kargo_compiler::classpath::STDLIB_RUNTIME_JARS.iter().chain(&[
+        "kotlin-test.jar",
+        "kotlin-test-junit5.jar",
+        "kotlin-test-junit.jar",
+    ]) {
         let jar = kotlin_lib.join(jar_name);
-        if jar.is_file()
-            && !test_classpath
-                .iter()
-                .any(|p| p.file_name() == jar.file_name())
-        {
+        if jar.is_file() && !test_classpath.iter().any(|p| p.file_name() == jar.file_name()) {
             test_classpath.push(jar);
         }
     }
@@ -128,11 +121,7 @@ pub async fn test(
         .unwrap_or_else(kargo_core::profile::Profile::dev);
 
     let mut test_compiler_args = profile.compiler_args.clone();
-    crate::ops_build::detect_compiler_plugins(
-        lockfile,
-        &preflight.toolchain.home,
-        &mut test_compiler_args,
-    );
+    crate::ops_build::detect_compiler_plugins(lockfile, &preflight.toolchain.home, &mut test_compiler_args);
 
     let test_unit = CompilationUnit {
         name: "test".into(),
@@ -225,14 +214,11 @@ pub async fn test(
         run_cp.push(resources_dir.to_string_lossy().to_string());
     }
 
-    for jar_name in kargo_compiler::classpath::STDLIB_RUNTIME_JARS
-        .iter()
-        .chain(&[
-            "kotlin-test.jar",
-            "kotlin-test-junit5.jar",
-            "kotlin-test-junit.jar",
-        ])
-    {
+    for jar_name in kargo_compiler::classpath::STDLIB_RUNTIME_JARS.iter().chain(&[
+        "kotlin-test.jar",
+        "kotlin-test-junit5.jar",
+        "kotlin-test-junit.jar",
+    ]) {
         let jar = kotlin_lib.join(jar_name);
         if jar.is_file() {
             run_cp.push(jar.to_string_lossy().to_string());
@@ -248,33 +234,26 @@ pub async fn test(
         .iter()
         .find(|p| {
             p.file_name()
-                .map(|f| {
-                    f.to_string_lossy()
-                        .contains("junit-platform-console-standalone")
-                })
+                .map(|f| f.to_string_lossy().contains("junit-platform-console-standalone"))
                 .unwrap_or(false)
         })
         .cloned()
         .or(junit_standalone);
 
     let output = if let Some(junit) = junit_jar {
-        let mut cmd =
-            kargo_util::process::CommandBuilder::new(java_bin.to_string_lossy().to_string())
-                .arg("-jar")
-                .arg(junit.to_string_lossy().to_string())
-                .arg("execute")
-                .arg("--class-path")
-                .arg(&classpath_str)
-                .arg("--scan-class-path");
+        let mut cmd = kargo_util::process::CommandBuilder::new(java_bin.to_string_lossy().to_string())
+            .arg("-jar")
+            .arg(junit.to_string_lossy().to_string())
+            .arg("execute")
+            .arg("--class-path")
+            .arg(&classpath_str)
+            .arg("--scan-class-path");
 
         if let Some(f) = filter {
             cmd = cmd.arg("--include-classname").arg(f);
         }
 
-        cmd = cmd.env(
-            "JAVA_HOME",
-            preflight.jdk.home.to_string_lossy().to_string(),
-        );
+        cmd = cmd.env("JAVA_HOME", preflight.jdk.home.to_string_lossy().to_string());
         cmd.exec().map_err(|e| KargoError::ProcessSpawn {
             program: "JUnit".to_string(),
             message: e.to_string(),
@@ -300,15 +279,11 @@ pub async fn test(
                 }
             }
 
-            let cmd =
-                kargo_util::process::CommandBuilder::new(java_bin.to_string_lossy().to_string())
-                    .arg("-cp")
-                    .arg(&classpath_str)
-                    .arg(main_class)
-                    .env(
-                        "JAVA_HOME",
-                        preflight.jdk.home.to_string_lossy().to_string(),
-                    );
+            let cmd = kargo_util::process::CommandBuilder::new(java_bin.to_string_lossy().to_string())
+                .arg("-cp")
+                .arg(&classpath_str)
+                .arg(main_class)
+                .env("JAVA_HOME", preflight.jdk.home.to_string_lossy().to_string());
 
             let result = cmd.exec().map_err(|e| KargoError::ProcessSpawn {
                 program: main_class.to_string(),
@@ -364,11 +339,10 @@ fn detect_test_main_classes(test_sources: &[PathBuf], project_dir: &Path) -> Vec
 /// declares one of these, so this is what decides between the JUnit path and
 /// the `fun main()` fallback below.
 fn lockfile_needs_junit(lockfile: &kargo_core::lockfile::Lockfile) -> bool {
-    lockfile.package.iter().any(|pkg| {
-        pkg.name.starts_with("kotlin-test")
-            || pkg.name.contains("junit")
-            || pkg.name.contains("jupiter")
-    })
+    lockfile
+        .package
+        .iter()
+        .any(|pkg| pkg.name.starts_with("kotlin-test") || pkg.name.contains("junit") || pkg.name.contains("jupiter"))
 }
 
 async fn ensure_junit_platform(
@@ -407,10 +381,7 @@ fn derive_test_class_name(file: &Path, content: &str, project_dir: &Path) -> Opt
     for line in content.lines() {
         let trimmed = line.trim();
         if trimmed.starts_with("package ") {
-            let pkg = trimmed
-                .trim_start_matches("package ")
-                .trim_end_matches(';')
-                .trim();
+            let pkg = trimmed.trim_start_matches("package ").trim_end_matches(';').trim();
             return Some(format!("{pkg}.{stem}Kt"));
         }
     }
@@ -463,16 +434,9 @@ mod tests {
         }
     }
 
-    // -- lockfile_needs_junit ---------------------------------------------
-
     #[test]
     fn lockfile_needs_junit_recognises_every_test_framework_spelling() {
-        for name in [
-            "kotlin-test",
-            "kotlin-test-junit5",
-            "junit",
-            "junit-jupiter-api",
-        ] {
+        for name in ["kotlin-test", "kotlin-test-junit5", "junit", "junit-jupiter-api"] {
             assert!(
                 lockfile_needs_junit(&Lockfile {
                     package: vec![locked(name)]
@@ -521,10 +485,7 @@ mod tests {
         // These three constants are joined into a Maven path, so an empty one
         // would produce a URL that 404s only at run time.
         assert_eq!(JUNIT_PLATFORM_GROUP, "org.junit.platform");
-        assert_eq!(
-            JUNIT_PLATFORM_STANDALONE,
-            "junit-platform-console-standalone"
-        );
+        assert_eq!(JUNIT_PLATFORM_STANDALONE, "junit-platform-console-standalone");
         assert!(
             JUNIT_PLATFORM_VERSION
                 .split('.')
@@ -533,8 +494,6 @@ mod tests {
              `{JUNIT_PLATFORM_VERSION}`"
         );
     }
-
-    // -- derive_test_class_name ------------------------------------------
 
     #[test]
     fn derive_test_class_name_prefers_the_declared_package() {
@@ -551,10 +510,7 @@ mod tests {
     #[test]
     fn derive_test_class_name_falls_back_to_the_path_under_a_test_root() {
         let project = Path::new("/project");
-        let file = test_kotlin(project)
-            .join("com")
-            .join("example")
-            .join("AppTest.kt");
+        let file = test_kotlin(project).join("com").join("example").join("AppTest.kt");
 
         assert_eq!(
             derive_test_class_name(&file, "fun main() {}", project),
@@ -567,11 +523,7 @@ mod tests {
     fn derive_test_class_name_handles_each_test_root_layout() {
         let project = Path::new("/project");
         for root in ["commonTest", "jvmTest"] {
-            let file = project
-                .join("src")
-                .join(root)
-                .join("kotlin")
-                .join("SpecTest.kt");
+            let file = project.join("src").join(root).join("kotlin").join("SpecTest.kt");
             assert_eq!(
                 derive_test_class_name(&file, "fun main() {}", project),
                 Some("SpecTestKt".to_string()),
@@ -592,18 +544,13 @@ mod tests {
         );
     }
 
-    // -- detect_test_main_classes -----------------------------------------
-
     #[test]
     fn detect_test_main_classes_collects_only_files_with_an_entry_point() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let project = tmp.path();
         let runnable = test_kotlin(project).join("RunnableTest.kt");
         let plain = test_kotlin(project).join("HelperTest.kt");
-        write(
-            &runnable,
-            "package com.example\n\nfun main() {\n    check(true)\n}\n",
-        );
+        write(&runnable, "package com.example\n\nfun main() {\n    check(true)\n}\n");
         write(&plain, "package com.example\n\nfun helper() {}\n");
 
         let classes = detect_test_main_classes(&[runnable, plain], project);

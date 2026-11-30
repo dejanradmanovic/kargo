@@ -1,11 +1,11 @@
+//! Collecting declared dependencies, and turning a resolution into lockfile packages.
+
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use kargo_core::lockfile::{LockedPackage, Lockfile};
 use kargo_core::manifest::Manifest;
-use kargo_ops::ops_fetch::{
-    collect_declared_deps, resolution_to_lockfile_packages, verify_checksums,
-};
+use kargo_ops::ops_fetch::{collect_declared_deps, resolution_to_lockfile_packages, verify_checksums};
 use kargo_resolver::conflict::ConflictReport;
 use kargo_resolver::graph::DependencyGraph;
 use kargo_resolver::resolver::{ArtifactRef, ResolutionResult, ResolvedArtifact};
@@ -47,8 +47,7 @@ fn cache_jar(project: &Path, group: &str, name: &str, version: &str, content: &[
         .join(name)
         .join(version);
     std::fs::create_dir_all(&dir).expect("the temp dir is writable");
-    std::fs::write(dir.join(format!("{name}-{version}.jar")), content)
-        .expect("the temp file is writable");
+    std::fs::write(dir.join(format!("{name}-{version}.jar")), content).expect("the temp file is writable");
 }
 
 fn locked(group: &str, name: &str, version: &str, checksum: Option<&str>) -> LockedPackage {
@@ -69,8 +68,6 @@ fn write_lockfile(project: &Path, packages: Vec<LockedPackage>) {
         .write_to(&project.join("Kargo.lock"))
         .expect("the temp lockfile is writable");
 }
-
-// -- collect_declared_deps -------------------------------------------------
 
 #[test]
 fn collect_declared_deps_covers_every_dependency_section() {
@@ -123,11 +120,7 @@ lib = { group = "com.example", artifact = "lib", version = "3.1.4" }
 
     assert_eq!(
         collect_declared_deps(&manifest),
-        vec![(
-            "com.example".to_string(),
-            "lib".to_string(),
-            "3.1.4".to_string()
-        )]
+        vec![("com.example".to_string(), "lib".to_string(), "3.1.4".to_string())]
     );
 }
 
@@ -152,8 +145,6 @@ broken = "not-a-coordinate"
 fn collect_declared_deps_on_a_manifest_with_no_dependencies_is_empty() {
     assert!(collect_declared_deps(&manifest("")).is_empty());
 }
-
-// -- resolution_to_lockfile_packages ---------------------------------------
 
 #[test]
 fn resolution_to_lockfile_packages_attaches_the_matching_checksum() {
@@ -193,11 +184,7 @@ fn resolution_to_lockfile_packages_flattens_transitive_references() {
 
     assert_eq!(
         packages[0].dependencies,
-        vec![(
-            "com.example".to_string(),
-            "child".to_string(),
-            "0.9.0".to_string()
-        )],
+        vec![("com.example".to_string(), "child".to_string(), "0.9.0".to_string())],
         "the lockfile records each artifact's own dependencies so the graph can be \
          rebuilt without re-resolving"
     );
@@ -213,18 +200,14 @@ fn resolution_to_lockfile_packages_ignores_an_unrelated_checksum() {
     let mut checksums = HashMap::new();
     checksums.insert("org.other:thing:1.0.0".to_string(), "deadbeef".to_string());
 
-    let packages = resolution_to_lockfile_packages(
-        &resolution(vec![artifact("com.example", "lib", "1.0.0")]),
-        &checksums,
-    );
+    let packages =
+        resolution_to_lockfile_packages(&resolution(vec![artifact("com.example", "lib", "1.0.0")]), &checksums);
 
     assert_eq!(
         packages[0].checksum, None,
         "a checksum for a different coordinate must never be attached"
     );
 }
-
-// -- verify_checksums ------------------------------------------------------
 
 const JAR_BYTES: &[u8] = b"jar!";
 /// A well-formed digest that is deliberately not the one of `JAR_BYTES`, so it
@@ -246,10 +229,7 @@ fn verify_checksums_accepts_a_cached_jar_that_matches() {
             .join("lib-1.0.0.jar"),
     )
     .expect("the cached JAR is readable");
-    write_lockfile(
-        project,
-        vec![locked("com.example", "lib", "1.0.0", Some(&digest))],
-    );
+    write_lockfile(project, vec![locked("com.example", "lib", "1.0.0", Some(&digest))]);
 
     verify_checksums(project).expect("a JAR whose digest matches the lockfile verifies");
 }
@@ -259,13 +239,9 @@ fn verify_checksums_reports_a_mismatch_with_both_digests() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     let project = tmp.path();
     cache_jar(project, "com.example", "lib", "1.0.0", JAR_BYTES);
-    write_lockfile(
-        project,
-        vec![locked("com.example", "lib", "1.0.0", Some(WRONG_SHA256))],
-    );
+    write_lockfile(project, vec![locked("com.example", "lib", "1.0.0", Some(WRONG_SHA256))]);
 
-    let err = verify_checksums(project)
-        .expect_err("a JAR that does not match its locked checksum must not verify");
+    let err = verify_checksums(project).expect_err("a JAR that does not match its locked checksum must not verify");
     let msg = err.to_string();
 
     assert!(

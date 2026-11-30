@@ -1,3 +1,5 @@
+//! Filesystem helpers: ancestor search and idempotent directory creation.
+
 use kargo_util::fs::{ensure_dir, find_ancestor_with};
 use tempfile::TempDir;
 

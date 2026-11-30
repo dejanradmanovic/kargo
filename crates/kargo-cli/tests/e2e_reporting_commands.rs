@@ -53,10 +53,7 @@ fn check_reports_the_file_and_line_of_a_type_error() {
         .join("example")
         .join("Main.kt");
     let original = support::read(&main);
-    support::write(
-        &main,
-        &format!("{original}\nval broken: Int = \"not an int\"\n"),
-    );
+    support::write(&main, &format!("{original}\nval broken: Int = \"not an int\"\n"));
 
     let run = kargo_err(project.path(), &["check"]);
 
@@ -115,14 +112,10 @@ fn tree_why_traces_a_path_to_a_dependency() {
     require_e2e!("tree_why_traces_a_path_to_a_dependency");
 
     let project = copy_sample("jvm-sample");
-    let run = kargo_ok(
-        project.path(),
-        &["tree", "--why", "org.jetbrains.kotlin:kotlin-test"],
-    );
+    let run = kargo_ok(project.path(), &["tree", "--why", "org.jetbrains.kotlin:kotlin-test"]);
 
     assert!(
-        run.stdout
-            .contains("Path to org.jetbrains.kotlin:kotlin-test"),
+        run.stdout.contains("Path to org.jetbrains.kotlin:kotlin-test"),
         "`--why` leads with what it was asked about:\n{}",
         run.stdout
     );
@@ -377,8 +370,7 @@ fn test_on_a_project_with_no_tests_succeeds() {
     require_e2e!("test_on_a_project_with_no_tests_succeeds");
 
     let project = copy_sample("jvm-sample");
-    std::fs::remove_dir_all(project.path().join("src").join("test"))
-        .expect("the sample's test directory is removable");
+    std::fs::remove_dir_all(project.path().join("src").join("test")).expect("the sample's test directory is removable");
 
     let run = kargo_ok(project.path(), &["test"]);
 
@@ -402,7 +394,6 @@ fn a_parallel_test_run_still_builds_into_the_dev_variant() {
     );
 }
 
-// -- build failures and undeclared targets ---------------------------------
 //
 // `e2e_sample_projects` covers the successful build. These cover what the
 // build does when it cannot finish, which is the half a user meets more often.
@@ -421,10 +412,7 @@ fn a_build_failure_names_the_file_and_leaves_no_jar() {
         .join("example")
         .join("Main.kt");
     let original = support::read(&main);
-    support::write(
-        &main,
-        &format!("{original}\nval broken: Int = \"not an int\"\n"),
-    );
+    support::write(&main, &format!("{original}\nval broken: Int = \"not an int\"\n"));
 
     let run = kargo_err(project.path(), &["build"]);
 

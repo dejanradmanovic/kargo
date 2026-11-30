@@ -13,7 +13,9 @@ use kargo_core::target::KotlinTarget;
 /// Collected source sets for a project, split into main and test groups.
 #[derive(Debug)]
 pub struct DiscoveredSources {
+    /// The source sets that compile into the main output.
     pub main_sources: Vec<SourceSet>,
+    /// The source sets that compile into the test output.
     pub test_sources: Vec<SourceSet>,
 }
 
@@ -44,6 +46,8 @@ fn discover_single_target(src: &Path) -> DiscoveredSources {
     }
 }
 
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_lines)]
 fn discover_kmp(src: &Path, manifest: &Manifest) -> DiscoveredSources {
     use crate::source_set_hierarchy::SourceSetHierarchy;
 
@@ -57,8 +61,7 @@ fn discover_kmp(src: &Path, manifest: &Manifest) -> DiscoveredSources {
     main_sources.push(SourceSet::new("commonMain", src.to_path_buf()));
     added_main.insert("common".to_string());
 
-    test_sources
-        .push(SourceSet::new("commonTest", src.to_path_buf()).with_depends_on("commonMain"));
+    test_sources.push(SourceSet::new("commonTest", src.to_path_buf()).with_depends_on("commonMain"));
     added_test.insert("common".to_string());
 
     // Collect all leaf target source set names
@@ -83,8 +86,7 @@ fn discover_kmp(src: &Path, manifest: &Manifest) -> DiscoveredSources {
                 .unwrap_or("common");
             let depends_on = format!("{parent_name}Main");
 
-            let main_ss = SourceSet::new(format!("{intermediate}Main"), src.to_path_buf())
-                .with_depends_on(&depends_on);
+            let main_ss = SourceSet::new(format!("{intermediate}Main"), src.to_path_buf()).with_depends_on(&depends_on);
             main_sources.push(main_ss);
         }
         if added_test.insert(intermediate.to_string()) {
@@ -109,24 +111,15 @@ fn discover_kmp(src: &Path, manifest: &Manifest) -> DiscoveredSources {
         let ss_name = target.source_set_name();
 
         if added_main.insert(ss_name.to_string()) {
-            let parent_name = hierarchy
-                .ancestors_of(ss_name)
-                .first()
-                .copied()
-                .unwrap_or("common");
+            let parent_name = hierarchy.ancestors_of(ss_name).first().copied().unwrap_or("common");
             let depends_on = format!("{parent_name}Main");
 
-            let target_main = SourceSet::new(format!("{ss_name}Main"), src.to_path_buf())
-                .with_depends_on(&depends_on);
+            let target_main = SourceSet::new(format!("{ss_name}Main"), src.to_path_buf()).with_depends_on(&depends_on);
             main_sources.push(target_main);
         }
 
         if added_test.insert(ss_name.to_string()) {
-            let parent_name = hierarchy
-                .ancestors_of(ss_name)
-                .first()
-                .copied()
-                .unwrap_or("common");
+            let parent_name = hierarchy.ancestors_of(ss_name).first().copied().unwrap_or("common");
 
             let target_test = SourceSet::new(format!("{ss_name}Test"), src.to_path_buf())
                 .with_depends_on(format!("{parent_name}Test"))
@@ -166,10 +159,7 @@ fn collect_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         if path.is_dir() {
             collect_files_recursive(&path, out);
-        } else if path
-            .extension()
-            .is_some_and(|ext| ext == "kt" || ext == "java")
-        {
+        } else if path.extension().is_some_and(|ext| ext == "kt" || ext == "java") {
             out.push(path);
         }
     }

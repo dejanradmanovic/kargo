@@ -1,5 +1,8 @@
 //! KSP (Kotlin Symbol Processing) toolchain management and execution.
 
+// #131 baseline: delete once this module's public items are documented.
+#![allow(missing_docs)]
+
 use std::path::{Path, PathBuf};
 
 use kargo_core::manifest::Manifest;
@@ -10,9 +13,7 @@ use super::{ensure_maven_jar, ProcessorInfo, ProcessorKind};
 use crate::classpath::to_classpath_string;
 use kargo_util::ui;
 
-// ---------------------------------------------------------------------------
 // Constants
-// ---------------------------------------------------------------------------
 
 const KSP_GROUP: &str = "com.google.devtools.ksp";
 const KSP_API_ARTIFACT: &str = "symbol-processing-api";
@@ -28,19 +29,14 @@ const INTELLIJ_COROUTINES_DEFAULT_VERSION: &str = "1.8.0-intellij-14";
 
 const KSP_PLUGIN_ID: &str = "com.google.devtools.ksp.symbol-processing";
 
-// ---------------------------------------------------------------------------
 // KSP version detection and resolution
-// ---------------------------------------------------------------------------
 
 /// Return `(group, artifact, version)` tuples for all KSP toolchain JARs that
 /// are auto-provisioned into the project cache but not tracked by the resolver.
 ///
 /// Call this with the manifest's `ksp-version` to protect these entries from
 /// being pruned by `cache.prune()`.
-pub fn auto_provisioned_ksp_jars(
-    ksp_version: &str,
-    cache: &LocalCache,
-) -> Vec<(String, String, String)> {
+pub fn auto_provisioned_ksp_jars(ksp_version: &str, cache: &LocalCache) -> Vec<(String, String, String)> {
     let mut coords = Vec::new();
     if ksp_version.is_empty() {
         return coords;
@@ -48,27 +44,15 @@ pub fn auto_provisioned_ksp_jars(
 
     if is_ksp2(ksp_version) {
         coords.push((KSP_GROUP.into(), KSP_AA_ARTIFACT.into(), ksp_version.into()));
-        coords.push((
-            KSP_GROUP.into(),
-            KSP_API_ARTIFACT.into(),
-            ksp_version.into(),
-        ));
-        coords.push((
-            KSP_GROUP.into(),
-            KSP_COMMON_DEPS_ARTIFACT.into(),
-            ksp_version.into(),
-        ));
+        coords.push((KSP_GROUP.into(), KSP_API_ARTIFACT.into(), ksp_version.into()));
+        coords.push((KSP_GROUP.into(), KSP_COMMON_DEPS_ARTIFACT.into(), ksp_version.into()));
 
         let pom_path = cache.artifact_dir(KSP_GROUP, KSP_AA_ARTIFACT, ksp_version);
         let pom_file = pom_path.join(format!("{KSP_AA_ARTIFACT}-{ksp_version}.pom"));
         let coroutines_ver = std::fs::read_to_string(&pom_file)
             .ok()
             .and_then(|content| {
-                extract_pom_dep_version(
-                    &content,
-                    INTELLIJ_COROUTINES_GROUP,
-                    INTELLIJ_COROUTINES_ARTIFACT,
-                )
+                extract_pom_dep_version(&content, INTELLIJ_COROUTINES_GROUP, INTELLIJ_COROUTINES_ARTIFACT)
             })
             .unwrap_or_else(|| INTELLIJ_COROUTINES_DEFAULT_VERSION.to_string());
 
@@ -78,16 +62,8 @@ pub fn auto_provisioned_ksp_jars(
             coroutines_ver,
         ));
     } else {
-        coords.push((
-            KSP_GROUP.into(),
-            KSP_CMDLINE_ARTIFACT.into(),
-            ksp_version.into(),
-        ));
-        coords.push((
-            KSP_GROUP.into(),
-            KSP_API_ARTIFACT.into(),
-            ksp_version.into(),
-        ));
+        coords.push((KSP_GROUP.into(), KSP_CMDLINE_ARTIFACT.into(), ksp_version.into()));
+        coords.push((KSP_GROUP.into(), KSP_API_ARTIFACT.into(), ksp_version.into()));
     }
 
     coords
@@ -120,18 +96,13 @@ pub fn resolve_ksp_version(manifest: &Manifest) -> String {
     manifest.package.kotlin.clone()
 }
 
-// ---------------------------------------------------------------------------
 // KSP artifact resolution
-// ---------------------------------------------------------------------------
 
 /// Resolved KSP tooling JARs ready for invocation.
 #[derive(Debug)]
 pub enum KspToolchain {
     /// KSP1: compiler plugin JARs used with `-Xplugin` in `kotlinc`.
-    Ksp1 {
-        cmdline_jar: PathBuf,
-        api_jar: PathBuf,
-    },
+    Ksp1 { cmdline_jar: PathBuf, api_jar: PathBuf },
     /// KSP2: standalone JARs invoked via `java -cp ... KSPJvmMain`.
     Ksp2 {
         aa_jar: PathBuf,
@@ -142,10 +113,7 @@ pub enum KspToolchain {
 }
 
 /// Ensure KSP toolchain JARs are available in the local cache.
-pub async fn ensure_ksp_toolchain(
-    cache: &LocalCache,
-    ksp_version: &str,
-) -> miette::Result<Option<KspToolchain>> {
+pub async fn ensure_ksp_toolchain(cache: &LocalCache, ksp_version: &str) -> miette::Result<Option<KspToolchain>> {
     if is_ksp2(ksp_version) {
         ensure_ksp2_toolchain(cache, ksp_version).await
     } else {
@@ -153,10 +121,7 @@ pub async fn ensure_ksp_toolchain(
     }
 }
 
-async fn ensure_ksp1_toolchain(
-    cache: &LocalCache,
-    ksp_version: &str,
-) -> miette::Result<Option<KspToolchain>> {
+async fn ensure_ksp1_toolchain(cache: &LocalCache, ksp_version: &str) -> miette::Result<Option<KspToolchain>> {
     let cmdline = ensure_maven_jar(cache, KSP_GROUP, KSP_CMDLINE_ARTIFACT, ksp_version).await?;
     let api = ensure_maven_jar(cache, KSP_GROUP, KSP_API_ARTIFACT, ksp_version).await?;
     match (cmdline, api) {
@@ -168,10 +133,7 @@ async fn ensure_ksp1_toolchain(
     }
 }
 
-async fn ensure_ksp2_toolchain(
-    cache: &LocalCache,
-    ksp_version: &str,
-) -> miette::Result<Option<KspToolchain>> {
+async fn ensure_ksp2_toolchain(cache: &LocalCache, ksp_version: &str) -> miette::Result<Option<KspToolchain>> {
     let github_jars = ensure_ksp2_from_github(cache, ksp_version).await?;
     let (aa_jar, api_jar, common_deps_jar) = match github_jars {
         Some(jars) => jars,
@@ -216,11 +178,7 @@ async fn resolve_ksp2_coroutines_version(cache: &LocalCache, ksp_version: &str) 
     let pom_file = pom_path.join(format!("{KSP_AA_ARTIFACT}-{ksp_version}.pom"));
 
     if let Ok(content) = std::fs::read_to_string(&pom_file) {
-        if let Some(ver) = extract_pom_dep_version(
-            &content,
-            INTELLIJ_COROUTINES_GROUP,
-            INTELLIJ_COROUTINES_ARTIFACT,
-        ) {
+        if let Some(ver) = extract_pom_dep_version(&content, INTELLIJ_COROUTINES_GROUP, INTELLIJ_COROUTINES_ARTIFACT) {
             return ver;
         }
     }
@@ -246,6 +204,8 @@ fn extract_pom_dep_version(pom_xml: &str, group: &str, artifact: &str) -> Option
 }
 
 /// Download KSP 2.3.x+ JARs from GitHub Releases.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_lines)]
 async fn ensure_ksp2_from_github(
     cache: &LocalCache,
     ksp_version: &str,
@@ -260,25 +220,17 @@ async fn ensure_ksp2_from_github(
 
     ui::status("Downloading", &format!("KSP {ksp_version} from GitHub"));
 
-    let url =
-        format!("https://github.com/google/ksp/releases/download/{ksp_version}/artifacts.zip");
+    let url = format!("https://github.com/google/ksp/releases/download/{ksp_version}/artifacts.zip");
 
     let client = kargo_maven::download::build_client()?;
-    let resp = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|e| KargoError::Network {
-            message: format!("failed to download KSP artifacts: {e}"),
-        })?;
+    let resp = client.get(&url).send().await.map_err(|e| KargoError::Network {
+        message: format!("failed to download KSP artifacts: {e}"),
+    })?;
 
     if !resp.status().is_success() {
         ui::status_warn(
             "Warning",
-            &format!(
-                "KSP {ksp_version} not found on GitHub (HTTP {})",
-                resp.status()
-            ),
+            &format!("KSP {ksp_version} not found on GitHub (HTTP {})", resp.status()),
         );
         return Ok(None);
     }
@@ -304,9 +256,8 @@ async fn ensure_ksp2_from_github(
 
     let mut extracted: Vec<Option<Vec<u8>>> = vec![None; targets.len()];
     let mut pom_data: Option<Vec<u8>> = None;
-    let aa_pom_path = format!(
-        "com/google/devtools/ksp/{KSP_AA_ARTIFACT}/{ksp_version}/{KSP_AA_ARTIFACT}-{ksp_version}.pom"
-    );
+    let aa_pom_path =
+        format!("com/google/devtools/ksp/{KSP_AA_ARTIFACT}/{ksp_version}/{KSP_AA_ARTIFACT}-{ksp_version}.pom");
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i).map_err(|e| KargoError::Fs {
@@ -348,26 +299,14 @@ async fn ensure_ksp2_from_github(
         (Some(aa), Some(api), Some(deps)) => {
             let aa_path = cache.put_jar(KSP_GROUP, KSP_AA_ARTIFACT, ksp_version, None, &aa)?;
             let api_path = cache.put_jar(KSP_GROUP, KSP_API_ARTIFACT, ksp_version, None, &api)?;
-            let deps_path = cache.put_jar(
-                KSP_GROUP,
-                KSP_COMMON_DEPS_ARTIFACT,
-                ksp_version,
-                None,
-                &deps,
-            )?;
+            let deps_path = cache.put_jar(KSP_GROUP, KSP_COMMON_DEPS_ARTIFACT, ksp_version, None, &deps)?;
 
             if let Some(pom) = pom_data {
                 let pom_dir = cache.artifact_dir(KSP_GROUP, KSP_AA_ARTIFACT, ksp_version);
                 if let Err(e) = std::fs::create_dir_all(&pom_dir) {
-                    tracing::warn!(
-                        "Failed to create KSP POM directory {}: {e}",
-                        pom_dir.display()
-                    );
+                    tracing::warn!("Failed to create KSP POM directory {}: {e}", pom_dir.display());
                 }
-                if let Err(e) = std::fs::write(
-                    pom_dir.join(format!("{KSP_AA_ARTIFACT}-{ksp_version}.pom")),
-                    &pom,
-                ) {
+                if let Err(e) = std::fs::write(pom_dir.join(format!("{KSP_AA_ARTIFACT}-{ksp_version}.pom")), &pom) {
                     tracing::warn!("Failed to write KSP POM file: {e}");
                 }
             }
@@ -376,24 +315,21 @@ async fn ensure_ksp2_from_github(
             Ok(Some((aa_path, api_path, deps_path)))
         }
         _ => {
-            ui::status_warn(
-                "Warning",
-                "required KSP JARs not found in the release archive",
-            );
+            ui::status_warn("Warning", "required KSP JARs not found in the release archive");
             Ok(None)
         }
     }
 }
 
-// ---------------------------------------------------------------------------
 // KSP execution
-// ---------------------------------------------------------------------------
 
 /// Run KSP2 as a standalone pre-build step.
 ///
 /// Invokes `java -cp <ksp-jars> com.google.devtools.ksp.cmdline.KSPJvmMain`
 /// with the project sources and processor JARs. Generated `.kt` files are
 /// written to `generated_dir/ksp/kotlin/`.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::cognitive_complexity, clippy::too_many_lines)]
 pub fn run_ksp2_standalone(
     ksp: &KspToolchain,
     ap: &super::ApContext<'_>,
@@ -412,11 +348,7 @@ pub fn run_ksp2_standalone(
         _ => return Ok(false),
     };
 
-    let ksp_procs: Vec<&ProcessorInfo> = ap
-        .processors
-        .iter()
-        .filter(|p| p.kind == ProcessorKind::Ksp)
-        .collect();
+    let ksp_procs: Vec<&ProcessorInfo> = ap.processors.iter().filter(|p| p.kind == ProcessorKind::Ksp).collect();
     if ksp_procs.is_empty() {
         return Ok(false);
     }
@@ -435,13 +367,7 @@ pub fn run_ksp2_standalone(
     let class_out = ksp_dir.join("classes");
     let resource_out = ksp_dir.join("resources");
     let caches_dir = ksp_dir.join("caches");
-    for dir in [
-        &kotlin_out,
-        &java_out,
-        &class_out,
-        &resource_out,
-        &caches_dir,
-    ] {
+    for dir in [&kotlin_out, &java_out, &class_out, &resource_out, &caches_dir] {
         std::fs::create_dir_all(dir).map_err(KargoError::Io)?;
     }
 
@@ -489,22 +415,13 @@ pub fn run_ksp2_standalone(
         .arg(format!("-jvm-target={java_target}"))
         .arg(format!("-module-name={module_name}"))
         .arg(format!("-source-roots={source_roots_str}"))
-        .arg(format!(
-            "-project-base-dir={}",
-            ap.project_dir.to_string_lossy()
-        ))
+        .arg(format!("-project-base-dir={}", ap.project_dir.to_string_lossy()))
         .arg(format!("-output-base-dir={}", ksp_dir.to_string_lossy()))
         .arg(format!("-caches-dir={}", caches_dir.to_string_lossy()))
         .arg(format!("-class-output-dir={}", class_out.to_string_lossy()))
-        .arg(format!(
-            "-kotlin-output-dir={}",
-            kotlin_out.to_string_lossy()
-        ))
+        .arg(format!("-kotlin-output-dir={}", kotlin_out.to_string_lossy()))
         .arg(format!("-java-output-dir={}", java_out.to_string_lossy()))
-        .arg(format!(
-            "-resource-output-dir={}",
-            resource_out.to_string_lossy()
-        ))
+        .arg(format!("-resource-output-dir={}", resource_out.to_string_lossy()))
         .arg("-language-version=2.0")
         .arg("-api-version=2.0")
         .arg("-incremental=true");
@@ -542,10 +459,7 @@ pub fn run_ksp2_standalone(
     }
 
     if !ksp_options.is_empty() {
-        let opts: Vec<String> = ksp_options
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect();
+        let opts: Vec<String> = ksp_options.iter().map(|(k, v)| format!("{k}={v}")).collect();
         cmd = cmd.arg(format!("-processor-options={}", opts.join(":")));
     }
 
@@ -570,9 +484,7 @@ pub fn run_ksp2_standalone(
         if trimmed.is_empty() {
             continue;
         }
-        if trimmed.contains("Worker exited due to exception")
-            || trimmed.contains("java.lang.AssertionError")
-        {
+        if trimmed.contains("Worker exited due to exception") || trimmed.contains("java.lang.AssertionError") {
             continue;
         }
         if trimmed.starts_with("w:") || trimmed.starts_with("e:") {
@@ -604,6 +516,8 @@ pub fn run_ksp2_standalone(
 /// Returns the extra compiler args to inject into a `kotlinc` invocation
 /// that will run KSP as a compiler plugin. The compilation output from
 /// this pass is discarded; only the KSP-generated files matter.
+// #131 baseline, not a reviewed exception: delete with the refactor.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn build_ksp1_args(
     processors: &[ProcessorInfo],
     cache: &LocalCache,
@@ -614,17 +528,11 @@ pub fn build_ksp1_args(
     ksp_options: &std::collections::BTreeMap<String, String>,
 ) -> Vec<String> {
     let (cmdline_jar, api_jar) = match ksp_toolchain {
-        KspToolchain::Ksp1 {
-            cmdline_jar,
-            api_jar,
-        } => (cmdline_jar, api_jar),
+        KspToolchain::Ksp1 { cmdline_jar, api_jar } => (cmdline_jar, api_jar),
         _ => return vec![],
     };
 
-    let ksp_procs: Vec<&ProcessorInfo> = processors
-        .iter()
-        .filter(|p| p.kind == ProcessorKind::Ksp)
-        .collect();
+    let ksp_procs: Vec<&ProcessorInfo> = processors.iter().filter(|p| p.kind == ProcessorKind::Ksp).collect();
     if ksp_procs.is_empty() {
         return vec![];
     }
@@ -651,18 +559,9 @@ pub fn build_ksp1_args(
     let class_out = ksp_dir.join("classes");
     let resource_out = ksp_dir.join("resources");
     let caches_dir = ksp_dir.join("caches");
-    for dir in [
-        &kotlin_out,
-        &java_out,
-        &class_out,
-        &resource_out,
-        &caches_dir,
-    ] {
+    for dir in [&kotlin_out, &java_out, &class_out, &resource_out, &caches_dir] {
         if let Err(e) = std::fs::create_dir_all(dir) {
-            tracing::warn!(
-                "Failed to create KSP output directory {}: {e}",
-                dir.display()
-            );
+            tracing::warn!("Failed to create KSP output directory {}: {e}", dir.display());
         }
     }
 
@@ -672,9 +571,7 @@ pub fn build_ksp1_args(
     args.push(format!("-Xplugin={}", api_jar.to_string_lossy()));
     args.push("-Xallow-no-source-files".to_string());
 
-    args.push(format!(
-        "-P=plugin:{KSP_PLUGIN_ID}:apclasspath={proc_classpath}"
-    ));
+    args.push(format!("-P=plugin:{KSP_PLUGIN_ID}:apclasspath={proc_classpath}"));
     args.push(format!(
         "-P=plugin:{KSP_PLUGIN_ID}:projectBaseDir={}",
         project_dir.to_string_lossy()

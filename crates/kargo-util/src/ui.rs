@@ -126,11 +126,7 @@ fn resolve_glyph(symbol: Emoji<'static, 'static>) -> &'static str {
 fn render(glyph: &str, label: &str, message: &str, style: &Style) -> String {
     // Padding is computed on unstyled text and the result styled as a whole,
     // so column alignment never depends on whether colour is on.
-    let prefix = format!(
-        "{glyph:<gw$}{label:>lw$}",
-        gw = GLYPH_WIDTH,
-        lw = LABEL_WIDTH
-    );
+    let prefix = format!("{glyph:<gw$}{label:>lw$}", gw = GLYPH_WIDTH, lw = LABEL_WIDTH);
     let line = format!("{} {message}", style.apply_to(prefix));
     line.trim_end().to_string()
 }
@@ -139,11 +135,7 @@ fn emit(level: Level, glyph: &str, label: &str, message: &str, style: &Style) {
     if !visible(level, verbosity()) {
         return;
     }
-    let _ = writeln!(
-        std::io::stderr(),
-        "{}",
-        render(glyph, label, message, style)
-    );
+    let _ = writeln!(std::io::stderr(), "{}", render(glyph, label, message, style));
 }
 
 fn action_style() -> Style {
@@ -171,13 +163,7 @@ pub fn status_info(label: &str, message: &str) {
 /// Reserved for the last line of a command. Intermediate steps use [`status`]:
 /// a glyph on every line stops carrying information.
 pub fn status_success(label: &str, message: &str) {
-    emit(
-        Level::Normal,
-        resolve_glyph(CHECK),
-        label,
-        message,
-        &action_style(),
-    );
+    emit(Level::Normal, resolve_glyph(CHECK), label, message, &action_style());
 }
 
 /// Print a warning, marked with an alert glyph. Shown even when quiet.
@@ -264,6 +250,18 @@ pub fn relay_stderr(text: &str) {
     let _ = write!(std::io::stderr(), "{text}");
 }
 
+/// Compile a progress template into a style, falling back to the default.
+///
+/// Every caller passes a literal, so the parse cannot fail in practice. The
+/// fallback is silent rather than a `Result` because a progress bar is
+/// decoration: losing its layout is not worth failing a command over, and a
+/// panic here certainly is not.
+pub fn progress_style(template: &str) -> ProgressStyle {
+    ProgressStyle::default_bar()
+        .template(template)
+        .unwrap_or_else(|_| ProgressStyle::default_bar())
+}
+
 /// Create an animated spinner for indeterminate progress.
 ///
 /// The spinner ticks automatically and should be finished with
@@ -275,11 +273,7 @@ pub fn spinner(message: &str) -> ProgressBar {
     }
 
     let pb = ProgressBar::new_spinner();
-    pb.set_style(
-        ProgressStyle::default_spinner()
-            .template("{spinner:.green} {msg}")
-            .expect("valid template"),
-    );
+    pb.set_style(progress_style("{spinner:.green} {msg}"));
     pb.set_message(message.to_string());
     pb.enable_steady_tick(std::time::Duration::from_millis(80));
     pb
@@ -294,12 +288,7 @@ pub fn progress_bar(len: u64, message: &str) -> ProgressBar {
     }
 
     let pb = ProgressBar::new(len);
-    pb.set_style(
-        ProgressStyle::default_bar()
-            .template("{msg} [{bar:40.cyan/blue}] {pos}/{len} ({eta})")
-            .expect("valid template")
-            .progress_chars("=> "),
-    );
+    pb.set_style(progress_style("{msg} [{bar:40.cyan/blue}] {pos}/{len} ({eta})").progress_chars("=> "));
     pb.set_message(message.to_string());
     pb
 }
@@ -350,10 +339,7 @@ mod tests {
     #[test]
     fn empty_message_leaves_no_trailing_space() {
         let line = render("", "Finished", "", &Style::new());
-        assert_eq!(
-            line, "      Finished",
-            "trailing whitespace should be trimmed"
-        );
+        assert_eq!(line, "      Finished", "trailing whitespace should be trimmed");
     }
 
     #[test]

@@ -1,3 +1,5 @@
+//! Repository list construction: what `build_repos` puts in front of Maven Central.
+
 use kargo_core::manifest::Manifest;
 use kargo_resolver::resolver::build_repos;
 

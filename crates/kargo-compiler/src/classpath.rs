@@ -87,11 +87,7 @@ pub const STDLIB_JARS: &[&str] = &[
 ];
 
 /// Extended stdlib JARs list including JDK-specific variants (for runtime).
-pub const STDLIB_RUNTIME_JARS: &[&str] = &[
-    "kotlin-stdlib.jar",
-    "kotlin-stdlib-jdk8.jar",
-    "kotlin-stdlib-jdk7.jar",
-];
+pub const STDLIB_RUNTIME_JARS: &[&str] = &["kotlin-stdlib.jar", "kotlin-stdlib-jdk8.jar", "kotlin-stdlib-jdk7.jar"];
 
 /// Append the Kotlin stdlib JARs from `kotlin_home/lib/` to the given JARs,
 /// deduplicating by filename.

@@ -15,18 +15,13 @@ pub async fn exec(template: &str) -> Result<()> {
         .into());
     }
 
-    let name = cwd
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("my-project");
+    let name = cwd.file_name().and_then(|n| n.to_str()).unwrap_or("my-project");
 
     let registry = TemplateRegistry::new()?;
-    let tmpl = registry
-        .get(template)
-        .ok_or_else(|| KargoError::UnknownTemplate {
-            name: template.to_string(),
-            available: registry.names().join(", "),
-        })?;
+    let tmpl = registry.get(template).ok_or_else(|| KargoError::UnknownTemplate {
+        name: template.to_string(),
+        available: registry.names().join(", "),
+    })?;
 
     let ctx = TemplateContext::new(name, DEFAULT_KOTLIN_VERSION);
     tmpl.render_core_only(&cwd, &ctx)?;

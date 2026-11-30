@@ -51,16 +51,10 @@ fn stats_lines(cache_root: &Path, project_dir: Option<&Path>) -> Vec<String> {
         lines.push("Project metadata (.kargo/):".to_string());
     }
     if deps_dir.is_dir() {
-        lines.push(format!(
-            "  Dependencies: {}",
-            format_size(dir_size(&deps_dir))
-        ));
+        lines.push(format!("  Dependencies: {}", format_size(dir_size(&deps_dir))));
     }
     if fp_dir.is_dir() {
-        lines.push(format!(
-            "  Fingerprints: {}",
-            format_size(dir_size(&fp_dir))
-        ));
+        lines.push(format!("  Fingerprints: {}", format_size(dir_size(&fp_dir))));
     }
 
     lines
@@ -89,11 +83,7 @@ fn clean_at(cache_root: &Path, project_dir: Option<&Path>) -> miette::Result<Vec
         }
         let freed = dir_size(&path);
         if let Err(e) = std::fs::remove_dir_all(&path) {
-            tracing::warn!(
-                "Failed to remove {} directory {}: {e}",
-                label,
-                path.display()
-            );
+            tracing::warn!("Failed to remove {} directory {}: {e}", label, path.display());
         }
         if freed > 0 {
             removed.push(format!("{label} ({} freed)", format_size(freed)));
@@ -108,22 +98,21 @@ pub async fn stop_daemon() -> miette::Result<()> {
     let cwd = std::env::current_dir().map_err(KargoError::Io)?;
     let preflight = crate::ops_setup::preflight(&cwd).await;
 
-    let kotlinc =
-        match preflight {
-            Ok(ref pf) => pf.toolchain.kotlinc.clone(),
-            // Outside a project, or with a project whose toolchain will not
-            // resolve, any installed toolchain will do: the daemon is global.
-            Err(_) => any_installed_kotlinc(&kargo_util::dirs_path().join("toolchains"))
-                .ok_or_else(|| KargoError::Toolchain {
-                    message: "no Kotlin toolchain found, so no daemon could be running".into(),
-                })?,
-        };
+    let kotlinc = match preflight {
+        Ok(ref pf) => pf.toolchain.kotlinc.clone(),
+        // Outside a project, or with a project whose toolchain will not
+        // resolve, any installed toolchain will do: the daemon is global.
+        Err(_) => {
+            any_installed_kotlinc(&kargo_util::dirs_path().join("toolchains")).ok_or_else(|| KargoError::Toolchain {
+                message: "no Kotlin toolchain found, so no daemon could be running".into(),
+            })?
+        }
+    };
 
     let daemon_client = daemon_client_beside(&kotlinc);
     if daemon_client.is_file() {
         let cmd =
-            kargo_util::process::CommandBuilder::new(daemon_client.to_string_lossy().to_string())
-                .arg("--shutdown");
+            kargo_util::process::CommandBuilder::new(daemon_client.to_string_lossy().to_string()).arg("--shutdown");
         match cmd.exec() {
             Ok(output) if output.status.success() => {
                 ui::status_success("Stopped", "Kotlin daemon");
@@ -191,15 +180,10 @@ mod tests {
     /// A project with `.kargo/dependencies` and `.kargo/fingerprints` populated.
     fn project_with_metadata(root: &Path) -> PathBuf {
         let kargo_dir = root.join(".kargo");
-        write(
-            &kargo_dir.join("dependencies").join("lib.jar"),
-            &[7u8; 2048],
-        );
+        write(&kargo_dir.join("dependencies").join("lib.jar"), &[7u8; 2048]);
         write(&kargo_dir.join("fingerprints").join("ap.mtime"), b"1");
         root.to_path_buf()
     }
-
-    // -- format_size -------------------------------------------------------
 
     #[test]
     fn format_size_switches_unit_at_each_threshold() {
@@ -214,8 +198,6 @@ mod tests {
             "sizes are reported to one decimal so a 1.5 GB cache does not read as 1 GB"
         );
     }
-
-    // -- stats_lines -------------------------------------------------------
 
     #[test]
     fn stats_lines_reports_an_empty_cache_without_a_project_section() {
@@ -239,10 +221,7 @@ mod tests {
 
         let report = stats_lines(&tmp.path().join("build-cache"), Some(&project)).join("\n");
 
-        assert!(
-            report.contains("Project metadata (.kargo/):"),
-            "got: {report}"
-        );
+        assert!(report.contains("Project metadata (.kargo/):"), "got: {report}");
         assert!(
             report.contains("Dependencies: 2.0 KB"),
             "the dependency cache size has to be reported: {report}"
@@ -263,15 +242,13 @@ mod tests {
         );
     }
 
-    // -- clean_at ----------------------------------------------------------
-
     #[test]
     fn clean_at_removes_the_project_metadata_and_says_what_it_freed() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let project = project_with_metadata(tmp.path());
 
-        let removed = clean_at(&tmp.path().join("build-cache"), Some(&project))
-            .expect("cleaning a temp cache succeeds");
+        let removed =
+            clean_at(&tmp.path().join("build-cache"), Some(&project)).expect("cleaning a temp cache succeeds");
 
         assert!(
             !project.join(".kargo").join("dependencies").exists(),
@@ -307,8 +284,7 @@ mod tests {
     fn clean_at_reports_nothing_extra_for_an_unbuilt_project() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
 
-        let removed =
-            clean_at(&tmp.path().join("build-cache"), Some(tmp.path())).expect("cleaning succeeds");
+        let removed = clean_at(&tmp.path().join("build-cache"), Some(tmp.path())).expect("cleaning succeeds");
 
         assert_eq!(
             removed.len(),
@@ -324,8 +300,7 @@ mod tests {
         let project = project_with_metadata(tmp.path());
 
         clean_at(&cache_root, Some(&project)).expect("the first clean succeeds");
-        let second = clean_at(&cache_root, Some(&project))
-            .expect("cleaning an already-clean cache is not an error");
+        let second = clean_at(&cache_root, Some(&project)).expect("cleaning an already-clean cache is not an error");
 
         assert_eq!(
             second.len(),
@@ -333,8 +308,6 @@ mod tests {
             "a second clean finds only the build cache to report: {second:?}"
         );
     }
-
-    // -- daemon_client_name ------------------------------------------------
 
     #[test]
     fn the_daemon_client_follows_the_platform_launcher_convention() {
@@ -345,8 +318,6 @@ mod tests {
             "the Kotlin distribution ships `.bat` launchers on Windows only, got `{name}`"
         );
     }
-
-    // -- any_installed_kotlinc / daemon_client_beside ----------------------
 
     /// A toolchain directory holding a `kotlinc` launcher under both names, so
     /// the fixture works on either platform.
@@ -400,8 +371,7 @@ mod tests {
         let toolchains = tmp.path().join("toolchains");
         // A half-extracted or hand-deleted toolchain, which is a real state to
         // find on disk after an interrupted install.
-        std::fs::create_dir_all(toolchains.join("kotlin-broken").join("bin"))
-            .expect("the temp dir is writable");
+        std::fs::create_dir_all(toolchains.join("kotlin-broken").join("bin")).expect("the temp dir is writable");
         fake_toolchain(&toolchains, "kotlin-working");
 
         let found = any_installed_kotlinc(&toolchains).expect("one of them works");

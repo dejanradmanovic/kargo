@@ -1,3 +1,5 @@
+//! `kargo self` end to end: info, `update --check` and clean.
+
 use assert_cmd::Command;
 use predicates::prelude::*;
 
