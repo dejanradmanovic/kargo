@@ -1,0 +1,118 @@
+//! Provisioning the JUnit Platform console launcher.
+//!
+//! The launcher is only worth fetching for a project that declares a test
+//! framework at all; everything else falls back to running a `fun main()`.
+
+use std::path::{Path, PathBuf};
+
+use kargo_maven::cache::LocalCache;
+
+use super::{JUNIT_PLATFORM_GROUP, JUNIT_PLATFORM_STANDALONE, JUNIT_PLATFORM_VERSION};
+
+/// Whether the locked dependencies imply a JUnit-based test runner.
+///
+/// This is what decides between the JUnit path and the `fun main()` fallback.
+pub(super) fn lockfile_needs_junit(lockfile: &kargo_core::lockfile::Lockfile) -> bool {
+    lockfile
+        .package
+        .iter()
+        .any(|pkg| pkg.name.starts_with("kotlin-test") || pkg.name.contains("junit") || pkg.name.contains("jupiter"))
+}
+
+/// The console launcher jar, fetching it if the project needs one and the
+/// cache does not already hold it.
+pub(super) async fn ensure_junit_platform(
+    project_dir: &Path,
+    lockfile: &kargo_core::lockfile::Lockfile,
+) -> miette::Result<Option<PathBuf>> {
+    if !lockfile_needs_junit(lockfile) {
+        return Ok(None);
+    }
+
+    let cache = LocalCache::new(project_dir);
+
+    if let Some(path) = cache.get_jar(
+        JUNIT_PLATFORM_GROUP,
+        JUNIT_PLATFORM_STANDALONE,
+        JUNIT_PLATFORM_VERSION,
+        None,
+    ) {
+        return Ok(Some(path));
+    }
+
+    let path = kargo_compiler::plugins::ensure_maven_jar(
+        &cache,
+        JUNIT_PLATFORM_GROUP,
+        JUNIT_PLATFORM_STANDALONE,
+        JUNIT_PLATFORM_VERSION,
+    )
+    .await?;
+
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use kargo_core::lockfile::{LockedPackage, Lockfile};
+
+    use super::*;
+
+    fn locked(name: &str) -> LockedPackage {
+        LockedPackage {
+            name: name.into(),
+            group: "com.example".into(),
+            version: "1.0.0".into(),
+            checksum: None,
+            source: None,
+            scope: None,
+            targets: vec![],
+            dependencies: vec![],
+        }
+    }
+
+    #[test]
+    fn lockfile_needs_junit_recognises_every_test_framework_spelling() {
+        for name in ["kotlin-test", "kotlin-test-junit5", "junit", "junit-jupiter-api"] {
+            assert!(
+                lockfile_needs_junit(&Lockfile {
+                    package: vec![locked(name)]
+                }),
+                "`{name}` means the project runs tests through the JUnit platform"
+            );
+        }
+    }
+
+    #[test]
+    fn lockfile_needs_junit_is_false_for_a_project_without_a_test_framework() {
+        let lockfile = Lockfile {
+            package: vec![locked("kotlinx-coroutines-core")],
+        };
+
+        assert!(
+            !lockfile_needs_junit(&lockfile),
+            "nothing should be downloaded for a project that runs `fun main()` tests"
+        );
+    }
+
+    #[test]
+    fn lockfile_needs_junit_is_false_for_an_empty_lockfile() {
+        assert!(!lockfile_needs_junit(&Lockfile { package: vec![] }));
+    }
+
+    #[tokio::test]
+    async fn ensure_junit_platform_fetches_nothing_without_a_test_framework() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let lockfile = Lockfile {
+            package: vec![locked("kotlinx-serialization-json")],
+        };
+
+        let jar = ensure_junit_platform(tmp.path(), &lockfile)
+            .await
+            .expect("declining to fetch is not a failure");
+
+        assert!(
+            jar.is_none(),
+            "the console launcher is not downloaded for a project that cannot use it"
+        );
+    }
+}
