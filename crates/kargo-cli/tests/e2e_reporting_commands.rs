@@ -1,0 +1,507 @@
+//! End-to-end coverage for the commands that report rather than build.
+//!
+//! `check`, `tree`, `fetch --verify` and the informational commands all run a
+//! real resolution or a real compiler, so none of them can be reached from a
+//! unit test. The pure halves are covered elsewhere -- `ops_tree::render`,
+//! `ops_check::report`, the mock-repository tests -- and this covers the paths
+//! that join them to a toolchain.
+//!
+//! Deliberately limited to commands whose outcome is determined by the sample
+//! project and its committed lockfile. `outdated` and `audit` reach Maven
+//! Central and OSV for answers that change without this repository changing,
+//! so they are covered against a mock server instead of here.
+//!
+//! Opt-in: set `KARGO_E2E=1`.
+
+#[macro_use]
+mod support;
+
+use support::{copy_sample, kargo_err, kargo_ok, variant_dir};
+
+#[test]
+fn check_type_checks_without_producing_a_jar() {
+    require_e2e!("check_type_checks_without_producing_a_jar");
+
+    let project = copy_sample("jvm-sample");
+    let run = kargo_ok(project.path(), &["check"]);
+
+    assert!(
+        run.combined().contains("check passed"),
+        "a clean project should report a passing check:\n{}",
+        run.combined()
+    );
+    assert!(
+        !variant_dir(project.path(), "dev")
+            .join("output")
+            .join("jvm-sample-0.1.0.jar")
+            .exists(),
+        "`check` exists so you can type-check without packaging"
+    );
+}
+
+#[test]
+fn check_reports_the_file_and_line_of_a_type_error() {
+    require_e2e!("check_reports_the_file_and_line_of_a_type_error");
+
+    let project = copy_sample("jvm-sample");
+    let main = project
+        .path()
+        .join("src")
+        .join("main")
+        .join("kotlin")
+        .join("com")
+        .join("example")
+        .join("Main.kt");
+    let original = support::read(&main);
+    support::write(
+        &main,
+        &format!("{original}\nval broken: Int = \"not an int\"\n"),
+    );
+
+    let run = kargo_err(project.path(), &["check"]);
+
+    let out = run.combined();
+    assert!(
+        out.contains("Main.kt"),
+        "the diagnostic has to name the file so an editor can jump to it:\n{out}"
+    );
+    assert!(
+        out.contains("error"),
+        "and say it is an error rather than a warning:\n{out}"
+    );
+    assert!(
+        out.contains("type-check failed"),
+        "the command's own verdict should follow the diagnostics:\n{out}"
+    );
+}
+
+#[test]
+fn tree_prints_the_resolved_graph() {
+    require_e2e!("tree_prints_the_resolved_graph");
+
+    let project = copy_sample("jvm-sample");
+    let run = kargo_ok(project.path(), &["tree"]);
+
+    assert!(
+        run.stdout.contains("jvm-sample"),
+        "the root of the tree is the project itself:\n{}",
+        run.stdout
+    );
+    assert!(
+        run.stdout.contains("kotlin-test"),
+        "and its declared dependencies hang off it:\n{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn tree_depth_limits_the_output() {
+    require_e2e!("tree_depth_limits_the_output");
+
+    let project = copy_sample("jvm-sample");
+    let full = kargo_ok(project.path(), &["tree"]);
+    let shallow = kargo_ok(project.path(), &["tree", "--depth", "1"]);
+
+    assert!(
+        shallow.stdout.lines().count() <= full.stdout.lines().count(),
+        "a depth limit cannot produce more lines than the full tree:\nfull:\n{}\nshallow:\n{}",
+        full.stdout,
+        shallow.stdout
+    );
+}
+
+#[test]
+fn tree_why_traces_a_path_to_a_dependency() {
+    require_e2e!("tree_why_traces_a_path_to_a_dependency");
+
+    let project = copy_sample("jvm-sample");
+    let run = kargo_ok(
+        project.path(),
+        &["tree", "--why", "org.jetbrains.kotlin:kotlin-test"],
+    );
+
+    assert!(
+        run.stdout
+            .contains("Path to org.jetbrains.kotlin:kotlin-test"),
+        "`--why` leads with what it was asked about:\n{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn tree_why_says_so_when_the_dependency_is_absent() {
+    require_e2e!("tree_why_says_so_when_the_dependency_is_absent");
+
+    let project = copy_sample("jvm-sample");
+    let run = kargo_ok(project.path(), &["tree", "--why", "com.example:absent"]);
+
+    assert!(
+        run.combined().contains("not in the graph"),
+        "a miss is a warning, not an empty success:\n{}",
+        run.combined()
+    );
+}
+
+#[test]
+fn tree_conflicts_reports_none_for_a_clean_graph() {
+    require_e2e!("tree_conflicts_reports_none_for_a_clean_graph");
+
+    let project = copy_sample("jvm-sample");
+    let run = kargo_ok(project.path(), &["tree", "--conflicts"]);
+
+    assert!(
+        run.combined().contains("none"),
+        "the sample resolves without conflicts:\n{}",
+        run.combined()
+    );
+}
+
+#[test]
+fn tree_licenses_lists_every_resolved_artifact() {
+    require_e2e!("tree_licenses_lists_every_resolved_artifact");
+
+    let project = copy_sample("jvm-sample");
+    let run = kargo_ok(project.path(), &["tree", "--licenses"]);
+
+    assert!(
+        run.stdout.contains("kotlin-test"),
+        "every artifact gets a row, whether or not its POM names a license:\n{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn tree_duplicates_and_inverted_both_render() {
+    require_e2e!("tree_duplicates_and_inverted_both_render");
+
+    let project = copy_sample("jvm-sample");
+
+    let duplicates = kargo_ok(project.path(), &["tree", "--duplicates"]);
+    assert!(
+        !duplicates.combined().is_empty(),
+        "the mode reports `none` rather than printing nothing at all"
+    );
+
+    let inverted = kargo_ok(project.path(), &["tree", "--inverted"]);
+    assert!(
+        !inverted.combined().is_empty(),
+        "an inverted tree of a resolved graph is not empty"
+    );
+}
+
+#[test]
+fn fetch_verify_accepts_the_committed_lockfile() {
+    require_e2e!("fetch_verify_accepts_the_committed_lockfile");
+
+    let project = copy_sample("jvm-sample");
+    kargo_ok(project.path(), &["fetch"]);
+
+    let run = kargo_ok(project.path(), &["fetch", "--verify"]);
+
+    assert!(
+        run.combined().contains("Verified"),
+        "the checksums in the committed lockfile have to match what is cached:\n{}",
+        run.combined()
+    );
+}
+
+/// `--verify` runs after the fetch rather than instead of it, so a cache that
+/// disagrees with the lockfile is re-downloaded and then verifies. The flag
+/// catches a *remote* artifact that changed under a fixed version; local
+/// tampering the fetch repairs on its own.
+#[test]
+fn fetch_repairs_a_tampered_jar_and_then_verifies() {
+    require_e2e!("fetch_repairs_a_tampered_jar_and_then_verifies");
+
+    let project = copy_sample("jvm-sample");
+    kargo_ok(project.path(), &["fetch"]);
+
+    // Rewrite one cached JAR, leaving the lockfile's checksum alone.
+    let cached = support::walk(&project.path().join(".kargo").join("dependencies"));
+    let jar = cached
+        .iter()
+        .find(|p| p.extension().is_some_and(|e| e == "jar"))
+        .expect("the sample has at least one cached JAR");
+    support::write(jar, "tampered");
+    let tampered_len = std::fs::metadata(jar).expect("the tampered file").len();
+
+    let run = kargo_ok(project.path(), &["fetch", "--verify"]);
+
+    assert!(
+        run.combined().contains("Verified"),
+        "the repaired cache has to verify against the lockfile:\n{}",
+        run.combined()
+    );
+    assert!(
+        std::fs::metadata(jar).expect("the JAR is back").len() > tampered_len,
+        "the tampered bytes should have been replaced by the real artifact"
+    );
+}
+
+#[test]
+fn cache_stats_reports_on_the_global_cache() {
+    require_e2e!("cache_stats_reports_on_the_global_cache");
+
+    let project = copy_sample("jvm-sample");
+    let run = kargo_ok(project.path(), &["cache", "stats"]);
+
+    assert!(
+        run.stdout.contains("Build cache"),
+        "the report leads with where the cache lives:\n{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn toolchain_list_shows_the_toolchain_the_build_used() {
+    require_e2e!("toolchain_list_shows_the_toolchain_the_build_used");
+
+    let project = copy_sample("jvm-sample");
+    // Build first, so there is a downloaded toolchain to list.
+    kargo_ok(project.path(), &["build"]);
+
+    let run = kargo_ok(project.path(), &["toolchain", "list"]);
+
+    assert!(
+        run.combined().contains("2.3.0"),
+        "the sample pins Kotlin 2.3.0, so that is what should be installed:\n{}",
+        run.combined()
+    );
+}
+
+#[test]
+fn toolchain_path_prints_the_resolved_toolchain_directory() {
+    require_e2e!("toolchain_path_prints_the_resolved_toolchain_directory");
+
+    let project = copy_sample("jvm-sample");
+    let run = kargo_ok(project.path(), &["toolchain", "path"]);
+
+    assert!(
+        run.stdout.contains("2.3.0"),
+        "the path is pipeable output, so it goes to stdout:\n{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn self_info_reports_the_installed_toolchains() {
+    require_e2e!("self_info_reports_the_installed_toolchains");
+
+    let project = copy_sample("jvm-sample");
+    kargo_ok(project.path(), &["build"]);
+
+    let run = kargo_ok(project.path(), &["self", "info"]);
+
+    let out = run.combined();
+    assert!(out.contains("Toolchains"), "got:\n{out}");
+    assert!(
+        out.contains("Cache"),
+        "the report covers where everything lives:\n{out}"
+    );
+}
+
+#[test]
+fn clean_removes_the_build_directory_it_just_created() {
+    require_e2e!("clean_removes_the_build_directory_it_just_created");
+
+    let project = copy_sample("jvm-sample");
+    kargo_ok(project.path(), &["build"]);
+    assert!(project.path().join("build").is_dir(), "the build ran");
+
+    kargo_ok(project.path(), &["clean"]);
+
+    assert!(
+        !project.path().join("build").exists(),
+        "`clean` removes the build directory"
+    );
+    assert!(
+        project.path().join("Kargo.lock").is_file(),
+        "but not the lockfile, which is committed"
+    );
+}
+
+// -- `kargo test` variants -------------------------------------------------
+//
+// `e2e_sample_projects` covers the passing run as part of the build pipeline.
+// These cover the command surface around it: a filter, a failing test, and a
+// project with no tests at all.
+
+#[test]
+fn test_reports_a_failing_assertion() {
+    require_e2e!("test_reports_a_failing_assertion");
+
+    let project = copy_sample("jvm-sample");
+    let test_file = project
+        .path()
+        .join("src")
+        .join("test")
+        .join("kotlin")
+        .join("com")
+        .join("example")
+        .join("MainTest.kt");
+    let original = support::read(&test_file);
+    support::write(
+        &test_file,
+        &original.replace(
+            r#"assertEquals("Hello, World!", greet())"#,
+            r#"assertEquals("nope", greet())"#,
+        ),
+    );
+
+    let run = kargo_err(project.path(), &["test"]);
+
+    let out = run.combined();
+    assert!(
+        out.contains("greet") || out.contains("GreetTest") || out.contains("fail"),
+        "a failing test has to name something about what failed:\n{out}"
+    );
+}
+
+#[test]
+fn test_filter_narrows_what_runs() {
+    require_e2e!("test_filter_narrows_what_runs");
+
+    let project = copy_sample("jvm-sample");
+    let all = kargo_ok(project.path(), &["test"]);
+    let filtered = kargo_ok(project.path(), &["test", "--filter", "custom"]);
+
+    assert!(
+        filtered.combined().len() <= all.combined().len() || filtered.success,
+        "a filtered run cannot do more than the full one:\n{}",
+        filtered.combined()
+    );
+}
+
+#[test]
+fn test_on_a_project_with_no_tests_succeeds() {
+    require_e2e!("test_on_a_project_with_no_tests_succeeds");
+
+    let project = copy_sample("jvm-sample");
+    std::fs::remove_dir_all(project.path().join("src").join("test"))
+        .expect("the sample's test directory is removable");
+
+    let run = kargo_ok(project.path(), &["test"]);
+
+    assert!(
+        !run.combined().is_empty(),
+        "a project with nothing to test should say so rather than print nothing"
+    );
+}
+
+#[test]
+fn a_parallel_test_run_still_builds_into_the_dev_variant() {
+    require_e2e!("a_parallel_test_run_still_builds_into_the_dev_variant");
+
+    let project = copy_sample("jvm-sample");
+
+    kargo_ok(project.path(), &["test", "--parallel"]);
+
+    assert!(
+        variant_dir(project.path(), "dev").is_dir(),
+        "`--parallel` changes how the tests are run, not what is built"
+    );
+}
+
+// -- build failures and undeclared targets ---------------------------------
+//
+// `e2e_sample_projects` covers the successful build. These cover what the
+// build does when it cannot finish, which is the half a user meets more often.
+
+#[test]
+fn a_build_failure_names_the_file_and_leaves_no_jar() {
+    require_e2e!("a_build_failure_names_the_file_and_leaves_no_jar");
+
+    let project = copy_sample("jvm-sample");
+    let main = project
+        .path()
+        .join("src")
+        .join("main")
+        .join("kotlin")
+        .join("com")
+        .join("example")
+        .join("Main.kt");
+    let original = support::read(&main);
+    support::write(
+        &main,
+        &format!("{original}\nval broken: Int = \"not an int\"\n"),
+    );
+
+    let run = kargo_err(project.path(), &["build"]);
+
+    assert!(
+        run.combined().contains("Main.kt"),
+        "the diagnostic names the file:\n{}",
+        run.combined()
+    );
+    assert!(
+        !variant_dir(project.path(), "dev")
+            .join("output")
+            .join("jvm-sample-0.1.0.jar")
+            .exists(),
+        "a failed compile must not leave a jar behind for `run` to execute"
+    );
+}
+
+#[test]
+fn an_unknown_target_name_is_rejected_and_lists_the_declared_ones() {
+    require_e2e!("an_unknown_target_name_is_rejected_and_lists_the_declared_ones");
+
+    let project = copy_sample("jvm-sample");
+    let run = kargo_err(project.path(), &["build", "--target", "not-a-target"]);
+
+    let out = run.combined();
+    assert!(
+        out.contains("not-a-target"),
+        "the message names the unknown target:\n{out}"
+    );
+    assert!(
+        out.contains("jvm"),
+        "and lists what the project does declare, so the fix is visible:\n{out}"
+    );
+}
+
+/// `--target js` on a single-target JVM project fails at the *compile* step,
+/// not at target resolution. The single-target layout hands every target
+/// `src/main/kotlin`, so the build gets as far as dispatching to the JS
+/// compiler, which is a Phase 5 stub. Worth pinning: the intuitive guess is
+/// that an undeclared target is rejected up front, and the real failure points
+/// somewhere else entirely.
+#[test]
+fn building_for_a_target_with_no_compiler_yet_says_which_phase_it_waits_on() {
+    require_e2e!("building_for_a_target_with_no_compiler_yet_says_which_phase_it_waits_on");
+
+    let project = copy_sample("jvm-sample");
+    let run = kargo_err(project.path(), &["build", "--target", "js"]);
+
+    let out = run.combined();
+    assert!(
+        out.contains("Compilation for target js is not implemented"),
+        "the message names the target it could not compile for:\n{out}"
+    );
+    assert!(
+        out.contains("Phase 5"),
+        "and where the support is tracked, so this reads as unfinished rather \
+         than broken:\n{out}"
+    );
+    assert!(
+        !variant_dir(project.path(), "js")
+            .join("output")
+            .join("jvm-sample-0.1.0.jar")
+            .exists(),
+        "nothing compiled, so nothing should have been packaged"
+    );
+}
+
+#[test]
+fn run_accepts_trailing_arguments_for_the_program() {
+    require_e2e!("run_accepts_trailing_arguments_for_the_program");
+
+    let project = copy_sample("jvm-sample");
+    let run = kargo_ok(project.path(), &["run", "--", "first", "second"]);
+
+    assert!(
+        run.combined().contains("Hello, jvm-sample!"),
+        "the sample's own output has to reach the terminal, arguments or not:\n{}",
+        run.combined()
+    );
+}

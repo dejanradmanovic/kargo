@@ -885,6 +885,25 @@ mod tests {
         );
     }
 
+    /// `build` takes `--release`; `test` does not, so a suite cannot be run
+    /// against a release build. Pinned because the asymmetry reads as a bug
+    /// when the flag is rejected, and because adding it later should be a
+    /// deliberate change rather than an accident.
+    #[test]
+    fn test_does_not_accept_release_the_way_build_does() {
+        assert!(
+            matches!(
+                parse_args(&["build", "--release"]).command,
+                Command::Build { release: true, .. }
+            ),
+            "`build --release` is the flag this is contrasted with"
+        );
+        assert_eq!(
+            reject(&["test", "--release"]).kind(),
+            clap::error::ErrorKind::UnknownArgument
+        );
+    }
+
     // -- toolchain ---------------------------------------------------------
 
     #[test]

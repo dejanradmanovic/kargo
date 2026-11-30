@@ -125,6 +125,7 @@ pub fn resolve_ksp_version(manifest: &Manifest) -> String {
 // ---------------------------------------------------------------------------
 
 /// Resolved KSP tooling JARs ready for invocation.
+#[derive(Debug)]
 pub enum KspToolchain {
     /// KSP1: compiler plugin JARs used with `-Xplugin` in `kotlinc`.
     Ksp1 {

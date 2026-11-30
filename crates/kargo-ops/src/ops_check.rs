@@ -7,11 +7,48 @@ use std::path::Path;
 
 use kargo_compiler::dispatch::CompilerDispatch;
 use kargo_compiler::source_set_discovery::collect_kotlin_files;
-use kargo_compiler::unit::CompilationUnit;
+use kargo_compiler::unit::{CompilationOutput, CompilationUnit, Diagnostic, DiagnosticSeverity};
 use kargo_util::errors::KargoError;
 use kargo_util::ui;
 
 use crate::ops_setup;
+
+/// Render one diagnostic in the `file:line: severity: message` shape editors
+/// parse. A diagnostic missing a line keeps the file, and one missing both
+/// keeps neither rather than printing an empty location.
+pub fn format_diagnostic(diagnostic: &Diagnostic) -> String {
+    let severity = match diagnostic.severity {
+        DiagnosticSeverity::Error => "error",
+        DiagnosticSeverity::Warning => "warning",
+        DiagnosticSeverity::Info => "info",
+    };
+    let location = match (&diagnostic.file, diagnostic.line) {
+        (Some(file), Some(line)) => format!("{file}:{line}: "),
+        (Some(file), None) => format!("{file}: "),
+        _ => String::new(),
+    };
+    format!("{location}{severity}: {}", diagnostic.message)
+}
+
+/// Print the diagnostics and turn the compiler's verdict into the command's.
+///
+/// Diagnostics are printed either way: a warning on a successful check is
+/// still worth seeing.
+pub fn report(output: &CompilationOutput) -> miette::Result<()> {
+    for diagnostic in &output.diagnostics {
+        ui::diagnostic(&format_diagnostic(diagnostic));
+    }
+
+    if output.success {
+        ui::status("Finished", "check passed");
+        Ok(())
+    } else {
+        Err(KargoError::Compilation {
+            message: "type-check failed".into(),
+        }
+        .into())
+    }
+}
 
 /// Type-check the project without producing output artifacts.
 pub async fn check(project_dir: &Path, verbose: bool) -> miette::Result<()> {
@@ -63,27 +100,5 @@ pub async fn check(project_dir: &Path, verbose: bool) -> miette::Result<()> {
 
     let output = compiler.check_only(&unit, &ctx.env)?;
 
-    for d in &output.diagnostics {
-        let prefix = match d.severity {
-            kargo_compiler::unit::DiagnosticSeverity::Error => "error",
-            kargo_compiler::unit::DiagnosticSeverity::Warning => "warning",
-            kargo_compiler::unit::DiagnosticSeverity::Info => "info",
-        };
-        let location = match (&d.file, d.line) {
-            (Some(f), Some(l)) => format!("{f}:{l}: "),
-            (Some(f), None) => format!("{f}: "),
-            _ => String::new(),
-        };
-        ui::diagnostic(&format!("{location}{prefix}: {}", d.message));
-    }
-
-    if output.success {
-        ui::status("Finished", "check passed");
-        Ok(())
-    } else {
-        Err(KargoError::Compilation {
-            message: "type-check failed".into(),
-        }
-        .into())
-    }
+    report(&output)
 }

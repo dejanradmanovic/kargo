@@ -68,6 +68,18 @@ pub enum UpdateCheck {
 
 /// Query GitHub Releases for the latest version and compare with `current`.
 pub async fn check_for_update(current_version: &str) -> miette::Result<UpdateCheck> {
+    check_for_update_from(GITHUB_API_BASE, current_version).await
+}
+
+/// [`check_for_update`] against a given API base.
+///
+/// The base is a parameter rather than the constant so the release lookup, the
+/// asset selection and the version comparison can be driven against a local
+/// server instead of GitHub.
+pub async fn check_for_update_from(
+    api_base: &str,
+    current_version: &str,
+) -> miette::Result<UpdateCheck> {
     let current: Version = current_version
         .trim_start_matches('v')
         .parse()
@@ -75,7 +87,7 @@ pub async fn check_for_update(current_version: &str) -> miette::Result<UpdateChe
             message: format!("cannot parse the running version `{current_version}`: {e}"),
         })?;
 
-    let release = fetch_latest_release().await?;
+    let release = fetch_latest_release(api_base).await?;
     let latest: Version = release
         .tag_name
         .trim_start_matches('v')
@@ -238,8 +250,8 @@ async fn fetch_checksums(url: &str) -> miette::Result<String> {
     })
 }
 
-async fn fetch_latest_release() -> miette::Result<GhRelease> {
-    let url = format!("{}/repos/{}/releases/latest", GITHUB_API_BASE, GITHUB_REPO);
+async fn fetch_latest_release(api_base: &str) -> miette::Result<GhRelease> {
+    let url = format!("{}/repos/{}/releases/latest", api_base, GITHUB_REPO);
 
     let client = reqwest::Client::builder()
         .user_agent("kargo-self-update")
@@ -756,6 +768,247 @@ mod tests {
         assert!(
             err.to_string().contains("rename"),
             "the message names the step that failed: {err}"
+        );
+    }
+
+    /// Build a gzipped tarball with `tar`, which is what `extract_binary`
+    /// shells out to. Returns false when `tar` is unavailable, so the test
+    /// skips rather than failing in an environment the production path could
+    /// not have worked in either.
+    fn write_tarball(archive: &Path, work_dir: &Path, entries: &[(&str, &[u8])]) -> bool {
+        if std::process::Command::new("tar")
+            .arg("--version")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| !s.success())
+            .unwrap_or(true)
+        {
+            return false;
+        }
+
+        for (name, contents) in entries {
+            let path = work_dir.join(name);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).expect("the temp dir is writable");
+            }
+            fs::write(&path, contents).expect("the temp file is writable");
+        }
+
+        let names: Vec<&str> = entries.iter().map(|(name, _)| *name).collect();
+        let status = std::process::Command::new("tar")
+            .arg("czf")
+            .arg(archive)
+            .arg("-C")
+            .arg(work_dir)
+            .args(&names)
+            .status()
+            .expect("tar reported a version, so it runs");
+        assert!(
+            status.success(),
+            "tar should have built the fixture archive"
+        );
+        true
+    }
+
+    #[test]
+    fn extract_binary_unpacks_a_tarball_and_returns_the_binary() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let archive = tmp.path().join("kargo-x86_64-unknown-linux-gnu.tar.gz");
+        let staging = tmp.path().join("staging");
+        fs::create_dir_all(&staging).expect("the temp dir is writable");
+        if !write_tarball(
+            &archive,
+            &staging,
+            &[(binary_name(), b"the new kargo"), ("README.md", b"docs")],
+        ) {
+            eprintln!("skipping: `tar` is not on PATH");
+            return;
+        }
+
+        let dest = tmp.path().join("unpacked");
+        fs::create_dir_all(&dest).expect("the temp dir is writable");
+
+        let binary = extract_binary(&archive, &dest).expect("the tarball contains the binary");
+
+        assert_eq!(
+            binary,
+            dest.join(binary_name()),
+            "an archive without a .zip extension goes down the tar path"
+        );
+        assert_eq!(
+            fs::read(&binary).ok().as_deref(),
+            Some(b"the new kargo".as_slice())
+        );
+    }
+
+    #[test]
+    fn extract_binary_from_a_tarball_without_the_binary_fails() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let archive = tmp.path().join("kargo-x86_64-unknown-linux-gnu.tar.gz");
+        let staging = tmp.path().join("staging");
+        fs::create_dir_all(&staging).expect("the temp dir is writable");
+        if !write_tarball(&archive, &staging, &[("README.md", b"docs")]) {
+            eprintln!("skipping: `tar` is not on PATH");
+            return;
+        }
+
+        let dest = tmp.path().join("unpacked");
+        fs::create_dir_all(&dest).expect("the temp dir is writable");
+
+        let err = extract_binary(&archive, &dest)
+            .expect_err("an archive with no kargo binary cannot be installed");
+        assert!(
+            err.to_string().contains(binary_name()),
+            "the message names what it looked for: {err}"
+        );
+    }
+
+    #[test]
+    fn extract_binary_from_a_tarball_that_is_not_one_fails() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let archive = tmp.path().join("kargo-x86_64-unknown-linux-gnu.tar.gz");
+        fs::write(&archive, b"not a tarball").expect("the temp file is writable");
+        let dest = tmp.path().join("unpacked");
+        fs::create_dir_all(&dest).expect("the temp dir is writable");
+
+        let err = extract_binary(&archive, &dest).expect_err("tar cannot extract arbitrary bytes");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("tar"),
+            "a failed extraction should say tar was involved: {msg}"
+        );
+    }
+
+    #[test]
+    fn extract_binary_from_a_zip_writes_explicit_directory_entries() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let archive = tmp.path().join("kargo-x86_64-pc-windows-msvc.zip");
+        {
+            use std::io::Write;
+            let file = fs::File::create(&archive).expect("the temp file is writable");
+            let mut zip = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default();
+            zip.add_directory("docs/", options)
+                .expect("a directory entry can be added");
+            zip.start_file(binary_name(), options)
+                .expect("a zip entry can be started");
+            zip.write_all(b"the new kargo")
+                .expect("a zip entry can be written");
+            zip.finish().expect("the zip can be finalised");
+        }
+        let dest = tmp.path().join("unpacked");
+        fs::create_dir_all(&dest).expect("the temp dir is writable");
+
+        extract_binary(&archive, &dest).expect("the zip contains the binary");
+
+        assert!(
+            dest.join("docs").is_dir(),
+            "a directory entry is created as a directory, not as an empty file"
+        );
+    }
+
+    #[test]
+    fn replace_binary_restores_the_original_when_the_install_fails() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let current = tmp.path().join("kargo-current");
+        fs::write(&current, b"old version").expect("the temp file is writable");
+        // A directory cannot be copied over a file, so the copy fails after
+        // the rename has already moved the running binary aside.
+        let new = tmp.path().join("kargo-new");
+        fs::create_dir(&new).expect("the temp dir is writable");
+
+        let err = replace_binary(&new, &current)
+            .expect_err("copying a directory over the binary cannot succeed");
+
+        assert!(
+            err.to_string().contains("Failed to install new binary"),
+            "the message names the step that failed: {err}"
+        );
+        assert_eq!(
+            fs::read(&current).ok().as_deref(),
+            Some(b"old version".as_slice()),
+            "a failed install has to roll the previous binary back, or the tool \
+             has deleted itself"
+        );
+    }
+
+    #[test]
+    fn replace_binary_overwrites_a_stale_backup() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let current = tmp.path().join("kargo-current");
+        let new = tmp.path().join("kargo-new");
+        fs::write(&current, b"old version").expect("the temp file is writable");
+        fs::write(&new, b"new version").expect("the temp file is writable");
+        // Left behind by an earlier interrupted update.
+        fs::write(current.with_extension("old"), b"ancient version")
+            .expect("the temp file is writable");
+
+        replace_binary(&new, &current).expect("a stale backup does not block an update");
+
+        assert_eq!(
+            fs::read(&current).ok().as_deref(),
+            Some(b"new version".as_slice())
+        );
+        assert!(
+            !current.with_extension("old").exists(),
+            "the stale backup is cleaned up along with the new one"
+        );
+    }
+
+    // `fetch_checksums` is private and is the last thing between a downloaded
+    // archive and the running executable, so a failure here has to stay a
+    // failure rather than degrade to an unverified install.
+    #[tokio::test]
+    async fn fetch_checksums_returns_the_published_sums() {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path("/sha256sums.txt"))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_string(sums()))
+            .mount(&server)
+            .await;
+
+        let body = fetch_checksums(&format!("{}/sha256sums.txt", server.uri()))
+            .await
+            .expect("a 200 is a successful fetch");
+
+        assert_eq!(body, sums());
+    }
+
+    #[tokio::test]
+    async fn fetch_checksums_refuses_an_error_status() {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .respond_with(wiremock::ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+
+        let url = format!("{}/sha256sums.txt", server.uri());
+        let err = fetch_checksums(&url)
+            .await
+            .expect_err("a missing checksum file cannot be treated as an empty one");
+
+        let msg = err.to_string();
+        assert!(
+            msg.contains("404") && msg.contains(CHECKSUMS_ASSET),
+            "the message names the status and the file: {msg}"
+        );
+    }
+
+    #[tokio::test]
+    async fn fetch_checksums_refuses_an_unreachable_host() {
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("an ephemeral port");
+            listener.local_addr().expect("the bound address").port()
+        };
+
+        let err = fetch_checksums(&format!("http://127.0.0.1:{port}/sha256sums.txt"))
+            .await
+            .expect_err("there is nothing listening");
+
+        assert!(
+            err.to_string().contains("Cannot fetch"),
+            "an unverifiable download is an integrity failure: {err}"
         );
     }
 }

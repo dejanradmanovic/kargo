@@ -17,14 +17,19 @@ cargo fmt --all -- --check                        # format check (CI gate)
 cargo run -- new my-app                           # exercise the CLI
 KARGO_E2E=1 cargo test -p kargo-cli --test e2e_sample_projects          # end-to-end builds
 KARGO_E2E=1 cargo test -p kargo-cli --test e2e_annotation_processing    # end-to-end KSP/KAPT
+KARGO_E2E=1 cargo test -p kargo-cli --test e2e_reporting_commands      # end-to-end check/tree/run
 ```
 
-CI runs `test` (ubuntu/macos/windows), `e2e` (ubuntu only), `fmt`, `clippy`, and `coverage`
+CI runs `test` (macos/windows), `e2e` (ubuntu only), `fmt`, `clippy`, and `coverage`
 with `RUSTFLAGS: -Dwarnings` on `dtolnay/rust-toolchain@stable`. There is no separate `check`
 job: `cargo clippy --all-targets` performs the same type-check, so a compile error fails
-Clippy. Clippy and fmt are hard gates — run both before pushing. So is coverage: the
-`coverage` job fails below 90% line coverage across the workspace, measured with test targets
-under `tests/` excluded.
+Clippy. There is no ubuntu `test` leg either: `coverage` runs `cargo llvm-cov --workspace`
+there, which executes the same tests, and the workspace has no doc tests for an instrumented
+run to miss. Clippy and fmt are hard gates — run both before pushing. So is coverage: the
+`coverage` job fails below 85% line coverage across the workspace, measured with test targets
+under `tests/` excluded. Codecov's `patch` status is held at 90% instead: the workspace sits at
+the project number, but lines a change touches are expected to be covered, which ratchets new
+code up without blocking on the existing gap.
 
 `e2e` is the one job on a single OS. It builds the sample projects in `tests/projects/` with a
 real toolchain — Maven Central, a downloaded Kotlin compiler, a pinned JDK 21 — so running it

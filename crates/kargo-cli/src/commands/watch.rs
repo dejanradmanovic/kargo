@@ -184,3 +184,253 @@ fn is_relevant_event(event: &notify::Event) -> bool {
         ) || name == "Kargo.toml"
     })
 }
+
+// `collect_watch_paths` and `is_relevant_event` are private, and they decide
+// what a `kargo watch` session reacts to, so the tests live here.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notify::event::{AccessKind, CreateKind, ModifyKind, RemoveKind};
+    use notify::{Event, EventKind};
+
+    fn event(kind: EventKind, paths: &[&str]) -> Event {
+        Event {
+            kind,
+            paths: paths.iter().map(PathBuf::from).collect(),
+            ..Event::default()
+        }
+    }
+
+    fn modified(paths: &[&str]) -> Event {
+        event(EventKind::Modify(ModifyKind::Any), paths)
+    }
+
+    /// A single-JVM-target project in the `src/main/kotlin` layout, with the
+    /// directories actually created, since the collector only keeps paths that
+    /// exist on disk.
+    fn jvm_project() -> tempfile::TempDir {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        std::fs::write(
+            tmp.path().join("Kargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n\n[targets.jvm]\njava-target = \"21\"\n",
+        )
+        .expect("the temp file is writable");
+        for dir in ["src/main/kotlin", "src/main/resources", "src/test/kotlin"] {
+            std::fs::create_dir_all(tmp.path().join(dir)).expect("the temp dir is writable");
+        }
+        tmp
+    }
+
+    // -- is_relevant_event -------------------------------------------------
+
+    #[test]
+    fn a_modified_kotlin_source_is_relevant() {
+        assert!(is_relevant_event(&modified(&["src/main/kotlin/Main.kt"])));
+    }
+
+    #[test]
+    fn creates_and_removes_are_relevant_too() {
+        assert!(is_relevant_event(&event(
+            EventKind::Create(CreateKind::File),
+            &["src/main/kotlin/New.kt"]
+        )));
+        assert!(is_relevant_event(&event(
+            EventKind::Remove(RemoveKind::File),
+            &["src/main/kotlin/Gone.kt"]
+        )));
+    }
+
+    #[test]
+    fn an_access_event_is_ignored() {
+        assert!(
+            !is_relevant_event(&event(
+                EventKind::Access(AccessKind::Any),
+                &["src/main/kotlin/Main.kt"]
+            )),
+            "reading a file is not a change, and editors read constantly"
+        );
+    }
+
+    #[test]
+    fn every_source_extension_the_project_compiles_is_relevant() {
+        for ext in [
+            "kt",
+            "java",
+            "toml",
+            "properties",
+            "xml",
+            "json",
+            "yaml",
+            "yml",
+        ] {
+            let path = format!("src/main/kotlin/File.{ext}");
+            assert!(
+                is_relevant_event(&modified(&[&path])),
+                "`.{ext}` affects the build, so a change to it should rebuild"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unrelated_extension_is_ignored() {
+        assert!(!is_relevant_event(&modified(&["docs/guide.md"])));
+        assert!(!is_relevant_event(&modified(&["assets/logo.png"])));
+    }
+
+    #[test]
+    fn kargo_toml_is_relevant_even_though_it_is_matched_by_name() {
+        assert!(
+            is_relevant_event(&modified(&["Kargo.toml"])),
+            "the manifest drives the whole build"
+        );
+    }
+
+    #[test]
+    fn editor_scratch_files_are_ignored() {
+        assert!(
+            !is_relevant_event(&modified(&["src/main/kotlin/.Main.kt.swp"])),
+            "a dotfile is an editor's business, not a source change"
+        );
+        assert!(
+            !is_relevant_event(&modified(&["src/main/kotlin/Main.kt~"])),
+            "a tilde file is a backup"
+        );
+        assert!(
+            !is_relevant_event(&modified(&["src/main/kotlin/Main.kt.swp"])),
+            "a .swp file is vim's lock, written on every keystroke"
+        );
+    }
+
+    #[test]
+    fn output_directories_are_ignored() {
+        for path in [
+            "build/classes/Main.class.kt",
+            "target/debug/thing.kt",
+            ".kargo/dependencies/lib.xml",
+        ] {
+            assert!(
+                !is_relevant_event(&modified(&[path])),
+                "{path} is output, and reacting to it would rebuild forever"
+            );
+        }
+    }
+
+    #[test]
+    fn a_nested_output_directory_is_still_ignored() {
+        assert!(
+            !is_relevant_event(&modified(&["src/main/kotlin/build/Generated.kt"])),
+            "the check is on any path component, not just the first"
+        );
+    }
+
+    #[test]
+    fn an_event_with_no_paths_is_ignored() {
+        assert!(!is_relevant_event(&modified(&[])));
+    }
+
+    #[test]
+    fn one_relevant_path_among_several_is_enough() {
+        assert!(
+            is_relevant_event(&modified(&["docs/guide.md", "src/main/kotlin/Main.kt"])),
+            "a rename reports both paths, and only one of them has to matter"
+        );
+    }
+
+    // -- collect_watch_paths -----------------------------------------------
+
+    #[test]
+    fn the_manifest_and_the_source_directories_are_watched() {
+        let tmp = jvm_project();
+        let paths = collect_watch_paths(tmp.path()).expect("the project is valid");
+
+        assert!(
+            paths.contains(&tmp.path().join("Kargo.toml")),
+            "a manifest change has to retrigger discovery: {paths:?}"
+        );
+        assert!(
+            paths.iter().any(|p| p.ends_with("main/kotlin")),
+            "the main sources are the point of watching: {paths:?}"
+        );
+        assert!(
+            paths.iter().any(|p| p.ends_with("main/resources")),
+            "resources are packaged into the artifact: {paths:?}"
+        );
+    }
+
+    #[test]
+    fn test_sources_are_watched_as_well() {
+        let tmp = jvm_project();
+        let paths = collect_watch_paths(tmp.path()).expect("the project is valid");
+
+        assert!(
+            paths.iter().any(|p| p.ends_with("test/kotlin")),
+            "`kargo watch` runs the build, which compiles tests too: {paths:?}"
+        );
+    }
+
+    #[test]
+    fn directories_that_do_not_exist_are_not_watched() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        std::fs::write(
+            tmp.path().join("Kargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n\n[targets.jvm]\n",
+        )
+        .expect("the temp file is writable");
+
+        let paths =
+            collect_watch_paths(tmp.path()).expect("a project with no sources yet is valid");
+
+        assert_eq!(
+            paths,
+            vec![tmp.path().join("Kargo.toml")],
+            "watching a path that does not exist fails the watcher, so only \
+             existing directories are collected"
+        );
+    }
+
+    #[test]
+    fn the_collected_paths_are_sorted_and_deduplicated() {
+        let tmp = jvm_project();
+        let paths = collect_watch_paths(tmp.path()).expect("the project is valid");
+
+        let mut sorted = paths.clone();
+        sorted.sort();
+        assert_eq!(
+            paths, sorted,
+            "the list is sorted before pruning: {paths:?}"
+        );
+
+        let mut deduped = paths.clone();
+        deduped.dedup();
+        assert_eq!(paths, deduped, "a directory is watched once: {paths:?}");
+    }
+
+    #[test]
+    fn a_directory_inside_another_watched_one_is_pruned() {
+        let tmp = jvm_project();
+        // `notify` watches recursively, so watching both a parent and its child
+        // delivers every event twice.
+        let paths = collect_watch_paths(tmp.path()).expect("the project is valid");
+
+        for (i, parent) in paths.iter().enumerate() {
+            for child in paths.iter().skip(i + 1) {
+                assert!(
+                    !child.starts_with(parent),
+                    "{} is inside {}, so it is already covered recursively",
+                    child.display(),
+                    parent.display()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_project_without_a_manifest_is_an_error() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        assert!(
+            collect_watch_paths(tmp.path()).is_err(),
+            "there is nothing to watch and nothing to build"
+        );
+    }
+}

@@ -1967,4 +1967,83 @@ mod tests {
             },
         ]);
     }
+
+    // -- copy_dir_contents -------------------------------------------------
+
+    #[test]
+    fn copying_a_directory_brings_its_nested_files() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let src = tmp.path().join("resources");
+        let dst = tmp.path().join("out");
+        write(&src.join("top.txt"), "top");
+        write(&src.join("nested").join("deep").join("inner.txt"), "inner");
+        std::fs::create_dir_all(&dst).expect("the temp dir is writable");
+
+        copy_dir_contents(&src, &dst);
+
+        assert_eq!(
+            std::fs::read_to_string(dst.join("top.txt")).ok().as_deref(),
+            Some("top")
+        );
+        assert_eq!(
+            std::fs::read_to_string(dst.join("nested").join("deep").join("inner.txt"))
+                .ok()
+                .as_deref(),
+            Some("inner"),
+            "resources are packaged with their directory structure, which is \
+             how they are looked up on the classpath"
+        );
+    }
+
+    #[test]
+    fn copying_overwrites_a_file_already_at_the_destination() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let src = tmp.path().join("resources");
+        let dst = tmp.path().join("out");
+        write(&src.join("config.properties"), "new");
+        write(&dst.join("config.properties"), "stale");
+
+        copy_dir_contents(&src, &dst);
+
+        assert_eq!(
+            std::fs::read_to_string(dst.join("config.properties"))
+                .ok()
+                .as_deref(),
+            Some("new"),
+            "a stale copy from an earlier build must not win"
+        );
+    }
+
+    #[test]
+    fn copying_a_directory_that_does_not_exist_is_a_no_op() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let dst = tmp.path().join("out");
+        std::fs::create_dir_all(&dst).expect("the temp dir is writable");
+
+        copy_dir_contents(&tmp.path().join("absent"), &dst);
+
+        assert!(
+            std::fs::read_dir(&dst)
+                .expect("the destination still exists")
+                .next()
+                .is_none(),
+            "a project with no resources directory is the common case, not an error"
+        );
+    }
+
+    #[test]
+    fn copying_an_empty_directory_creates_nothing() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let src = tmp.path().join("resources");
+        let dst = tmp.path().join("out");
+        std::fs::create_dir_all(&src).expect("the temp dir is writable");
+        std::fs::create_dir_all(&dst).expect("the temp dir is writable");
+
+        copy_dir_contents(&src, &dst);
+
+        assert!(std::fs::read_dir(&dst)
+            .expect("the destination still exists")
+            .next()
+            .is_none());
+    }
 }

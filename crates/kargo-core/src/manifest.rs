@@ -212,21 +212,94 @@ pub struct CatalogConfig {
 
 /// A library entry in the version catalog.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(from = "WireCatalogLibrary")]
 pub struct CatalogLibrary {
     pub group: String,
     pub artifact: String,
-    #[serde(default, rename = "version.ref")]
     pub version_ref: Option<String>,
-    #[serde(default)]
     pub version: Option<String>,
 }
 
 /// A plugin entry in the version catalog.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(from = "WireCatalogPlugin")]
 pub struct CatalogPlugin {
     pub id: String,
-    #[serde(default, rename = "version.ref")]
     pub version_ref: Option<String>,
+}
+
+/// Either `version = "1.2.3"` or `version.ref = "name"`.
+///
+/// A dotted key inside an inline table is a nested table to TOML, so the form
+/// the manifest reference documents --
+/// `{ group = "…", artifact = "…", version.ref = "ktor" }` -- arrives here as
+/// a map. Deserializing it straight into `Option<String>` failed with
+/// "invalid type: map, expected a string", which is what a user following the
+/// docs used to get.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+enum WireVersion {
+    Literal(String),
+    Ref {
+        #[serde(rename = "ref")]
+        reference: String,
+    },
+}
+
+#[derive(Deserialize)]
+struct WireCatalogLibrary {
+    group: String,
+    artifact: String,
+    /// The quoted spelling, `"version.ref" = "name"`, which reaches serde as
+    /// one literal key rather than a nested table.
+    #[serde(default, rename = "version.ref")]
+    version_ref: Option<String>,
+    #[serde(default)]
+    version: Option<WireVersion>,
+}
+
+#[derive(Deserialize)]
+struct WireCatalogPlugin {
+    id: String,
+    #[serde(default, rename = "version.ref")]
+    version_ref: Option<String>,
+    #[serde(default)]
+    version: Option<WireVersion>,
+}
+
+/// Split a wire `version` into a literal and a reference, keeping an
+/// already-parsed `"version.ref"` key if there was one.
+fn split_version(
+    version: Option<WireVersion>,
+    version_ref: Option<String>,
+) -> (Option<String>, Option<String>) {
+    match version {
+        Some(WireVersion::Literal(v)) => (Some(v), version_ref),
+        Some(WireVersion::Ref { reference }) => (None, Some(reference)),
+        None => (None, version_ref),
+    }
+}
+
+impl From<WireCatalogLibrary> for CatalogLibrary {
+    fn from(wire: WireCatalogLibrary) -> Self {
+        let (version, version_ref) = split_version(wire.version, wire.version_ref);
+        Self {
+            group: wire.group,
+            artifact: wire.artifact,
+            version_ref,
+            version,
+        }
+    }
+}
+
+impl From<WireCatalogPlugin> for CatalogPlugin {
+    fn from(wire: WireCatalogPlugin) -> Self {
+        let (_, version_ref) = split_version(wire.version, wire.version_ref);
+        Self {
+            id: wire.id,
+            version_ref,
+        }
+    }
 }
 
 /// Test configuration from `[test]`.
