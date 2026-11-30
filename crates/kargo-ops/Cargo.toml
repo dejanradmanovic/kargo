@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [lints]
 workspace = true
@@ -15,8 +16,6 @@ kargo-util.workspace = true
 kargo-resolver.workspace = true
 kargo-maven.workspace = true
 kargo-compiler.workspace = true
-kargo-plugin.workspace = true
-kargo-lint.workspace = true
 kargo-toolchain.workspace = true
 tokio.workspace = true
 serde.workspace = true

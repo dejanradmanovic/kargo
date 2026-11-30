@@ -20,6 +20,14 @@ rust-version = "1.91"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/dejanradmanovic/kargo"
 
+[workspace.lints.cargo]
+# `[workspace.dependencies]` is this repo's version registry, so an entry with
+# no consumer yet is correct there: `rhai` and `tree-sitter` are pinned for the
+# lint and plugin engines, and `kargo-lint`/`kargo-plugin` for the day
+# `kargo-ops` wires them in. `unused_dependencies` stays on, so an individual
+# crate declaring a dependency it does not use is still an error.
+unused_workspace_dependencies = "allow"
+
 [workspace.lints.rust]
 missing_docs = "warn"
 
