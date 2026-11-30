@@ -147,7 +147,44 @@ mod tests {
     use std::os::raw::c_int;
 
     use super::*;
-    use crate::ops_test::fixture::{build_result, session};
+
+    #[test]
+    fn running_without_a_launcher_or_an_entry_point_fails_through_the_dispatch() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+
+        let err = run(&session, &unit(vec![], vec![]))
+            .expect_err("with no launcher and no entry point there is nothing to run");
+
+        assert!(
+            format!("{err:?}").contains("fun main()"),
+            "the dispatch has to fall through to the entry-point path and say so, got: {err:?}"
+        );
+    }
+
+    #[test]
+    fn a_filter_matching_no_entry_point_says_so_rather_than_reporting_success() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let source = tmp.path().join("src").join("test").join("kotlin").join("AppTest.kt");
+        if let Some(parent) = source.parent() {
+            std::fs::create_dir_all(parent).expect("the temp dir is writable");
+        }
+        std::fs::write(&source, "package com.example\n\nfun main() {}\n").expect("the temp dir is writable");
+
+        let build = build_result(tmp.path(), vec![]);
+        let mut session = session(tmp.path(), &build);
+        session.filter = Some("NoSuchTest");
+
+        let err = run_each_main(&session, &unit(vec![], vec![source]), "cp")
+            .expect_err("a filter that matches nothing has run no tests");
+
+        assert!(
+            format!("{err:?}").contains("filter"),
+            "silently reporting success would hide a typo in the filter, got: {err:?}"
+        );
+    }
+    use crate::ops_test::tests::fixture::{build_result, session};
 
     fn unit(classpath: Vec<PathBuf>, sources: Vec<PathBuf>) -> kargo_compiler::unit::CompilationUnit {
         kargo_compiler::unit::CompilationUnit {

@@ -155,7 +155,48 @@ fn invoke_compiler(session: &Session<'_>, unit: &CompilationUnit) -> miette::Res
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ops_test::fixture::{build_result, session};
+
+    #[test]
+    fn the_unit_carries_the_profiles_compiler_arguments() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let mut build = build_result(tmp.path(), vec![]);
+        build.manifest = kargo_core::manifest::Manifest::parse_toml(
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n\
+             [profile.dev]\ncompiler-args = [\"-Xcontext-receivers\"]\n",
+        )
+        .expect("the fixture parses");
+        let session = session(tmp.path(), &build);
+
+        let unit = assemble_unit(&session, vec![]);
+
+        assert!(
+            unit.compiler_args.contains(&"-Xcontext-receivers".to_string()),
+            "a compiler flag the profile asks for applies to the tests too, got: {:?}",
+            unit.compiler_args
+        );
+    }
+
+    #[test]
+    fn a_unit_already_marked_complete_is_not_compiled_again() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+        let unit = assemble_unit(&session, vec![]);
+
+        let fp_dir = kargo_compiler::fingerprint::storage_dir(tmp.path(), "jvm", "dev");
+        let kotlin_version = build.preflight.toolchain.version.to_string();
+        std::fs::create_dir_all(&session.test_classes_dir).expect("the temp dir is writable");
+        std::fs::write(session.test_classes_dir.join("Marker.class"), "").expect("the temp dir is writable");
+        let decision = kargo_compiler::incremental::check(&unit, &fp_dir, &kotlin_version);
+        if let kargo_compiler::incremental::IncrementalDecision::NeedsRebuild(fp) = decision {
+            kargo_compiler::incremental::mark_complete(&fp_dir, "test", &fp, &unit, &kotlin_version)
+                .expect("the fingerprint directory is writable");
+        }
+
+        // No compiler exists under the temp dir, so reaching one would fail.
+        compile_if_stale(&session, &unit).expect("an up-to-date unit is not recompiled");
+    }
+    use crate::ops_test::tests::fixture::{build_result, session};
 
     #[test]
     fn the_test_classpath_starts_at_the_main_classes() {

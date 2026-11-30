@@ -135,76 +135,142 @@ fn configured_jobs() -> u32 {
 }
 
 #[cfg(test)]
-pub(super) mod fixture {
-    //! A `Session` over a temporary directory.
-    //!
-    //! A real one needs a completed build, a toolchain and a JDK, so the
-    //! classpath and launcher logic had no way to be tested. `BuildResult`'s
-    //! fields are all public, so one can be described directly.
+mod tests {
+    pub(in crate::ops_test) mod fixture {
+        //! A `Session` over a temporary directory.
+        //!
+        //! A real one needs a completed build, a toolchain and a JDK, so the
+        //! classpath and launcher logic had no way to be tested. `BuildResult`'s
+        //! fields are all public, so one can be described directly.
 
-    use std::path::{Path, PathBuf};
+        use std::path::{Path, PathBuf};
 
-    use kargo_compiler::classpath::Classpath;
-    use kargo_compiler::source_set_discovery::DiscoveredSources;
-    use kargo_core::lockfile::Lockfile;
-    use kargo_core::manifest::Manifest;
-    use kargo_core::target::KotlinTarget;
+        use kargo_compiler::classpath::Classpath;
+        use kargo_compiler::source_set_discovery::DiscoveredSources;
+        use kargo_core::lockfile::Lockfile;
+        use kargo_core::manifest::Manifest;
+        use kargo_core::target::KotlinTarget;
 
-    use super::Session;
-    use crate::ops_build::BuildResult;
-    use crate::ops_setup::PreflightResult;
+        use super::Session;
+        use crate::ops_build::BuildResult;
+        use crate::ops_setup::PreflightResult;
 
-    pub(super) fn build_result(root: &Path, test_jars: Vec<PathBuf>) -> BuildResult {
-        let build_dir = root.join("build").join("jvm").join("dev");
-        let toolchain = kargo_toolchain::discovery::ToolchainPaths {
-            home: root.join("kotlin"),
-            version: kargo_toolchain::version::KotlinVersion::new(2, 3, 0),
-            kotlinc: root.join("kotlin").join("bin").join("kotlinc"),
-            kotlin_native: None,
-        };
+        pub(in crate::ops_test) fn build_result(root: &Path, test_jars: Vec<PathBuf>) -> BuildResult {
+            let build_dir = root.join("build").join("jvm").join("dev");
+            let toolchain = kargo_toolchain::discovery::ToolchainPaths {
+                home: root.join("kotlin"),
+                version: kargo_toolchain::version::KotlinVersion::new(2, 3, 0),
+                kotlinc: root.join("kotlin").join("bin").join("kotlinc"),
+                kotlin_native: None,
+            };
 
-        BuildResult {
-            target: KotlinTarget::Jvm,
-            profile_name: "dev".to_string(),
-            classes_dir: build_dir.join("classes"),
-            build_dir,
-            output_jar: None,
-            success: true,
-            manifest: Manifest::parse_toml("[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n")
-                .expect("the fixture parses"),
-            lockfile: Lockfile { package: vec![] },
-            preflight: PreflightResult {
-                jdk: kargo_toolchain::sdk::JdkInfo {
-                    home: root.join("jdk"),
-                    version: "21".to_string(),
+            BuildResult {
+                target: KotlinTarget::Jvm,
+                profile_name: "dev".to_string(),
+                classes_dir: build_dir.join("classes"),
+                build_dir,
+                output_jar: None,
+                success: true,
+                manifest: Manifest::parse_toml("[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n")
+                    .expect("the fixture parses"),
+                lockfile: Lockfile { package: vec![] },
+                preflight: PreflightResult {
+                    jdk: kargo_toolchain::sdk::JdkInfo {
+                        home: root.join("jdk"),
+                        version: "21".to_string(),
+                    },
+                    java_target: "21".to_string(),
+                    android_sdk: None,
+                    xcode: None,
+                    toolchain,
                 },
-                java_target: "21".to_string(),
-                android_sdk: None,
-                xcode: None,
-                toolchain,
-            },
-            classpath: Classpath {
-                compile_jars: vec![],
-                test_jars,
-                processor_jars: vec![],
-                ksp_jars: vec![],
-                kapt_jars: vec![],
-            },
-            discovered: DiscoveredSources {
-                main_sources: vec![],
-                test_sources: vec![],
-            },
+                classpath: Classpath {
+                    compile_jars: vec![],
+                    test_jars,
+                    processor_jars: vec![],
+                    ksp_jars: vec![],
+                    kapt_jars: vec![],
+                },
+                discovered: DiscoveredSources {
+                    main_sources: vec![],
+                    test_sources: vec![],
+                },
+            }
+        }
+
+        pub(in crate::ops_test) fn session<'a>(root: &'a Path, build: &'a BuildResult) -> Session<'a> {
+            Session {
+                build,
+                project_dir: root,
+                test_classes_dir: build.build_dir.join("test-classes"),
+                junit_standalone: None,
+                filter: None,
+                jobs: 1,
+            }
         }
     }
 
-    pub(super) fn session<'a>(root: &'a Path, build: &'a BuildResult) -> Session<'a> {
-        Session {
-            build,
-            project_dir: root,
-            test_classes_dir: build.build_dir.join("test-classes"),
-            junit_standalone: None,
-            filter: None,
-            jobs: 1,
-        }
+    use self::fixture::{build_result, session};
+    use super::*;
+
+    #[test]
+    fn the_test_source_directories_come_from_every_test_source_set() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let mut build = build_result(tmp.path(), vec![]);
+        let common = tmp.path().join("src").join("commonTest").join("kotlin");
+        let jvm = tmp.path().join("src").join("jvmTest").join("kotlin");
+        build.discovered.test_sources = vec![
+            kargo_core::source_set::SourceSet {
+                name: "commonTest".into(),
+                kotlin_dirs: vec![common.clone()],
+                resource_dirs: vec![],
+                depends_on: std::collections::BTreeSet::new(),
+            },
+            kargo_core::source_set::SourceSet {
+                name: "jvmTest".into(),
+                kotlin_dirs: vec![jvm.clone()],
+                resource_dirs: vec![],
+                depends_on: std::collections::BTreeSet::new(),
+            },
+        ];
+
+        assert_eq!(
+            test_kotlin_dirs(&build),
+            vec![common, jvm],
+            "a KMP project's tests live in several source sets and all of them run"
+        );
+    }
+
+    #[test]
+    fn a_project_with_no_test_source_sets_has_no_test_directories() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+
+        assert!(
+            test_kotlin_dirs(&build).is_empty(),
+            "with nowhere to look for tests the run reports that and stops"
+        );
+    }
+
+    #[test]
+    fn the_job_count_is_always_usable() {
+        assert!(
+            configured_jobs() > 0,
+            "a zero job count would stop the compiler doing anything, so the fallback has to be real"
+        );
+    }
+
+    #[test]
+    fn the_kotlin_library_directory_sits_under_the_toolchain_home() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+
+        assert_eq!(
+            session.kotlin_lib(),
+            build.preflight.toolchain.home.join("lib"),
+            "kotlin-test ships beside the stdlib rather than being resolved, so this is where \
+             the runtime jars are found"
+        );
     }
 }
