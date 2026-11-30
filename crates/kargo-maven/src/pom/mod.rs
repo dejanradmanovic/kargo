@@ -2,7 +2,10 @@
 //! interpolation and BOM imports.
 //!
 //! [`parse`] reads the XML; everything here operates on the result.
+//! [`effective`] is the layer above: the POM as resolution needs it, with the
+//! parent chain applied and BOM imports merged.
 
+pub mod effective;
 mod xml;
 
 use std::collections::BTreeMap;
@@ -98,6 +101,15 @@ pub struct License {
     pub name: Option<String>,
     /// `<url>` of the license text.
     pub url: Option<String>,
+}
+
+impl Dependency {
+    /// Whether this `dependencyManagement` entry imports a BOM rather than
+    /// constraining one artifact: `<scope>import</scope>` on a
+    /// `<type>pom</type>`.
+    pub fn is_bom_import(&self) -> bool {
+        self.scope.as_deref() == Some("import") && self.type_.as_deref().unwrap_or("jar") == "pom"
+    }
 }
 
 impl Pom {
@@ -202,23 +214,34 @@ impl Pom {
         if self.version.is_none() {
             self.version = parent.effective_version().map(|s| s.to_string());
         }
-        for dm in &parent.dependency_management {
-            let dominated = self
-                .dependency_management
-                .iter()
-                .any(|d| d.group_id == dm.group_id && d.artifact_id == dm.artifact_id);
-            if !dominated {
-                self.dependency_management.push(dm.clone());
+        self.absorb_management(&parent.dependency_management);
+    }
+
+    /// Adopt `dependencyManagement` entries this POM does not already
+    /// constrain. The nearer declaration wins, so an existing entry is kept
+    /// rather than replaced -- which is the rule for both of the places
+    /// entries arrive from, an inherited parent and an imported BOM.
+    pub fn absorb_management<'d>(&mut self, entries: impl IntoIterator<Item = &'d Dependency>) {
+        for entry in entries {
+            if self.managed(&entry.group_id, &entry.artifact_id).is_none() {
+                self.dependency_management.push(entry.clone());
             }
         }
     }
 
-    /// Look up a version from dependency management for a given group:artifact.
-    pub fn managed_version(&self, group_id: &str, artifact_id: &str) -> Option<&str> {
+    /// The `dependencyManagement` entry constraining a `group:artifact`.
+    ///
+    /// An entry can supply a scope as well as a version, and a caller reading
+    /// only the version puts test-scoped artifacts on the compile classpath.
+    pub fn managed(&self, group_id: &str, artifact_id: &str) -> Option<&Dependency> {
         self.dependency_management
             .iter()
             .find(|d| d.group_id == group_id && d.artifact_id == artifact_id)
-            .and_then(|d| d.version.as_deref())
+    }
+
+    /// Look up a version from dependency management for a given group:artifact.
+    pub fn managed_version(&self, group_id: &str, artifact_id: &str) -> Option<&str> {
+        self.managed(group_id, artifact_id)?.version.as_deref()
     }
 
     /// Return BOM imports from dependency management
@@ -226,7 +249,7 @@ impl Pom {
     pub fn bom_imports(&self) -> Vec<&Dependency> {
         self.dependency_management
             .iter()
-            .filter(|d| d.scope.as_deref() == Some("import") && d.type_.as_deref().unwrap_or("jar") == "pom")
+            .filter(|d| d.is_bom_import())
             .collect()
     }
 }

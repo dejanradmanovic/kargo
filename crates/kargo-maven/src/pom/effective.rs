@@ -1,0 +1,233 @@
+//! The effective POM: a published POM with its parent chain applied, its
+//! properties interpolated and its BOM imports merged.
+//!
+//! A POM as published is rarely enough to resolve from. Most of the ecosystem
+//! declares a dependency's version once, in a parent POM's
+//! `<dependencyManagement>` or in an imported BOM, and leaves it off the
+//! dependency itself -- so reading a POM alone finds no version and drops the
+//! dependency.
+//!
+//! Assembling it needs the network, which is why this sits here rather than
+//! beside [`Pom`](crate::pom::Pom): the parent of a parent is another fetch.
+
+use std::collections::{HashSet, VecDeque};
+
+use reqwest::Client;
+
+use crate::cache::LocalCache;
+use crate::pom::Pom;
+use crate::repository::Repository;
+
+/// How far up a parent chain to follow. Real chains are two or three links;
+/// the cap is only there so a POM whose parent is itself cannot spin.
+const MAX_PARENT_DEPTH: usize = 32;
+
+/// How many BOMs to import for one POM. An import can import further BOMs, so
+/// the same bound applies for the same reason.
+const MAX_IMPORTS: usize = 64;
+
+/// `(group, artifact, version)` of a POM to fetch.
+type Coordinate = (String, String, String);
+
+/// Where POMs come from: the repositories to search, in order, fronted by the
+/// local cache.
+pub struct Source<'a> {
+    client: &'a Client,
+    repos: &'a [Repository],
+    cache: &'a LocalCache,
+}
+
+impl<'a> Source<'a> {
+    /// Read POMs from `repos`, caching them in `cache`.
+    pub fn new(client: &'a Client, repos: &'a [Repository], cache: &'a LocalCache) -> Self {
+        Self { client, repos, cache }
+    }
+
+    /// Fetch a POM as published, from the first repository that has it.
+    ///
+    /// `Ok(None)` means no repository had it, which is a miss rather than a
+    /// failure: a caller resolving a parent or a BOM carries on without it.
+    pub async fn raw(&self, group: &str, artifact: &str, version: &str) -> miette::Result<Option<Pom>> {
+        if let Some(pom) = self.cache.get_pom(group, artifact, version) {
+            return Ok(Some(pom));
+        }
+
+        for repo in self.repos {
+            if let Some(pom) = self
+                .cache
+                .fetch_pom(self.client, repo, group, artifact, version)
+                .await?
+            {
+                return Ok(Some(pom));
+            }
+        }
+
+        Ok(None)
+    }
+
+    /// Fetch a POM and make it effective: parent chain applied, properties
+    /// interpolated, imported BOMs' managed versions merged in.
+    ///
+    /// This is what resolution should read; [`Source::raw`] is the file as
+    /// published.
+    pub async fn resolve(&self, group: &str, artifact: &str, version: &str) -> miette::Result<Option<Pom>> {
+        let Some(mut pom) = self.lineage(group, artifact, version).await? else {
+            return Ok(None);
+        };
+        self.merge_imports(&mut pom).await?;
+        Ok(Some(pom))
+    }
+
+    /// A POM with its ancestors' properties and managed versions folded in and
+    /// its `${...}` references resolved.
+    ///
+    /// Interpolation runs once, at the end: a managed version written as
+    /// `${netty.version}` in a parent is only resolvable after that parent's
+    /// properties have arrived.
+    async fn lineage(&self, group: &str, artifact: &str, version: &str) -> miette::Result<Option<Pom>> {
+        let Some(mut pom) = self.raw(group, artifact, version).await? else {
+            return Ok(None);
+        };
+
+        for ancestor in self.ancestors(&pom).await? {
+            pom.apply_parent(&ancestor);
+        }
+        pom.resolve_properties();
+        Ok(Some(pom))
+    }
+
+    /// The parent chain, nearest first, which is the order inheritance has to
+    /// be applied in for the nearer declaration to win.
+    ///
+    /// A link that no repository has ends the chain with a warning rather than
+    /// failing the resolution: what it would have contributed is missing, and
+    /// the dependencies that needed it are reported where they are dropped.
+    async fn ancestors(&self, pom: &Pom) -> miette::Result<Vec<Pom>> {
+        let mut chain = Vec::new();
+        let mut next = pom.parent.clone();
+
+        while let Some(parent) = next {
+            if chain.len() >= MAX_PARENT_DEPTH {
+                tracing::warn!(
+                    "parent chain deeper than {MAX_PARENT_DEPTH} POMs at {}:{}; stopping",
+                    parent.group_id,
+                    parent.artifact_id
+                );
+                break;
+            }
+            let Some(ancestor) = self.raw(&parent.group_id, &parent.artifact_id, &parent.version).await? else {
+                tracing::warn!(
+                    "parent POM {}:{}:{} not found in any repository; \
+                     versions it manages will be missing",
+                    parent.group_id,
+                    parent.artifact_id,
+                    parent.version
+                );
+                break;
+            };
+            next = ancestor.parent.clone();
+            chain.push(ancestor);
+        }
+
+        Ok(chain)
+    }
+
+    /// Merge the managed versions of every imported BOM into `pom`.
+    ///
+    /// An import is weaker than what the POM and its ancestors already
+    /// constrain, and a BOM reached through another BOM is weaker again, so a
+    /// breadth-first queue with [`Pom::absorb_management`] gives Maven's
+    /// precedence without a second pass.
+    async fn merge_imports(&self, pom: &mut Pom) -> miette::Result<()> {
+        let mut seen: HashSet<Coordinate> = HashSet::new();
+        let mut pending: VecDeque<Coordinate> = imports(pom).into_iter().collect();
+
+        while let Some(coordinate) = pending.pop_front() {
+            if seen.len() >= MAX_IMPORTS {
+                tracing::warn!("more than {MAX_IMPORTS} BOM imports in one POM; stopping");
+                break;
+            }
+            if !seen.insert(coordinate.clone()) {
+                continue;
+            }
+
+            let (group, artifact, version) = coordinate;
+            let Some(bom) = self.lineage(&group, &artifact, &version).await? else {
+                tracing::warn!(
+                    "imported BOM {group}:{artifact}:{version} not found in any repository; \
+                     versions it manages will be missing"
+                );
+                continue;
+            };
+            pending.extend(imports(&bom));
+            pom.absorb_management(bom.dependency_management.iter().filter(|d| !d.is_bom_import()));
+        }
+
+        Ok(())
+    }
+}
+
+/// The coordinates of the BOMs a POM imports.
+///
+/// An import with no version is dropped: there is nothing to fetch, and the
+/// POM that declared it is the only place that could have said which release.
+fn imports(pom: &Pom) -> Vec<Coordinate> {
+    pom.bom_imports()
+        .iter()
+        .filter_map(|d| {
+            let version = d.version.as_deref().filter(|v| !v.is_empty())?;
+            Some((d.group_id.clone(), d.artifact_id.clone(), version.to_string()))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{imports, Pom};
+    use crate::pom::Dependency;
+
+    fn managed(group: &str, artifact: &str, version: Option<&str>, scope: Option<&str>) -> Dependency {
+        Dependency {
+            group_id: group.to_string(),
+            artifact_id: artifact.to_string(),
+            version: version.map(str::to_string),
+            scope: scope.map(str::to_string),
+            type_: scope.map(|_| "pom".to_string()),
+            ..Dependency::default()
+        }
+    }
+
+    #[test]
+    fn only_import_entries_count_as_imports() {
+        let pom = Pom {
+            dependency_management: vec![
+                managed("com.example", "bom", Some("1.0.0"), Some("import")),
+                managed("com.example", "lib", Some("2.0.0"), None),
+            ],
+            ..Pom::default()
+        };
+
+        assert_eq!(
+            imports(&pom),
+            vec![("com.example".to_string(), "bom".to_string(), "1.0.0".to_string())],
+            "a plain managed entry constrains a version; it does not name a POM to fetch"
+        );
+    }
+
+    #[test]
+    fn an_import_without_a_version_is_not_fetchable() {
+        let pom = Pom {
+            dependency_management: vec![
+                managed("com.example", "unversioned", None, Some("import")),
+                managed("com.example", "empty", Some(""), Some("import")),
+            ],
+            ..Pom::default()
+        };
+
+        assert!(
+            imports(&pom).is_empty(),
+            "guessing a BOM's version would import the wrong constraints: {:?}",
+            imports(&pom)
+        );
+    }
+}

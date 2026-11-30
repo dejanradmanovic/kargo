@@ -51,11 +51,9 @@ curl -X DELETE localhost:8080/api/tasks/<id>
 
 ## Known rough edges
 
-Two manifest entries are workarounds, both commented where they sit:
-`logback-core` because resolution drops a dependency whose version lives in a
-parent POM ([#179](https://github.com/dejanradmanovic/kargo/issues/179)), and
-the pinned `kotlin-stdlib`/`kotlin-reflect` pair because mediation otherwise
-settles them on versions that do not run together
+One manifest entry is a workaround, commented where it sits: the pinned
+`kotlin-stdlib`/`kotlin-reflect` pair, because mediation otherwise settles them
+on versions that do not run together
 ([#181](https://github.com/dejanradmanovic/kargo/issues/181)).
 
 `kargo check` fails here with `unresolved reference 'BuildConfig'`: the check
