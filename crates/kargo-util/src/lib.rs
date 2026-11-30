@@ -29,8 +29,17 @@ pub fn dirs_path() -> PathBuf {
         }
     }
 
+    home_path().join(".kargo")
+}
+
+/// Returns the user's home directory.
+///
+/// `USERPROFILE` is the Windows spelling of `HOME`. Neither being set leaves
+/// the current directory, which keeps the caller from having to decide what a
+/// machine with no home means.
+pub fn home_path() -> PathBuf {
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .unwrap_or_else(|_| ".".to_string());
-    Path::new(&home).join(".kargo")
+    Path::new(&home).to_path_buf()
 }

@@ -117,7 +117,7 @@ Last reviewed against the source tree at version **0.2.0**.
 | [`kargo migrate`](guide/from-gradle.md#automated-migration) | ⚪ | |
 | [`kargo doc`](reference/commands.md#kargo-doc) | ⚪ | |
 | [`kargo repl`](reference/commands.md#kargo-repl) / [`kargo script`](reference/commands.md#kargo-script) | ⚪ | |
-| [`kargo completions`](reference/commands.md#kargo-completions) | 🟢 | bash, zsh, fish, powershell, elvish. Static scripts; plugin subcommands are not completed. |
+| [`kargo completions`](reference/commands.md#kargo-completions) | 🟢 | bash, zsh, fish, powershell, elvish. `--install` places the script and `kargo self update` refreshes it. Static scripts; plugin subcommands are not completed. |
 | [Workspaces](guide/workspaces.md) | 🟡 | `[workspace]` parses; member builds are not orchestrated. |
 
 ## Roadmap

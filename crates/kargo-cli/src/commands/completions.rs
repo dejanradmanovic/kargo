@@ -4,6 +4,7 @@ use clap::CommandFactory;
 use clap_complete::Shell;
 use miette::Result;
 
+use kargo_ops::ops_completions::{self, Location};
 use kargo_util::errors::KargoError;
 use kargo_util::ui;
 
@@ -19,15 +20,15 @@ use crate::cli::Cli;
 /// not memory.
 const RENDER_STACK: usize = 8 * 1024 * 1024;
 
-pub fn exec(shell: Shell) -> Result<()> {
+pub fn exec(shell: Shell, install: bool) -> Result<()> {
     let script = generate(shell)?;
 
-    // Emitted line by line because `ui::data` is the only path to stdout, and a
-    // completion script is exactly the pipeable output stdout is reserved for.
-    for line in script.lines() {
-        ui::data(line);
+    if !install {
+        emit(&script);
+        return Ok(());
     }
 
+    report(&ops_completions::install(&shell.to_string(), &script)?);
     Ok(())
 }
 
@@ -52,4 +53,24 @@ fn render(shell: Shell) -> String {
 
     // The generators write UTF-8, so the lossy conversion never substitutes.
     String::from_utf8_lossy(&script).into_owned()
+}
+
+/// Write the script to stdout, a line at a time.
+///
+/// `ui::data` is the only path to stdout, and a completion script is exactly
+/// the pipeable output stdout is reserved for.
+fn emit(script: &str) {
+    for line in script.lines() {
+        ui::data(line);
+    }
+}
+
+/// Say where the script went, and what the shell still needs to load it.
+fn report(location: &Location) {
+    ui::status_success("Installed", &format!("completions to {}", location.path.display()));
+
+    if let Some(activation) = &location.activation {
+        ui::note(&format!("add this line to {}:", activation.rc_file));
+        ui::note(&format!("  {}", activation.line));
+    }
 }

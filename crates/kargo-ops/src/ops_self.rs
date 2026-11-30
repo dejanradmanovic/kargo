@@ -12,6 +12,7 @@ use kargo_toolchain::version::KotlinVersion;
 use kargo_util::fs::dir_size;
 use kargo_util::ui;
 
+use crate::ops_completions;
 use crate::ops_self_update::{self, UpdateCheck};
 
 /// `self info` is a report in full, so every line is stdout.
@@ -166,11 +167,29 @@ pub async fn cmd_update(pkg_version: &str, check_only: bool) -> Result<()> {
 
             ops_self_update::apply_update(&info).await?;
             ui::status_success("Updated", &format!("Kargo {}", info.latest));
+            refresh_completions();
             ui::note("restart your shell, or run `kargo --version` to verify");
         }
     }
 
     Ok(())
+}
+
+/// Rewrite the completion scripts `kargo completions --install` put on disk.
+///
+/// Silent when none were installed, and never fatal: the new binary is already
+/// in place by the time this runs, so a script that could not be rewritten
+/// leaves stale completions rather than a failed upgrade.
+fn refresh_completions() {
+    let Ok(kargo) = std::env::current_exe() else {
+        return;
+    };
+
+    match ops_completions::refresh(&kargo) {
+        Ok(shells) if shells.is_empty() => {}
+        Ok(shells) => ui::note(&format!("refreshed completions for {}", shells.join(", "))),
+        Err(report) => ui::status_warn("Warning", &format!("completions not refreshed: {report}")),
+    }
 }
 
 fn format_bytes(bytes: u64) -> String {

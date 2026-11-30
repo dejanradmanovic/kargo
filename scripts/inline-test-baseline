@@ -32,6 +32,9 @@ crates/kargo-ops/src/ops_build/compile.rs assemble_unit
 crates/kargo-ops/src/ops_build/mod.rs Phase
 crates/kargo-ops/src/ops_build/package.rs package_output
 crates/kargo-ops/src/ops_cache.rs format_size
+crates/kargo-ops/src/ops_completions/mod.rs reinstall
+crates/kargo-ops/src/ops_completions/record.rs mod:record
+crates/kargo-ops/src/ops_completions/shell.rs mod:shell
 crates/kargo-ops/src/ops_fetch/cached.rs is_intact
 crates/kargo-ops/src/ops_fetch/prune.rs declares_a_test_framework
 crates/kargo-ops/src/ops_fetch/verify.rs Checkable

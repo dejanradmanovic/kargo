@@ -134,7 +134,7 @@ async fn tooling(cli: &Cli) -> Option<Result<()>> {
         Command::Toolchain { action } => toolchain::exec(action).await,
         Command::SelfCmd { action } => self_::exec(action).await,
         Command::Cache { action } => cache::exec(action).await,
-        Command::Completions { shell } => completions::exec(*shell),
+        Command::Completions { shell, install } => completions::exec(*shell, *install),
         _ => return None,
     };
 
