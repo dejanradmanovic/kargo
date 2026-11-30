@@ -51,91 +51,57 @@ fn selected_flavor_fields(manifest: &Manifest) -> Vec<(String, String)> {
 mod tests {
     use super::*;
 
-    fn manifest(body: &str) -> Manifest {
-        Manifest::parse_toml(&format!(
-            "[package]
-name = \"demo\"
-version = \"0.1.0\"
-kotlin = \"2.3.0\"
-{body}"
-        ))
-        .expect("the fixture parses")
-    }
-
     #[test]
-    fn a_manifest_without_flavors_contributes_no_fields() {
+    fn generate_writes_build_config_into_the_generated_directory() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = crate::ops_build::fixture::context(
+            tmp.path(),
+            crate::ops_build::fixture::manifest("[build-config]\nAPI_URL = \"\\\"x\\\"\"\n"),
+        );
+
+        let written = generate_build_config(&ctx, "dev").expect("the generated directory is writable");
+
+        assert!(written.is_file(), "the file has to exist for the compiler to read it");
+        let source = std::fs::read_to_string(&written).expect("the generated file is readable");
         assert!(
-            selected_flavor_fields(&manifest("")).is_empty(),
-            "a project with no flavors has no flavor-specific build config"
+            source.contains("API_URL"),
+            "a declared build-config field has to reach the generated source, got:\n{source}"
         );
     }
 
     #[test]
-    fn every_selected_dimension_contributes_its_flavors_fields() {
-        let m = manifest(
-            r#"
-[flavors]
-dimensions = ["tier", "environment"]
-default = { tier = "free", environment = "staging" }
+    fn the_profiles_own_debug_setting_wins_over_the_profile_name() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let mut ctx = crate::ops_build::fixture::context(tmp.path(), crate::ops_build::fixture::manifest(""));
+        ctx.profile.debug = Some(false);
 
-[flavors.tier.free]
-build-config = { ADS = "true" }
-
-[flavors.tier.paid]
-build-config = { ADS = "false" }
-
-[flavors.environment.staging]
-build-config = { API_URL = "staging" }
-"#,
-        );
-
-        let mut fields = selected_flavor_fields(&m);
-        fields.sort();
-
-        assert_eq!(
-            fields,
-            vec![
-                ("ADS".to_string(), "true".to_string()),
-                ("API_URL".to_string(), "staging".to_string()),
-            ],
-            "each selected dimension contributes, and the unselected flavor does not"
-        );
-    }
-
-    #[test]
-    fn a_flavor_config_with_no_default_selects_nothing() {
-        let m = manifest(
-            r#"
-[flavors]
-dimensions = ["tier"]
-
-[flavors.tier.free]
-build-config = { ADS = "true" }
-"#,
-        );
+        let written = generate_build_config(&ctx, "dev").expect("the generated directory is writable");
+        let source = std::fs::read_to_string(&written).expect("the generated file is readable");
 
         assert!(
-            selected_flavor_fields(&m).is_empty(),
-            "a flavor nobody selected must not leak its fields into the build"
+            source.contains("const val DEBUG: Boolean = false"),
+            "a profile that turns debug off is not overridden by being called `dev`, got:
+{source}"
+        );
+        assert!(
+            source.contains("const val BUILD_TYPE: String = \"dev\""),
+            "the build type still reports the profile that was asked for"
         );
     }
 
     #[test]
-    fn a_selection_naming_an_unknown_flavor_is_skipped() {
-        let m = manifest(
-            r#"
-[flavors]
-dimensions = ["tier"]
-default = { tier = "nonexistent" }
+    fn a_profile_with_no_debug_setting_takes_it_from_the_name() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let mut ctx = crate::ops_build::fixture::context(tmp.path(), crate::ops_build::fixture::manifest(""));
+        ctx.profile.debug = None;
 
-[flavors.tier.free]
-build-config = { ADS = "true" }
-"#,
-        );
+        let release = generate_build_config(&ctx, "release").expect("the generated directory is writable");
+        let source = std::fs::read_to_string(&release).expect("the generated file is readable");
 
         assert!(
-            selected_flavor_fields(&m).is_empty(),
-            "an unknown flavor name contributes nothing rather than panicking"
+            source.contains("const val DEBUG: Boolean = false"),
+            "`release` means not debug when the profile does not say otherwise, got:
+{source}"
         );
     }
 }

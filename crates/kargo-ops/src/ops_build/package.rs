@@ -144,6 +144,56 @@ pub(super) fn package_jar(jar: &Jar<'_>) -> miette::Result<Option<PathBuf>> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn packaging_an_uncompiled_build_reports_no_jar_rather_than_failing() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = crate::ops_build::fixture::context(tmp.path(), crate::ops_build::fixture::manifest(""));
+
+        let jar = package_output(&ctx, false).expect("nothing to package is not a failure");
+
+        assert!(
+            jar.is_none(),
+            "an up-to-date build with no previous jar has no artifact to report"
+        );
+    }
+
+    #[test]
+    fn packaging_an_uncompiled_build_finds_the_jar_a_previous_build_left() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = crate::ops_build::fixture::context(tmp.path(), crate::ops_build::fixture::manifest(""));
+        let existing = ctx.build_dir.join("output").join("demo-0.1.0.jar");
+        write(&existing, "jar");
+
+        let jar = package_output(&ctx, false).expect("nothing to package is not a failure");
+
+        assert_eq!(
+            jar,
+            Some(existing),
+            "a skipped build still has an output, or `kargo run` would not find one"
+        );
+    }
+
+    #[test]
+    fn packaging_copies_the_resources_beside_the_classes() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let mut ctx = crate::ops_build::fixture::context(tmp.path(), crate::ops_build::fixture::manifest(""));
+        let resource_root = tmp.path().join("src").join("main").join("resources");
+        write(&resource_root.join("app.properties"), "k=v");
+        ctx.discovered.main_sources = vec![kargo_core::source_set::SourceSet {
+            name: "main".into(),
+            kotlin_dirs: vec![],
+            resource_dirs: vec![resource_root],
+            depends_on: std::collections::BTreeSet::new(),
+        }];
+
+        package_output(&ctx, false).expect("nothing to package is not a failure");
+
+        assert!(
+            ctx.resources_dir.join("app.properties").is_file(),
+            "a resource that never reaches the output directory never reaches the jar"
+        );
+    }
+
     fn write(path: &Path, content: &str) {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).expect("the temp parent directory is writable");

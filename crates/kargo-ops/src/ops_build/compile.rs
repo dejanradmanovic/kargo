@@ -224,6 +224,58 @@ pub(super) fn collect_generated_sources(generated_dir: &Path) -> (Vec<PathBuf>, 
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_unit_names_the_main_source_set_and_its_output() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = crate::ops_build::fixture::context(tmp.path(), crate::ops_build::fixture::manifest(""));
+        let source = tmp.path().join("src").join("Main.kt");
+        write(&source, "fun main() {}");
+        let sources = vec![source.clone()];
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+        let phase = Phase {
+            ctx: &ctx,
+            processors: &[],
+            main_sources: &sources,
+            cache: &cache,
+            opts: &opts,
+        };
+
+        let unit = assemble_unit(phase);
+
+        assert_eq!(unit.name, "main");
+        assert!(!unit.is_test, "the main unit must not be built as a test unit");
+        assert_eq!(unit.output_dir, ctx.classes_dir);
+        assert!(
+            unit.sources.contains(&source),
+            "the sources handed to the phase have to reach the compiler"
+        );
+    }
+
+    #[test]
+    fn the_unit_compiles_the_generated_sources_alongside_the_written_ones() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = crate::ops_build::fixture::context(tmp.path(), crate::ops_build::fixture::manifest(""));
+        let generated = ctx.generated_dir.join("BuildConfig.kt");
+        write(&generated, "object BuildConfig");
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+        let phase = Phase {
+            ctx: &ctx,
+            processors: &[],
+            main_sources: &[],
+            cache: &cache,
+            opts: &opts,
+        };
+
+        let unit = assemble_unit(phase);
+
+        assert!(
+            unit.sources.contains(&generated),
+            "BuildConfig.kt is generated, and nothing references it unless it is compiled"
+        );
+    }
+
     fn write(path: &Path, content: &str) {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).expect("the temp parent directory is writable");
