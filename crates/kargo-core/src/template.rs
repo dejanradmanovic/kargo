@@ -5,9 +5,6 @@
 //! generate for a new project. Simple `{{variable}}` interpolation is performed
 //! at render time.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -21,36 +18,50 @@ use crate::defaults::{
 /// Metadata about a project template (name, description).
 #[derive(Debug, Clone, Deserialize)]
 pub struct TemplateMeta {
+    /// The name `--template` takes, e.g. `kmp`.
     pub name: String,
+    /// The one-line summary `kargo new --help` lists.
     pub description: String,
 }
 
 /// The manifest section — raw `Kargo.toml` content with `{{variable}}` placeholders.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ManifestTemplate {
+    /// The `Kargo.toml` to write, with `{{variable}}` placeholders still in
+    /// it. Interpolation happens during scaffolding.
     pub content: String,
 }
 
 /// A directory to create during project scaffolding.
 #[derive(Debug, Clone, Deserialize)]
 pub struct DirectoryEntry {
+    /// Path relative to the project root. Created even when empty, because a
+    /// source set's directory is what makes the layout discoverable.
     pub path: String,
 }
 
 /// A file to create during project scaffolding, with interpolated content.
 #[derive(Debug, Clone, Deserialize)]
 pub struct FileEntry {
+    /// Path relative to the project root, which may name directories that
+    /// `directories` does not.
     pub path: String,
+    /// The file's contents, with `{{variable}}` placeholders interpolated as
+    /// it is written.
     pub content: String,
 }
 
 /// A complete project template parsed from a TOML descriptor.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ProjectTemplate {
+    /// What the template is called and what it is for.
     pub template: TemplateMeta,
+    /// The manifest it writes.
     pub manifest: ManifestTemplate,
+    /// Directories to create, in order.
     #[serde(default)]
     pub directories: Vec<DirectoryEntry>,
+    /// Files to write, in order.
     #[serde(default)]
     pub files: Vec<FileEntry>,
 }

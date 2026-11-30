@@ -1,17 +1,21 @@
 //! Source sets: their directories and the `depends_on` chain that links them.
 
-// #131 baseline: delete once this module's public items are documented.
-#![allow(missing_docs)]
-
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 /// Represents a Kotlin source set (e.g., commonMain, jvmMain, freeMain).
 #[derive(Debug, Clone)]
 pub struct SourceSet {
+    /// The set's name, which is also its directory under `src/` and the
+    /// prefix a `depends_on` entry refers to.
     pub name: String,
+    /// The directories compiled as part of this set. More than one only when
+    /// a manifest adds to the conventional `src/<name>/kotlin`.
     pub kotlin_dirs: Vec<PathBuf>,
+    /// The directories packaged as resources.
     pub resource_dirs: Vec<PathBuf>,
+    /// The sets this one sees the declarations of, by name. Sorted, so the
+    /// compiler arguments it produces do not change between runs.
     pub depends_on: BTreeSet<String>,
 }
 
