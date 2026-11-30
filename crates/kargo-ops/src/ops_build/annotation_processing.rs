@@ -359,7 +359,238 @@ pub(super) fn collect_java_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
+
+    fn processor(kind: plugins::ProcessorKind) -> plugins::ProcessorInfo {
+        plugins::ProcessorInfo {
+            name: "p".into(),
+            group: "com.example".into(),
+            artifact: "processor".into(),
+            version: "1.0.0".into(),
+            kind,
+        }
+    }
+
+    fn ksp1() -> plugins::KspToolchain {
+        plugins::KspToolchain::Ksp1 {
+            cmdline_jar: PathBuf::from("/jars/symbol-processing-cmdline.jar"),
+            api_jar: PathBuf::from("/jars/symbol-processing-api.jar"),
+        }
+    }
+
+    fn ksp2() -> plugins::KspToolchain {
+        plugins::KspToolchain::Ksp2 {
+            aa_jar: PathBuf::from("/jars/aa.jar"),
+            api_jar: PathBuf::from("/jars/api.jar"),
+            common_deps_jar: PathBuf::from("/jars/common.jar"),
+            coroutines_jar: PathBuf::from("/jars/coroutines.jar"),
+        }
+    }
+
+    /// An `ApContext` over empty inputs, which is all the pure helpers read.
+    fn empty_ap<'a>(
+        generated_dir: &'a PathBuf,
+        cache: &'a kargo_maven::cache::LocalCache,
+        processors: &'a [plugins::ProcessorInfo],
+    ) -> plugins::ApContext<'a> {
+        plugins::ApContext {
+            processors,
+            cache,
+            sources: &[],
+            library_jars: &[],
+            processor_scope_jars: &[],
+            all_processor_jars: &[],
+            kotlin_home: Path::new("/kotlin"),
+            jdk_home: Path::new("/jdk"),
+            project_dir: Path::new("/project"),
+            generated_dir,
+        }
+    }
+
+    #[test]
+    fn declares_distinguishes_the_two_processor_kinds() {
+        let ksp = [processor(plugins::ProcessorKind::Ksp)];
+        let kapt = [processor(plugins::ProcessorKind::Kapt)];
+
+        assert!(declares(&ksp, plugins::ProcessorKind::Ksp));
+        assert!(
+            !declares(&ksp, plugins::ProcessorKind::Kapt),
+            "a KSP-only project must not take the KAPT path"
+        );
+        assert!(declares(&kapt, plugins::ProcessorKind::Kapt));
+        assert!(!declares(&kapt, plugins::ProcessorKind::Ksp));
+    }
+
+    #[test]
+    fn declares_is_false_when_nothing_is_declared() {
+        assert!(!declares(&[], plugins::ProcessorKind::Ksp));
+        assert!(!declares(&[], plugins::ProcessorKind::Kapt));
+    }
+
+    #[test]
+    fn the_ksp2_label_distinguishes_an_incremental_pass_from_a_full_one() {
+        assert_eq!(
+            ksp_label(&ksp2(), true),
+            "KSP2 annotation processing (incremental)",
+            "a reader needs to know the pass only looked at what changed"
+        );
+        assert_eq!(ksp_label(&ksp2(), false), "KSP2 annotation processing");
+    }
+
+    #[test]
+    fn the_ksp1_label_never_claims_to_be_incremental() {
+        assert_eq!(
+            ksp_label(&ksp1(), true),
+            "KSP1 annotation processing",
+            "KSP1 has no incremental mode, so the label must not imply one"
+        );
+        assert_eq!(ksp_label(&ksp1(), false), "KSP1 annotation processing");
+    }
+
+    #[test]
+    fn the_ksp1_classes_directory_sits_under_the_generated_ksp_tree() {
+        let generated = PathBuf::from("/project/build/generated");
+        let cache = kargo_maven::cache::LocalCache::new(Path::new("/project"));
+
+        assert_eq!(
+            ksp1_classes_dir(&empty_ap(&generated, &cache, &[])),
+            generated.join("ksp").join("ksp1_classes"),
+            "the scratch classes stay inside the generated tree so `clean` removes them"
+        );
+    }
+
+    #[test]
+    fn ksp1_args_declines_when_there_is_nothing_to_process() {
+        let generated = PathBuf::from("/project/build/generated");
+        let cache = kargo_maven::cache::LocalCache::new(Path::new("/project"));
+        let ap = empty_ap(&generated, &cache, &[]);
+
+        assert!(
+            ksp1_args(&ksp1(), &ap, &kargo_core::profile::Profile::dev(), &BTreeMap::new()).is_none(),
+            "with no processor jars there is no pass to run, so no argument list"
+        );
+    }
+
+    #[test]
+    fn ksp1_args_is_none_for_a_ksp2_toolchain() {
+        let generated = PathBuf::from("/project/build/generated");
+        let cache = kargo_maven::cache::LocalCache::new(Path::new("/project"));
+        let processors = [processor(plugins::ProcessorKind::Ksp)];
+        let ap = empty_ap(&generated, &cache, &processors);
+
+        assert!(
+            ksp1_args(&ksp2(), &ap, &kargo_core::profile::Profile::dev(), &BTreeMap::new()).is_none(),
+            "a KSP2 toolchain is driven standalone, not through a kotlinc plugin pass"
+        );
+    }
+
+    /// The paths a KAPT javac pass reads, rooted in a temp directory.
+    struct KaptDirs {
+        processors: Vec<plugins::ProcessorInfo>,
+        jdk_home: PathBuf,
+        generated_dir: PathBuf,
+        java_source_dir: PathBuf,
+        classes_dir: PathBuf,
+        classpath: Vec<PathBuf>,
+    }
+
+    impl KaptDirs {
+        fn under(root: &Path) -> Self {
+            Self {
+                processors: vec![processor(plugins::ProcessorKind::Kapt)],
+                jdk_home: root.join("jdk"),
+                generated_dir: root.join("generated"),
+                java_source_dir: root.join("generated").join("kapt").join("sources"),
+                classes_dir: root.join("classes"),
+                classpath: vec![root.join("dep.jar")],
+            }
+        }
+
+        fn pass(&self) -> KaptJavac<'_> {
+            KaptJavac {
+                processors: &self.processors,
+                jdk_home: &self.jdk_home,
+                generated_dir: &self.generated_dir,
+                java_source_dir: &self.java_source_dir,
+                classes_dir: &self.classes_dir,
+                classpath: &self.classpath,
+                java_target: "21",
+            }
+        }
+    }
+
+    #[test]
+    fn the_javac_arguments_put_the_classes_directory_first_on_the_classpath() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let dirs = KaptDirs::under(tmp.path());
+        let files = vec![dirs.java_source_dir.join("Generated.java")];
+
+        let args = javac_args(&dirs.pass(), &files);
+
+        let separator = if cfg!(windows) { ";" } else { ":" };
+        assert_eq!(args[0], "-classpath");
+        assert_eq!(
+            args[1],
+            format!(
+                "{}{separator}{}",
+                dirs.classes_dir.display(),
+                dirs.classpath[0].display()
+            ),
+            "the generated Java refers to the Kotlin just compiled, so the classes come first"
+        );
+    }
+
+    #[test]
+    fn the_javac_arguments_carry_the_release_and_every_source() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let dirs = KaptDirs::under(tmp.path());
+        let files = vec![
+            dirs.java_source_dir.join("One.java"),
+            dirs.java_source_dir.join("Two.java"),
+        ];
+
+        let args = javac_args(&dirs.pass(), &files);
+
+        assert_eq!(
+            args.iter().filter(|a| a.as_str() == "21").count(),
+            2,
+            "both -source and -target name the java release"
+        );
+        for file in &files {
+            assert!(
+                args.contains(&file.to_string_lossy().to_string()),
+                "every generated source has to be compiled, {} was dropped",
+                file.display()
+            );
+        }
+    }
+
+    #[test]
+    fn compile_kapt_java_reports_a_missing_javac_rather_than_failing_obscurely() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let dirs = KaptDirs::under(tmp.path());
+
+        let err = compile_kapt_java(&dirs.pass()).expect_err("there is no javac under the temp dir");
+
+        assert!(
+            format!("{err:?}").contains("javac"),
+            "the error has to name the tool that is missing, got: {err:?}"
+        );
+    }
+
+    #[test]
+    fn compile_kapt_java_does_nothing_when_the_processor_generated_no_java() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let dirs = KaptDirs::under(tmp.path());
+        // A javac that merely exists gets past the tool check; the empty
+        // source directory is what this asserts on.
+        write(&kargo_toolchain::sdk::jdk_tool(&dirs.jdk_home, "javac"), "");
+        std::fs::create_dir_all(&dirs.java_source_dir).expect("the temp dir is writable");
+
+        compile_kapt_java(&dirs.pass()).expect("a project that generated no Java has nothing to compile");
+    }
 
     fn write(path: &Path, content: &str) {
         if let Some(parent) = path.parent() {
