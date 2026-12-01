@@ -36,6 +36,27 @@ pub fn check(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> Dec
         return Decision::NeedsRebuild(fp);
     }
 
+    compare(unit, fp_dir, kotlin_version)
+}
+
+/// Check whether a unit that leaves no artifact behind needs running again.
+///
+/// [`check`] starts by probing `output_dir`, which stands in for "has this
+/// unit ever been built" and catches a `build/` someone deleted by hand. A
+/// type-check writes nothing there -- `check_only` compiles into a temporary
+/// directory it discards -- and `assemble_unit` hands it the *build's*
+/// `classes_dir`, so that probe would answer for a neighbouring command: a
+/// tree that had only ever been checked would look stale forever, and one a
+/// build had populated would look current before its first check.
+///
+/// So the markers under `fp_dir` are the only evidence here, and their absence
+/// is what makes the first run happen (kargo#198).
+pub fn check_without_output(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> Decision {
+    compare(unit, fp_dir, kotlin_version)
+}
+
+/// Compare the unit against the markers a previous successful run left.
+fn compare(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> Decision {
     // Fast path: mtime + source count + settings comparison.
     //
     // Removing a file doesn't increase max mtime, so we also check that the
