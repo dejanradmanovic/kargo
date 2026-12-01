@@ -83,6 +83,11 @@ kargo run --release           # run the optimized build
 kargo run --target jvm        # pick a target explicitly
 ```
 
+Your program gets the terminal Kargo was started on. Its output appears as it
+is written rather than when it exits, it reads the real stdin, and Ctrl-C stops
+it — so a server logs the port it bound while it is serving, and a program that
+prompts for input can be answered.
+
 ## Type-checking
 
 ```bash
@@ -119,10 +124,23 @@ Watches your source directories and `Kargo.toml`, debounces bursts of saves, and
 cancels an in-flight build when a newer change arrives.
 
 ```text
-    Detected  change at 14:03:12, rebuilding...
+      Detected change at 14:03:12, rebuilding...
      Compiling my-service v1.2.0 (jvm dev)
       Finished 14 source file(s) [jvm dev] in 7.86s
       Watching for changes...
+```
+
+A program that is still running is stopped before the rebuild and started again
+after it, which is what makes watching a server work: the watcher stays live
+while the program serves, and each change restarts it.
+
+```text
+      Stopping com.example.ApplicationKt
+      Detected change at 14:03:12, rebuilding...
+     Compiling my-service v1.2.0 (jvm dev)
+      Finished 14 source file(s) [jvm dev] in 7.86s
+      Watching for changes...
+       Running com.example.ApplicationKt
 ```
 
 ## Why it is fast

@@ -19,8 +19,8 @@
 mod support;
 
 use support::{
-    copy_sample, generated, jar_entries, jar_entry_text, kargo_ok, lockfile_text, read, samples_dir, variant_dir, walk,
-    write,
+    appears_while_running, copy_sample, generated, jar_entries, jar_entry_text, kargo_ok, kargo_spawn, kill_tree,
+    lockfile_text, read, samples_dir, variant_dir, walk, write,
 };
 
 /// Every sample under `tests/projects/`. The lockfile check covers all of
@@ -192,6 +192,36 @@ fn ksp_sample_builds_runs_and_tests_against_the_generated_module() {
     assert!(
         output.contains("3 tests successful"),
         "the sample's three tests did not all run:\n{output}"
+    );
+}
+
+/// kargo#187: a program that does not exit on its own used to print nothing.
+///
+/// `run` captured both of the child's pipes and relayed them once it had
+/// exited, so a server's log accumulated in Kargo's memory for as long as the
+/// server was up and was lost with it. The service is asked for a port nobody
+/// else is likely to hold, and the whole tree is killed afterwards: a sample
+/// that keeps serving would outlive the test that started it.
+#[test]
+fn ktor_sample_streams_a_servers_log_while_it_is_up() {
+    require_e2e!("ktor_sample_streams_a_servers_log_while_it_is_up");
+    let project = copy_sample("ktor-sample");
+    let dir = project.path();
+
+    // Built first, so what the assertion waits on is the service starting
+    // rather than a cold compile.
+    kargo_ok(dir, &["build"]);
+
+    let log = dir.join("run.log");
+    let mut server = kargo_spawn(dir, &["run"], &[("PORT", "18087")], &log);
+    let streamed = appears_while_running(&mut server, &log, "Responding at");
+    let written = read(&log);
+    kill_tree(&mut server);
+
+    assert!(
+        streamed,
+        "the service never said it was listening while it was up, which is the          whole symptom: a server under `kargo run` looks hung. The log held:
+{written}"
     );
 }
 

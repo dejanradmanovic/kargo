@@ -15,7 +15,9 @@ use notify::{RecursiveMode, Watcher};
 
 use kargo_core::manifest::Manifest;
 use kargo_ops::ops_build::{self, BuildOptions};
+use kargo_ops::ops_run::Program;
 use kargo_util::errors::KargoError;
+use kargo_util::ui;
 
 const DEBOUNCE_MS: u64 = 300;
 
@@ -53,14 +55,14 @@ pub async fn exec(build_only: bool, verbose: bool) -> Result<()> {
         }
     }
 
-    kargo_util::ui::status("Watching", &format!("for changes (mode: {mode})"));
+    ui::status("Watching", &format!("for changes (mode: {mode})"));
     if verbose {
         for p in &watch_paths {
-            kargo_util::ui::detail(&format!("watching: {}", p.display()));
+            ui::detail(&format!("watching: {}", p.display()));
         }
     }
 
-    run_cycle(&cwd, build_only, verbose).await;
+    let mut program = run_cycle(&cwd, build_only, verbose).await;
 
     loop {
         match rx.recv().await {
@@ -72,12 +74,16 @@ pub async fn exec(build_only: bool, verbose: bool) -> Result<()> {
         tokio::time::sleep(Duration::from_millis(DEBOUNCE_MS)).await;
         while rx.try_recv().is_ok() {}
 
+        // Before the clear, so the line survives in a redirected log and marks
+        // where the previous program's output ends.
+        stop(program.take());
+
         // Deferred, so the cycle that is being replaced stays on screen until
         // there is a line to replace it with, and a redirected stream keeps its
         // history instead of taking an escape sequence.
-        kargo_util::ui::clear_before_next_line();
-        kargo_util::ui::status("Detected", &format!("change at {}, rebuilding...", local_time()));
-        run_cycle(&cwd, build_only, verbose).await;
+        ui::clear_before_next_line();
+        ui::status("Detected", &format!("change at {}, rebuilding...", local_time()));
+        program = run_cycle(&cwd, build_only, verbose).await;
     }
 
     Ok(())
@@ -92,29 +98,55 @@ fn local_time() -> String {
     chrono::Local::now().format("%H:%M:%S").to_string()
 }
 
-async fn run_cycle(cwd: &Path, build_only: bool, verbose: bool) {
-    let build_result = ops_build::build(
-        cwd,
-        &BuildOptions {
-            verbose,
-            ..Default::default()
-        },
-    )
-    .await;
+/// Build, then start the program and hand it back still running.
+///
+/// The program is not awaited: a server never exits, and waiting for one here
+/// left the watcher dead to every change that followed (kargo#187). The
+/// "Watching" line comes before the program starts so that the program's own
+/// output is the last thing on screen, where a developer looks for it.
+async fn run_cycle(cwd: &Path, build_only: bool, verbose: bool) -> Option<Program> {
+    let built = build(cwd, verbose).await;
+    ui::status("Watching", "for changes...");
 
-    match build_result {
-        Ok(result) if result.success && !build_only => {
-            if let Err(e) = kargo_ops::ops_run::run(cwd, None, &[], verbose).await {
-                kargo_util::ui::status_warn("Error", &format!("{e}"));
-            }
-            kargo_util::ui::status("Watching", "for changes...");
-        }
-        Ok(_) => {
-            kargo_util::ui::status("Watching", "for changes...");
-        }
+    if !built || build_only {
+        return None;
+    }
+    start(cwd, verbose).await
+}
+
+/// Build the project, reporting a failure instead of propagating it: a watch
+/// session has to outlive a broken build, since fixing it is the next change.
+async fn build(cwd: &Path, verbose: bool) -> bool {
+    let options = BuildOptions {
+        verbose,
+        ..Default::default()
+    };
+
+    match ops_build::build(cwd, &options).await {
+        Ok(result) => result.success,
         Err(e) => {
-            kargo_util::ui::status_warn("Error", &format!("{e}"));
-            kargo_util::ui::status("Watching", "for changes...");
+            ui::status_warn("Error", &format!("{e}"));
+            false
+        }
+    }
+}
+
+/// Start the program, reporting a failure the same way.
+async fn start(cwd: &Path, verbose: bool) -> Option<Program> {
+    match kargo_ops::ops_run::start(cwd, None, &[], verbose).await {
+        Ok(program) => Some(program),
+        Err(e) => {
+            ui::status_warn("Error", &format!("{e}"));
+            None
+        }
+    }
+}
+
+/// Stop the program the previous cycle started, if it is still up.
+fn stop(program: Option<Program>) {
+    if let Some(mut program) = program {
+        if let Err(e) = program.stop() {
+            ui::status_warn("Error", &format!("{e}"));
         }
     }
 }

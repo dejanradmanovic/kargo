@@ -4,6 +4,7 @@
 //! compiled classpath to run the application.
 
 use std::path::Path;
+use std::process::{Child, ExitStatus};
 
 use kargo_compiler::classpath;
 use kargo_util::errors::KargoError;
@@ -11,8 +12,69 @@ use kargo_util::ui;
 
 use crate::ops_build::{self, BuildOptions, BuildResult};
 
-/// Run the project after building.
+/// A program Kargo started, which the caller either waits for or stops.
+///
+/// Its output goes straight to the terminal rather than through Kargo, so
+/// there is nothing here to read: the handle exists to end the program and to
+/// pass its exit status on.
+#[derive(Debug)]
+pub struct Program {
+    child: Child,
+    main_class: String,
+}
+
+impl Program {
+    /// Wait for the program to exit, and fail with its code if it did.
+    pub fn wait(&mut self) -> miette::Result<()> {
+        let status = self.child.wait().map_err(KargoError::Io)?;
+        mirror(&status)
+    }
+
+    /// End the program, and say which one, so the output that follows is
+    /// readable as the next program's rather than this one's.
+    ///
+    /// This is a kill rather than a polite shutdown request: `std` offers no
+    /// portable way to send SIGTERM, and a watch cycle cannot wait on a
+    /// shutdown hook that may never finish. A program with state to flush
+    /// should be run under `kargo run`, not `kargo watch`.
+    pub fn stop(&mut self) -> miette::Result<()> {
+        if let Some(status) = self.child.try_wait().map_err(KargoError::Io)? {
+            report_exit(&self.main_class, &status);
+            return Ok(());
+        }
+
+        ui::status("Stopping", &self.main_class);
+        self.child.kill().map_err(KargoError::Io)?;
+        self.child.wait().map_err(KargoError::Io)?;
+        Ok(())
+    }
+}
+
+impl Drop for Program {
+    /// A program that outlived the Kargo which started it would keep whatever
+    /// it holds -- a port, a lock file -- and the next run would fail on it.
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Run the project after building, until the program exits.
 pub async fn run(project_dir: &Path, target: Option<&str>, run_args: &[String], verbose: bool) -> miette::Result<()> {
+    start(project_dir, target, run_args, verbose).await?.wait()
+}
+
+/// Build the project and start its program, without waiting for it.
+///
+/// `kargo watch` needs the watcher to stay responsive while the program runs,
+/// so it keeps the handle and stops it when the next change arrives. [`run`]
+/// is this plus a wait.
+pub async fn start(
+    project_dir: &Path,
+    target: Option<&str>,
+    run_args: &[String],
+    verbose: bool,
+) -> miette::Result<Program> {
     let build = ops_build::build(
         project_dir,
         &BuildOptions {
@@ -26,8 +88,7 @@ pub async fn run(project_dir: &Path, target: Option<&str>, run_args: &[String], 
 
     require_success(&build)?;
     let main_class = main_class(&build, project_dir)?;
-    let output = invoke(&build, &main_class, run_args)?;
-    report(&output)
+    invoke(&build, &main_class, run_args)
 }
 
 /// A build that failed leaves stale or missing classes, so running it would
@@ -84,40 +145,60 @@ fn runtime_classpath(build: &BuildResult) -> String {
     parts.join(if cfg!(windows) { ";" } else { ":" })
 }
 
-/// Run the program, with its output captured rather than inherited.
-fn invoke(build: &BuildResult, main_class: &str, run_args: &[String]) -> miette::Result<std::process::Output> {
+/// Start the program on Kargo's own streams.
+///
+/// Inherited rather than captured, which is what gets a server's log onto the
+/// terminal while it is up and lets an interactive program read its input
+/// (kargo#187). Capturing both pipes and relaying them afterwards printed
+/// nothing until the program exited, so a program that never exits printed
+/// nothing at all, and it reordered the two streams besides.
+fn invoke(build: &BuildResult, main_class: &str, run_args: &[String]) -> miette::Result<Program> {
     let java_bin = kargo_toolchain::sdk::jdk_tool(&build.preflight.jdk.home, "java");
 
     ui::status("Running", main_class);
     ui::detail(&format!("java: {}", java_bin.display()));
 
-    kargo_util::process::CommandBuilder::new(java_bin.to_string_lossy().to_string())
+    let child = kargo_util::process::CommandBuilder::new(java_bin.to_string_lossy().to_string())
         .arg("-cp")
         .arg(runtime_classpath(build))
         .arg(main_class)
         .args(run_args.iter().cloned())
         .env("JAVA_HOME", build.preflight.jdk.home.to_string_lossy().to_string())
-        .exec()
-        .map_err(|e| {
-            KargoError::ProcessSpawn {
-                program: "java".to_string(),
-                message: e.to_string(),
-            }
-            .into()
-        })
+        .spawn()
+        .map_err(|e| KargoError::ProcessSpawn {
+            program: "java".to_string(),
+            message: e.to_string(),
+        })?;
+
+    Ok(Program {
+        child,
+        main_class: main_class.to_string(),
+    })
 }
 
-/// Pass the program's own output through, then mirror its exit status.
-fn report(output: &std::process::Output) -> miette::Result<()> {
-    ui::relay_stdout(&String::from_utf8_lossy(&output.stdout));
-    ui::relay_stderr(&String::from_utf8_lossy(&output.stderr));
+/// Say that a program ended on its own.
+///
+/// Under `kargo watch` nothing else reports it: the exit status is never
+/// mirrored onto Kargo's, which keeps watching, so without this line a crashed
+/// program is indistinguishable from a running one.
+fn report_exit(main_class: &str, status: &ExitStatus) {
+    if status.success() {
+        ui::status("Exited", main_class);
+    } else {
+        ui::status_warn("Exited", &format!("{main_class}: {status}"));
+    }
+}
 
-    if !output.status.success() {
-        let code = output.status.code().unwrap_or(1);
-        return Err(KargoError::ProgramFailed { code }.into());
+/// Mirror the program's exit status onto Kargo's own.
+fn mirror(status: &ExitStatus) -> miette::Result<()> {
+    if status.success() {
+        return Ok(());
     }
 
-    Ok(())
+    Err(KargoError::ProgramFailed {
+        code: status.code().unwrap_or(1),
+    }
+    .into())
 }
 
 fn detect_main_class(project_dir: &Path) -> Option<String> {
@@ -231,27 +312,53 @@ mod tests {
         }
     }
 
-    fn finished(code: i32) -> std::process::Output {
-        std::process::Output {
-            status: exit_status(code),
-            stdout: Vec::new(),
-            stderr: Vec::new(),
-        }
-    }
-
     #[cfg(unix)]
-    fn exit_status(code: i32) -> std::process::ExitStatus {
+    fn exit_status(code: i32) -> ExitStatus {
         use std::os::unix::process::ExitStatusExt;
 
         // A wait status carries the exit code in its second byte.
-        std::process::ExitStatus::from_raw(code << 8)
+        ExitStatus::from_raw(code << 8)
     }
 
     #[cfg(windows)]
-    fn exit_status(code: i32) -> std::process::ExitStatus {
+    fn exit_status(code: i32) -> ExitStatus {
         use std::os::windows::process::ExitStatusExt;
 
-        std::process::ExitStatus::from_raw(code.unsigned_abs())
+        ExitStatus::from_raw(code.unsigned_abs())
+    }
+
+    /// A program that does not exit on its own, which is the case `kargo run`
+    /// used to print nothing for and the one `stop` exists to end.
+    ///
+    /// Spawned directly rather than through a shell, so that killing the
+    /// handle kills the process that is actually sleeping.
+    fn running(main_class: &str) -> Program {
+        let sleeper = if cfg!(windows) {
+            kargo_util::process::CommandBuilder::new("ping").args(["-n", "60", "127.0.0.1"])
+        } else {
+            kargo_util::process::CommandBuilder::new("sleep").arg("60")
+        };
+
+        Program {
+            child: sleeper.spawn().expect("the platform has a way to wait"),
+            main_class: main_class.to_string(),
+        }
+    }
+
+    /// A program that exits cleanly and immediately.
+    fn finished(main_class: &str) -> Program {
+        let quitter = if cfg!(windows) {
+            kargo_util::process::CommandBuilder::new("cmd").args(["/C", "exit", "0"])
+        } else {
+            kargo_util::process::CommandBuilder::new("sh").args(["-c", "exit 0"])
+        };
+
+        let mut program = Program {
+            child: quitter.spawn().expect("the platform has a shell"),
+            main_class: main_class.to_string(),
+        };
+        program.child.wait().expect("the child is ours to reap");
+        program
     }
 
     #[test]
@@ -376,7 +483,7 @@ mod tests {
 
     #[test]
     fn a_program_that_exits_non_zero_fails_with_its_own_code() {
-        let err = report(&finished(3)).expect_err("a non-zero exit is a failure");
+        let err = mirror(&exit_status(3)).expect_err("a non-zero exit is a failure");
 
         assert!(
             format!("{err:?}").contains('3'),
@@ -387,10 +494,71 @@ mod tests {
     #[test]
     fn a_program_that_exits_zero_succeeds() {
         assert!(
-            report(&finished(0)).is_ok(),
+            mirror(&exit_status(0)).is_ok(),
             "a program that ran and returned nothing is a successful run"
         );
     }
+
+    #[test]
+    fn a_started_program_is_not_waited_for() {
+        let mut program = running("demo.ServerKt");
+
+        assert!(
+            program.child.try_wait().expect("the child is ours to query").is_none(),
+            "`start` has to return while the program is still up, or a watch \
+             session blocks forever on a server"
+        );
+
+        program.stop().expect("a running child can be killed");
+    }
+
+    #[test]
+    fn stopping_a_program_ends_it() {
+        let mut program = running("demo.ServerKt");
+
+        program.stop().expect("a running child can be killed");
+
+        assert!(
+            program.child.try_wait().expect("the child is ours to query").is_some(),
+            "a program left running would hold its port against the one replacing it"
+        );
+    }
+
+    #[test]
+    fn waiting_on_a_program_reports_how_it_ended() {
+        let mut program = running("demo.ServerKt");
+        program.child.kill().expect("a running child can be killed");
+
+        assert!(
+            program.wait().is_err(),
+            "a program that did not exit cleanly is a failed run"
+        );
+    }
+
+    #[test]
+    fn stopping_a_program_that_already_exited_is_not_an_error() {
+        let mut program = finished("demo.MainKt");
+
+        assert!(
+            program.stop().is_ok(),
+            "killing a process that has already gone fails outright on Windows, \
+             and a program under `kargo watch` exiting is not a watch failure"
+        );
+    }
+
+    #[test]
+    fn stopping_a_program_that_crashed_is_not_an_error_either() {
+        let mut program = running("demo.ServerKt");
+        program.child.kill().expect("a running child can be killed");
+        program.child.wait().expect("the child is ours to reap");
+
+        assert!(
+            program.stop().is_ok(),
+            "a crashed program is reported, not propagated: the watch session \
+             continues so the fix can retrigger it"
+        );
+    }
+
     use std::path::PathBuf;
 
     /// The default JVM main source root, assembled with the platform separator

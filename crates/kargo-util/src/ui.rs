@@ -290,8 +290,12 @@ pub fn diagnostic(line: &str) {
 /// Relay a child process's captured stdout verbatim, without a trailing
 /// newline of our own.
 ///
-/// Neither formatted nor gated on verbosity: this is the program's own output,
-/// and `kargo run` exists to show it.
+/// Neither formatted nor gated on verbosity: this is a child process's own
+/// output, and `kargo test` exists to show it.
+///
+/// For a child that may not exit on its own, relaying is the wrong shape --
+/// nothing appears until it does. Those processes inherit Kargo's streams
+/// instead; see `kargo_util::process::CommandBuilder::spawn`.
 pub fn relay_stdout(text: &str) {
     let _ = write!(std::io::stdout(), "{text}");
 }

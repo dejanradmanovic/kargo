@@ -79,3 +79,44 @@ fn builder_chaining() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(stdout.trim(), "a b");
 }
+
+#[test]
+fn spawn_inherits_every_stream() {
+    let mut child = CommandBuilder::new("echo").arg("spawned").spawn().unwrap();
+
+    // No pipe means no buffer between the child and the terminal, which is
+    // what gets a long-running program's output onto the screen while it runs.
+    assert!(child.stdout.is_none(), "stdout must reach the terminal directly");
+    assert!(child.stderr.is_none(), "stderr must reach the terminal directly");
+    assert!(
+        child.stdin.is_none(),
+        "the child must read the real stdin, not the closed one `exec` gives it"
+    );
+
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn spawn_returns_before_the_child_exits() {
+    #[cfg(unix)]
+    let mut child = CommandBuilder::new("sleep").arg("60").spawn().unwrap();
+
+    #[cfg(windows)]
+    let mut child = CommandBuilder::new("ping")
+        .args(["-n", "60", "127.0.0.1"])
+        .spawn()
+        .unwrap();
+
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "`spawn` must not wait, or a program that never exits never returns"
+    );
+
+    child.kill().unwrap();
+    child.wait().unwrap();
+}
+
+#[test]
+fn spawn_reports_a_missing_program() {
+    assert!(CommandBuilder::new("nonexistent_program_xyz_123").spawn().is_err());
+}

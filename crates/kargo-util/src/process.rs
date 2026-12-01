@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
 
 use crate::errors::KargoError;
 
@@ -52,7 +52,31 @@ impl CommandBuilder {
     }
 
     /// Execute the command and return its output.
+    ///
+    /// Waits for the child to exit, draining both of its pipes into memory.
+    /// For a program that may not exit on its own, or whose output should
+    /// appear while it runs, use [`spawn`](Self::spawn) instead.
     pub fn exec(&self) -> Result<Output, KargoError> {
+        self.command().output().map_err(KargoError::from)
+    }
+
+    /// Start the command on Kargo's own streams, without waiting for it.
+    ///
+    /// The child writes straight to the terminal and reads the real stdin, so
+    /// its output appears as it is produced and a program that prompts can be
+    /// answered. `exec` can do neither: it returns only once the child has
+    /// exited, which prints nothing at all for a program that never does, and
+    /// it hands the child a closed stdin.
+    pub fn spawn(&self) -> Result<Child, KargoError> {
+        self.command()
+            .stdin(Stdio::inherit())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(KargoError::from)
+    }
+
+    fn command(&self) -> Command {
         let mut cmd = Command::new(&self.program);
         cmd.args(&self.args);
         for (k, v) in &self.env {
@@ -61,6 +85,6 @@ impl CommandBuilder {
         if let Some(ref dir) = self.cwd {
             cmd.current_dir(Path::new(dir));
         }
-        cmd.output().map_err(KargoError::from)
+        cmd
     }
 }
