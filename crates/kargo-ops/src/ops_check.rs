@@ -114,14 +114,15 @@ pub async fn check(project_dir: &Path, verbose: bool) -> miette::Result<()> {
         return Ok(());
     }
 
+    let phase = prepared.phase(&ctx, &opts);
     let unit = CompilationUnit {
         name: "check".into(),
         // The build's `output_dir` travels with the unit and is never written:
         // `check_only` compiles into a temporary directory it discards, which
         // is what makes this a check rather than a build.
-        ..ops_build::assemble_unit(prepared.phase(&ctx, &opts))
+        ..ops_build::assemble_unit(phase)
     };
-    let output = type_check(&ctx, &unit)?;
+    let output = type_check(phase, &unit)?;
 
     report(
         &output,
@@ -138,8 +139,10 @@ pub async fn check(project_dir: &Path, verbose: bool) -> miette::Result<()> {
 ///
 /// The type-check is the whole of this command's runtime and prints nothing
 /// until it ends, so without the spinner a slow check is indistinguishable from
-/// a hang. `while_spinning` clears it before the diagnostics are printed.
-fn type_check(ctx: &crate::BuildContext, unit: &CompilationUnit) -> miette::Result<CompilationOutput> {
+/// a hang. Shared with the build's phases rather than spun here, so that what
+/// `--quiet` and a redirected stream do to a spinner is decided once.
+fn type_check(phase: ops_build::Phase<'_>, unit: &CompilationUnit) -> miette::Result<CompilationOutput> {
+    let ctx = phase.ctx;
     let compiler = dispatch::resolve(
         ctx.target,
         ctx.preflight.toolchain.clone(),
@@ -147,7 +150,7 @@ fn type_check(ctx: &crate::BuildContext, unit: &CompilationUnit) -> miette::Resu
         ctx.preflight.java_target.clone(),
     );
 
-    ui::while_spinning(&ops_build::progress_message("Type-checking", unit), || {
+    ops_build::progress::during(phase, &ops_build::progress_message("Type-checking", unit), || {
         compiler.check_only(unit, &ctx.env)
     })
 }

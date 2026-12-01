@@ -12,6 +12,7 @@ use kargo_util::errors::KargoError;
 use kargo_util::ui;
 
 use super::ap_cache::{self, ApDecision, ApInputs};
+use super::progress;
 use super::Phase;
 
 /// Run every declared processor, unless nothing they read has changed.
@@ -86,20 +87,44 @@ fn ap_context<'a>(
 }
 
 /// Run KSP, through whichever of the two toolchains the version resolves to.
+///
+/// The label names the pass twice over: once on the spinner, so the wait is
+/// attributed to the processor rather than to the build at large, and once on
+/// the status line afterwards, which is the record a piped log keeps.
 async fn run_ksp(
     phase: Phase<'_>,
     ap: plugins::ApContext<'_>,
     changed_files: Option<&[PathBuf]>,
 ) -> miette::Result<()> {
-    let ctx = phase.ctx;
-    let version = plugins::resolve_ksp_version(&ctx.manifest);
+    let version = plugins::resolve_ksp_version(&phase.ctx.manifest);
     let Some(ksp) = plugins::ensure_ksp_toolchain(ap.cache, &version).await? else {
         return Ok(());
     };
+    let label = ksp_label(&ksp, changed_files.is_some());
 
-    let ran = match ksp {
+    let ran = progress::during(phase, &format!("Running {label}..."), || {
+        run_ksp_pass(phase, &ksp, ap, changed_files)
+    })?;
+
+    if ran && !phase.opts.quiet {
+        ui::status("Running", label);
+    }
+    Ok(())
+}
+
+/// Hand the sources to the resolved toolchain, and report whether it generated
+/// anything. KSP1 is a `kotlinc` pass over every source; KSP2 takes the subset
+/// [`ap_cache`] decided on.
+fn run_ksp_pass(
+    phase: Phase<'_>,
+    ksp: &plugins::KspToolchain,
+    ap: plugins::ApContext<'_>,
+    changed_files: Option<&[PathBuf]>,
+) -> miette::Result<bool> {
+    let ctx = phase.ctx;
+    match ksp {
         plugins::KspToolchain::Ksp2 { .. } => plugins::run_ksp2_standalone(
-            &ksp,
+            ksp,
             &ap,
             &plugins::KspInvocation {
                 java_target: &ctx.preflight.java_target,
@@ -107,21 +132,16 @@ async fn run_ksp(
                 options: &ctx.manifest.ksp_options,
                 changed_sources: changed_files,
             },
-        )?,
+        ),
         plugins::KspToolchain::Ksp1 { .. } => {
             let ap = plugins::ApContext {
                 sources: phase.main_sources,
                 ..ap
             };
-            run_ksp1_pass(&ksp, &ap, &ctx.profile, &ctx.manifest.ksp_options)?;
-            true
+            run_ksp1_pass(ksp, &ap, &ctx.profile, &ctx.manifest.ksp_options)?;
+            Ok(true)
         }
-    };
-
-    if ran && !phase.opts.quiet {
-        ui::status("Running", ksp_label(&ksp, changed_files.is_some()));
     }
-    Ok(())
 }
 
 fn ksp_label(ksp: &plugins::KspToolchain, incremental: bool) -> &'static str {
@@ -135,12 +155,14 @@ fn ksp_label(ksp: &plugins::KspToolchain, incremental: bool) -> &'static str {
 /// Run KAPT. Always a full pass -- it has no incremental mode.
 fn run_kapt(phase: Phase<'_>, ap: plugins::ApContext<'_>) -> miette::Result<()> {
     let ctx = phase.ctx;
-    let generated = plugins::run_kapt_pass(
-        &ap,
-        &ctx.profile,
-        &ctx.manifest.kapt_options,
-        &ctx.preflight.java_target,
-    )?;
+    let generated = progress::during(phase, "Running KAPT annotation processing...", || {
+        plugins::run_kapt_pass(
+            &ap,
+            &ctx.profile,
+            &ctx.manifest.kapt_options,
+            &ctx.preflight.java_target,
+        )
+    })?;
     if generated && !phase.opts.quiet {
         ui::status("Running", "KAPT annotation processing");
     }

@@ -4,13 +4,15 @@
 //! [`annotation_processing`] runs KSP and KAPT, [`compile`] fingerprints and
 //! invokes the compiler, [`package`] copies resources and builds the jar,
 //! [`buildconfig`] generates `BuildConfig.kt`, and [`ap_cache`] decides
-//! whether annotation processing can be skipped at all.
+//! whether annotation processing can be skipped at all. [`progress`] is how
+//! each of them says so while it runs.
 
 mod annotation_processing;
 mod ap_cache;
 mod buildconfig;
 mod compile;
 mod package;
+pub(crate) mod progress;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -135,6 +137,9 @@ pub(crate) async fn prepare(ctx: &crate::BuildContext, opts: &BuildOptions) -> m
         return Ok(prepared);
     }
 
+    // Named under `-v` rather than spun over: one small file, so it is never
+    // the phase a build is stuck in.
+    ui::detail("generating BuildConfig.kt");
     buildconfig::generate_build_config(ctx, &ctx.profile_name)?;
     annotation_processing::run_annotation_processing(prepared.phase(ctx, opts), &kotlin_dirs).await?;
 
@@ -176,7 +181,7 @@ pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<Bu
 
     let phase = prepared.phase(&ctx, opts);
     let compilation = compile::run_main_compilation(phase)?;
-    let output_jar = package::package_output(&ctx, compilation.compiled)?;
+    let output_jar = package::package_output(phase, compilation.compiled)?;
 
     if !opts.quiet {
         report_outcome(phase, &compilation, output_jar.as_deref(), start.elapsed());
@@ -265,11 +270,30 @@ mod tests {
         use crate::ops_setup::PreflightResult;
         use crate::BuildContext;
 
+        use super::super::{BuildOptions, Phase};
+
         pub(crate) fn manifest(body: &str) -> Manifest {
             Manifest::parse_toml(&format!(
                 "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n{body}"
             ))
             .expect("the fixture parses")
+        }
+
+        /// The argument every build phase takes, over a project with no
+        /// processors and no hand-written sources. A test that needs either
+        /// fills that field in: `Phase { main_sources: &sources, ..phase(..) }`.
+        pub(crate) fn phase<'a>(
+            ctx: &'a BuildContext,
+            cache: &'a kargo_maven::cache::LocalCache,
+            opts: &'a BuildOptions,
+        ) -> Phase<'a> {
+            Phase {
+                ctx,
+                processors: &[],
+                main_sources: &[],
+                cache,
+                opts,
+            }
         }
 
         /// A context rooted at `root`, with the directories a build would have
@@ -432,13 +456,7 @@ mod tests {
             timings: true,
             ..BuildOptions::default()
         };
-        let phase = Phase {
-            ctx: &ctx,
-            processors: &[],
-            main_sources: &[],
-            cache: &cache,
-            opts: &opts,
-        };
+        let phase = fixture::phase(&ctx, &cache, &opts);
         let jar = ctx.build_dir.join("output").join("demo-0.1.0.jar");
 
         let summary = outcome_summary(phase, &compilation(true, 3), Duration::from_millis(1500));
@@ -456,13 +474,7 @@ mod tests {
         let ctx = context(tmp.path(), manifest(""));
         let cache = kargo_maven::cache::LocalCache::new(tmp.path());
         let opts = BuildOptions::default();
-        let phase = Phase {
-            ctx: &ctx,
-            processors: &[],
-            main_sources: &[],
-            cache: &cache,
-            opts: &opts,
-        };
+        let phase = fixture::phase(&ctx, &cache, &opts);
 
         let summary = outcome_summary(phase, &compilation(false, 0), Duration::from_millis(5));
 
