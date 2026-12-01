@@ -8,10 +8,10 @@ use clap::{Parser, Subcommand, ValueEnum};
 use kargo_util::ui::{ColorChoice, Verbosity};
 
 mod action;
+mod args;
 
-pub use action::{
-    AddArgs, CacheAction, FlavorAction, PluginAction, SelfAction, TargetAction, ToolchainAction, VariantAction,
-};
+pub use action::{CacheAction, FlavorAction, PluginAction, SelfAction, TargetAction, ToolchainAction, VariantAction};
+pub use args::AddArgs;
 
 #[derive(Parser, Debug)]
 #[command(
