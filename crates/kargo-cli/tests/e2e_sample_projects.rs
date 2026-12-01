@@ -303,12 +303,14 @@ fn watch_restarts_the_server_it_is_running() {
     );
     assert!(survived, "a broken build was not reported:\n{written}");
     assert!(recovered, "the session did not recover from a broken build:\n{written}");
-    // Once for the restart, once on the way out. A restart the user cannot see
-    // reads as a hang, so each has to name what it stopped.
+    // Three cycles stop a running service: the restart, the broken save --
+    // which stops it before it finds out the build fails -- and the session's
+    // own exit. A stop the user cannot see reads as a hang, so each has to name
+    // what it ended.
     assert_eq!(
         written.matches("Stopping com.example.ApplicationKt").count(),
-        2,
-        "expected a Stopping line for the restart and one for the session's exit:\n{written}"
+        3,
+        "expected a Stopping line for the restart, the broken save and the exit:\n{written}"
     );
 
     // The orphan half of kargo#187: a session that is asked to stop has to
