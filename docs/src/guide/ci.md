@@ -277,9 +277,8 @@ RUN kargo test
 The two flags are the halves of one choice, so they cannot be combined. Neither
 changes `Kargo.lock`: a partial fetch never writes a partial lockfile.
 
-`kargo build` needs no such flag. It compiles `main`, which the dev-dependency
-jars are on no classpath of, so a build never fetches them and a cache that has
-dropped one does not send the next build back to the network.
+`kargo build` needs no equivalent flag: it never downloads the
+dev-dependencies, whether or not the cache already has them.
 
 ## Next
 
