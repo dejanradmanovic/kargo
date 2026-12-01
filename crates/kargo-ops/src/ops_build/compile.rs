@@ -3,7 +3,6 @@
 
 use std::path::{Path, PathBuf};
 
-use kargo_compiler::build_cache::BuildCache;
 use kargo_compiler::diagnostics;
 use kargo_compiler::dispatch;
 use kargo_compiler::fingerprint;
@@ -98,7 +97,7 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
         Decision::NeedsRebuild(fp) => fp,
     };
 
-    let build_cache = BuildCache::new(BuildCache::default_path(), None);
+    let build_cache = crate::build_cache(&ctx.config);
     if build_cache.restore(&fingerprint, &ctx.classes_dir)? {
         ui::detail("main: restored from cache");
         incremental::mark_complete(&fp_dir, "main", &fingerprint, unit, &kotlin_version)?;

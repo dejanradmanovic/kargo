@@ -10,7 +10,7 @@ use kargo_util::ui;
 /// Print cache statistics.
 pub fn stats() -> miette::Result<()> {
     let cwd = std::env::current_dir().ok();
-    for line in stats_lines(&BuildCache::default_path(), cwd.as_deref()) {
+    for line in stats_lines(&cache_root(), cwd.as_deref()) {
         ui::data(&line);
     }
     Ok(())
@@ -19,10 +19,17 @@ pub fn stats() -> miette::Result<()> {
 /// Clear the global build cache, cached dependencies, and project-level metadata.
 pub fn clean() -> miette::Result<()> {
     let cwd = std::env::current_dir().ok();
-    for removed in clean_at(&BuildCache::default_path(), cwd.as_deref())? {
+    for removed in clean_at(&cache_root(), cwd.as_deref())? {
         ui::status("Removed", &removed);
     }
     Ok(())
+}
+
+/// The build cache a build would use, which is the one these commands report
+/// on and clear. Reading `[cache] dir` here too is what keeps `cache clean`
+/// from emptying a directory the build never wrote to.
+fn cache_root() -> std::path::PathBuf {
+    crate::ops_setup::load_config().cache.dir_path()
 }
 
 /// The lines `kargo cache stats` prints, for a given cache root and project.

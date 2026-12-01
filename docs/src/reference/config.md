@@ -101,11 +101,15 @@ plaintext file, and it works with anything that has a CLI — 1Password, `pass`,
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `dir` | string | `~/.kargo/build-cache` | Local build cache location. |
-| `max-size` | string | `10GB` | LRU eviction threshold. `"500MB"`, `"10GB"`. |
+| `dir` | string | `~/.kargo/build-cache` | Local build cache location, which `KARGO_HOME` moves along with everything else Kargo keeps globally. |
+| `max-size` | string | `10GB` | LRU eviction threshold. `"500MB"`, `"10GB"`. A value that is not a size is reported and ignored, leaving the default. |
 | `remote` | string | none | ⚪ Remote cache base URL. |
 | `remote-auth` | string | none | ⚪ Bearer token for the remote cache. |
 | `remote-push` | bool | `false` | ⚪ Whether this machine uploads. |
+
+`dir` is the build cache — your compiled output. Downloaded Maven artifacts
+are a separate cache with a separate lifetime, and it is not configurable here:
+it follows `KARGO_HOME` (see [Paths](#paths)).
 
 Keep `remote-push = false` on developer machines. A cache any client can write to
 lets whoever can push an entry decide what your next build compiles to.

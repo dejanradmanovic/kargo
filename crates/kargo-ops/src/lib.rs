@@ -28,6 +28,7 @@ pub mod ops_watch;
 
 use std::path::{Path, PathBuf};
 
+use kargo_compiler::build_cache::BuildCache;
 use kargo_compiler::classpath::{self, Classpath};
 use kargo_compiler::env::BuildEnv;
 use kargo_compiler::source_set_discovery::{self, DiscoveredSources};
@@ -207,6 +208,15 @@ pub fn load_lockfile(project_root: &Path) -> Option<Lockfile> {
 /// `kargo_compiler::classpath::string_with_stdlib`, re-exported for convenience.
 pub fn classpath_string_with_stdlib(jars: &[PathBuf], kotlin_home: &Path) -> String {
     kargo_compiler::classpath::string_with_stdlib(jars, kotlin_home)
+}
+
+/// The build cache the global config asks for.
+///
+/// Every construction goes through here, because `[cache] dir` and
+/// `max-size` reached none of them before kargo#221 and three call sites
+/// re-deriving them is how that comes back.
+pub fn build_cache(config: &config::Global) -> BuildCache {
+    BuildCache::new(config.cache.dir_path(), config.cache.max_size.as_deref())
 }
 
 /// Discover a project's source sets.
