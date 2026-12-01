@@ -283,23 +283,99 @@ async fn a_missing_artifact_is_absence_rather_than_failure() {
 }
 
 #[tokio::test]
-async fn an_artifact_error_status_fails_without_retrying() {
+async fn an_artifact_error_status_is_retried_then_fails() {
     let server = MockServer::start().await;
+    // kargo#183: this path had no retry at all, so a 5xx or a rate limit
+    // during a cold fetch failed the jar on the first try.
     Mock::given(method("GET"))
         .respond_with(ResponseTemplate::new(500))
-        .expect(1)
+        .expect(3)
         .mount(&server)
         .await;
 
     let url = format!("{}/broken.jar", server.uri());
     let err = download::artifact(&build_client().unwrap(), &anonymous(&server.uri()), &url, "broken.jar")
         .await
-        .expect_err("a 500 on an artifact fetch is a failure");
+        .expect_err("a 500 on an artifact fetch is a failure once the retries are out");
 
     assert!(
         err.to_string().contains("500"),
         "the status belongs in the message: {err}"
     );
+}
+
+/// Central returns 429 to unauthenticated clients over its rate limit and
+/// documents backing off as the response, so it has to be retried rather than
+/// failed on (kargo#183).
+#[tokio::test]
+async fn a_rate_limit_is_waited_out_and_the_artifact_still_arrives() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "0"))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"jar".to_vec()))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let url = format!("{}/throttled.jar", server.uri());
+    let got = download::artifact(
+        &build_client().unwrap(),
+        &anonymous(&server.uri()),
+        &url,
+        "throttled.jar",
+    )
+    .await
+    .expect("a 429 is temporary")
+    .expect("the second attempt was served");
+
+    assert_eq!(got, b"jar", "the retry's body is the one that counts");
+}
+
+#[tokio::test]
+async fn a_rate_limit_that_never_lifts_is_reported_as_one() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "0"))
+        .expect(3)
+        .mount(&server)
+        .await;
+
+    let url = format!("{}/throttled.jar", server.uri());
+    let err = download::bytes(&build_client().unwrap(), &anonymous(&server.uri()), &url)
+        .await
+        .expect_err("the limit never lifted");
+
+    let rendered = format!("{err:?}");
+    assert!(
+        rendered.contains("kargo::rate_limited"),
+        "a throttled repository is not a broken connection, and the help has to          differ: {rendered}"
+    );
+    assert!(
+        rendered.contains("throttled.jar") && rendered.contains('3'),
+        "the message names the URL and how many times it was asked: {rendered}"
+    );
+}
+
+#[tokio::test]
+async fn a_client_error_that_will_never_work_is_not_retried() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(403))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let url = format!("{}/private.jar", server.uri());
+    let err = download::bytes(&build_client().unwrap(), &anonymous(&server.uri()), &url)
+        .await
+        .expect_err("403 is an answer, not a hiccup");
+
+    assert!(err.to_string().contains("403"), "got: {err}");
 }
 
 #[tokio::test]

@@ -110,6 +110,8 @@ async fn fetch_one(
         .into());
     }
 
+    let mut failures = Vec::new();
+
     for repo in repos {
         let url = repo.jar_url(group, name, version, None);
         match download::artifact(client, repo, &url, &format!("{name}:{version}")).await {
@@ -121,10 +123,24 @@ async fn fetch_one(
                     source: repo.url.clone(),
                 }));
             }
-            Ok(None) => continue,
-            Err(e) => return Err(e),
+            // Not here, or here but unreachable: either way the next
+            // repository gets a turn, and only a clean sweep is a failure
+            // (kargo#183).
+            Ok(None) => {}
+            Err(e) => failures.push(format!("{}: {e}", repo.name)),
         }
     }
+
+    if !failures.is_empty() {
+        return Err(kargo_util::errors::KargoError::Network {
+            message: format!(
+                "no repository served {group}:{name}:{version} ({})",
+                failures.join("; ")
+            ),
+        }
+        .into());
+    }
+
     Ok(None)
 }
 
