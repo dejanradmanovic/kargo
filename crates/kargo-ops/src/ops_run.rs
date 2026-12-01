@@ -26,6 +26,42 @@ pub struct Program {
 }
 
 impl Program {
+    /// A program that will not end on its own, for the tests in this crate
+    /// that need something to stop or to race a file change against.
+    ///
+    /// Spawned directly rather than through a shell, so that killing the
+    /// handle kills the process that is actually waiting.
+    #[cfg(test)]
+    pub(crate) fn sleeping(main_class: &str) -> Self {
+        let sleeper = if cfg!(windows) {
+            kargo_util::process::CommandBuilder::new("ping").args(["-n", "60", "127.0.0.1"])
+        } else {
+            kargo_util::process::CommandBuilder::new("sleep").arg("60")
+        };
+
+        Self {
+            child: sleeper.spawn().expect("the platform has a way to wait"),
+            main_class: main_class.to_string(),
+        }
+    }
+
+    /// A program that has already ended, cleanly, and been reaped.
+    #[cfg(test)]
+    pub(crate) async fn ended(main_class: &str) -> Self {
+        let quitter = if cfg!(windows) {
+            kargo_util::process::CommandBuilder::new("cmd").args(["/C", "exit", "0"])
+        } else {
+            kargo_util::process::CommandBuilder::new("sh").args(["-c", "exit 0"])
+        };
+
+        let mut program = Self {
+            child: quitter.spawn().expect("the platform has a shell"),
+            main_class: main_class.to_string(),
+        };
+        program.child.wait().await.expect("the child is ours to reap");
+        program
+    }
+
     /// Wait for the program to exit, and fail with its code if it did.
     pub async fn wait(&mut self) -> miette::Result<()> {
         let status = self.child.wait().await.map_err(KargoError::Io)?;
@@ -335,40 +371,6 @@ mod tests {
         ExitStatus::from_raw(code.unsigned_abs())
     }
 
-    /// A program that does not exit on its own, which is the case `kargo run`
-    /// used to print nothing for and the one `stop` exists to end.
-    ///
-    /// Spawned directly rather than through a shell, so that killing the
-    /// handle kills the process that is actually sleeping.
-    fn running(main_class: &str) -> Program {
-        let sleeper = if cfg!(windows) {
-            kargo_util::process::CommandBuilder::new("ping").args(["-n", "60", "127.0.0.1"])
-        } else {
-            kargo_util::process::CommandBuilder::new("sleep").arg("60")
-        };
-
-        Program {
-            child: sleeper.spawn().expect("the platform has a way to wait"),
-            main_class: main_class.to_string(),
-        }
-    }
-
-    /// A program that exits cleanly and immediately, already reaped.
-    async fn finished(main_class: &str) -> Program {
-        let quitter = if cfg!(windows) {
-            kargo_util::process::CommandBuilder::new("cmd").args(["/C", "exit", "0"])
-        } else {
-            kargo_util::process::CommandBuilder::new("sh").args(["-c", "exit 0"])
-        };
-
-        let mut program = Program {
-            child: quitter.spawn().expect("the platform has a shell"),
-            main_class: main_class.to_string(),
-        };
-        program.child.wait().await.expect("the child is ours to reap");
-        program
-    }
-
     #[test]
     fn a_failed_build_is_not_run() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -509,7 +511,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_started_program_is_not_waited_for() {
-        let mut program = running("demo.ServerKt");
+        let mut program = Program::sleeping("demo.ServerKt");
 
         assert!(
             program.child.try_wait().expect("the child is ours to query").is_none(),
@@ -522,7 +524,7 @@ mod tests {
 
     #[tokio::test]
     async fn stopping_a_program_ends_it() {
-        let mut program = running("demo.ServerKt");
+        let mut program = Program::sleeping("demo.ServerKt");
 
         program.stop().await.expect("a running child can be killed");
 
@@ -534,7 +536,7 @@ mod tests {
 
     #[tokio::test]
     async fn waiting_on_a_program_reports_how_it_ended() {
-        let mut program = running("demo.ServerKt");
+        let mut program = Program::sleeping("demo.ServerKt");
         program.child.start_kill().expect("a running child can be killed");
 
         assert!(
@@ -547,7 +549,7 @@ mod tests {
     /// what lets the watcher report a crash then rather than at the next save.
     #[tokio::test]
     async fn exited_resolves_when_the_program_ends_on_its_own() {
-        let mut program = running("demo.ServerKt");
+        let mut program = Program::sleeping("demo.ServerKt");
         program.child.start_kill().expect("a running child can be killed");
 
         tokio::time::timeout(std::time::Duration::from_secs(30), program.exited())
@@ -559,7 +561,7 @@ mod tests {
     /// `select!`, so it is dropped unfinished every time a file changes first.
     #[tokio::test]
     async fn an_exited_that_loses_its_race_leaves_the_program_alone() {
-        let mut program = running("demo.ServerKt");
+        let mut program = Program::sleeping("demo.ServerKt");
 
         tokio::select! {
             () = program.exited() => panic!("the sleeper has 60 seconds left to run"),
@@ -575,7 +577,7 @@ mod tests {
 
     #[tokio::test]
     async fn stopping_a_program_that_already_exited_is_not_an_error() {
-        let mut program = finished("demo.MainKt").await;
+        let mut program = Program::ended("demo.MainKt").await;
 
         assert!(
             program.stop().await.is_ok(),
@@ -586,7 +588,7 @@ mod tests {
 
     #[tokio::test]
     async fn stopping_a_program_that_crashed_is_not_an_error_either() {
-        let mut program = running("demo.ServerKt");
+        let mut program = Program::sleeping("demo.ServerKt");
         program.child.kill().await.expect("a running child can be killed");
 
         assert!(

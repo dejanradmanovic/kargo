@@ -1191,7 +1191,6 @@ name = "kargo-cli"
 version = "0.4.0"
 dependencies = [
  "assert_cmd",
- "chrono",
  "clap",
  "clap_complete",
  "console 0.16.6",
@@ -1275,6 +1274,7 @@ dependencies = [
 name = "kargo-ops"
 version = "0.4.0"
 dependencies = [
+ "chrono",
  "indicatif",
  "kargo-compiler",
  "kargo-core",

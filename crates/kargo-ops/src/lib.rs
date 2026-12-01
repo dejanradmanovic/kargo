@@ -24,6 +24,7 @@ pub mod ops_test;
 pub mod ops_toolchain;
 pub mod ops_tree;
 pub mod ops_update;
+pub mod ops_watch;
 
 use std::path::{Path, PathBuf};
 
