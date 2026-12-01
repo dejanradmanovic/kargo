@@ -1,13 +1,14 @@
 //! Operation: resolve and download all dependencies.
 //!
 //! `fetch` is the orchestration. [`cached`] decides what is already on disk
-//! and still trustworthy, [`fetching`] downloads the rest, [`prune`] decides
-//! what the cache is allowed to forget, and [`verify`] is the standalone
-//! `--verify` pass.
+//! and still trustworthy, [`fetching`] downloads the rest, [`tools`] acquires
+//! the jars Kargo provisions for itself, [`prune`] decides what the cache is
+//! allowed to forget, and [`verify`] is the standalone `--verify` pass.
 
 mod cached;
 mod fetching;
 mod prune;
+mod tools;
 mod verify;
 
 use std::collections::HashMap;
@@ -78,21 +79,18 @@ pub async fn fetch(project_root: &Path, opts: &FetchOptions) -> miette::Result<(
     let cache = LocalCache::shared(project_root);
     let existing_lock = crate::load_lockfile(project_root);
 
-    let spinner = ui::spinner("Resolving dependencies...");
     let client = download::build_client()?;
-    let result = resolver::resolve(&resolver::Request {
-        manifest: &manifest,
-        repos: &repos,
-        cache: &cache,
-        lockfile: existing_lock.as_ref(),
-        client: &client,
-    })
+    let result = resolve(
+        &resolver::Request {
+            manifest: &manifest,
+            repos: &repos,
+            cache: &cache,
+            lockfile: existing_lock.as_ref(),
+            client: &client,
+        },
+        opts.verbose,
+    )
     .await?;
-    spinner.finish_and_clear();
-
-    if !result.conflicts.is_empty() && opts.verbose {
-        ui::diagnostic(result.conflicts.to_string().trim_end());
-    }
 
     let survey = cached::survey(&result, &cache);
     let mut to_download = survey.missing.clone();
@@ -115,6 +113,18 @@ pub async fn fetch(project_root: &Path, opts: &FetchOptions) -> miette::Result<(
 
     let download_count = downloaded.len() as u32;
     let recorded = record(&result, existing_lock.as_ref(), verified.checksums, downloaded);
+
+    // Before the prune, which is what keeps them: the two read one list, and
+    // acquiring something the next step would delete is worse than either
+    // (kargo#227).
+    let tools = provision_tools(&tools::Request {
+        manifest: &manifest,
+        result: &result,
+        cache: &cache,
+        repos: &repos,
+    })
+    .await?;
+
     let pruned = prune::stale_artifacts(&cache, &manifest, &result);
     Lockfile::generate(recorded).write_to(&project_root.join("Kargo.lock"))?;
 
@@ -124,11 +134,36 @@ pub async fn fetch(project_root: &Path, opts: &FetchOptions) -> miette::Result<(
             downloaded: download_count,
             up_to_date: verified.up_to_date,
             pruned,
+            tools,
             elapsed: started.elapsed(),
         },
         opts.verbose,
     );
     Ok(())
+}
+
+/// Walk the dependency graph under a spinner, naming conflicts under `-v`.
+async fn resolve(request: &resolver::Request<'_>, verbose: bool) -> miette::Result<ResolutionResult> {
+    let spinner = ui::spinner("Resolving dependencies...");
+    let result = resolver::resolve(request).await?;
+    spinner.finish_and_clear();
+
+    if !result.conflicts.is_empty() && verbose {
+        ui::diagnostic(result.conflicts.to_string().trim_end());
+    }
+    Ok(result)
+}
+
+/// Acquire the tool jars under a spinner.
+///
+/// Spun for the same reason resolution is: on a cold cache the JUnit launcher
+/// alone is several megabytes, and a wait with nothing on the stream is
+/// indistinguishable from a hang (kargo#191).
+async fn provision_tools(request: &tools::Request<'_>) -> miette::Result<u32> {
+    let spinner = ui::spinner("Fetching tool jars...");
+    let provisioned = tools::provision(request).await;
+    spinner.finish_and_clear();
+    provisioned
 }
 
 /// What the lockfile records: every resolved artifact, with the checksum and
@@ -163,6 +198,9 @@ struct Summary {
     downloaded: u32,
     up_to_date: u32,
     pruned: u32,
+    /// Jars Kargo provisions for itself rather than resolves, counted apart
+    /// because they are not dependencies and are in no lockfile (kargo#227).
+    tools: u32,
     /// How long the whole fetch took, which is the part a cold cache makes
     /// worth knowing (kargo#226).
     elapsed: Duration,
@@ -178,18 +216,32 @@ impl Summary {
             up_to_date,
             pruned,
             elapsed,
+            ..
         } = *self;
         let took = ui::elapsed(elapsed);
+        let tools = self.tool_jars();
 
-        if downloaded > 0 || pruned > 0 || verbose {
+        if downloaded > 0 || pruned > 0 || self.tools > 0 || verbose {
             return Some(format!(
-                "{total} dependencies, {downloaded} downloaded, {up_to_date} up-to-date, {pruned} pruned in {took}"
+                "{total} dependencies, {downloaded} downloaded, {up_to_date} up-to-date, {pruned} pruned{tools} in {took}"
             ));
         }
         if total > 0 {
-            return Some(format!("all {total} dependencies up-to-date in {took}"));
+            return Some(format!("all {total} dependencies up-to-date{tools} in {took}"));
         }
         None
+    }
+
+    /// The tool jars, named only when this fetch had to get some.
+    ///
+    /// A `0 tool jars` on every warm fetch would be noise, and the number is
+    /// not comparable with the others: these are Kargo's own tooling, not
+    /// anything the project declared.
+    fn tool_jars(&self) -> String {
+        match self.tools {
+            0 => String::new(),
+            n => format!(", {n} tool jar(s)"),
+        }
     }
 }
 
@@ -318,6 +370,7 @@ mod tests {
             downloaded,
             up_to_date: total as u32 - downloaded,
             pruned,
+            tools: 0,
             elapsed: Duration::from_millis(1500),
         }
     }
@@ -359,6 +412,31 @@ mod tests {
         assert!(
             summary(0, 0, 0).line(false).is_none(),
             "there is no elapsed time worth reporting for a fetch that had nothing to do"
+        );
+    }
+
+    /// kargo#227: a fetch whose dependency cache was already warm can still
+    /// have spent its time downloading the JUnit launcher, so the line that
+    /// said "all up-to-date" has to say what it actually did.
+    #[test]
+    fn a_tool_jar_is_reported_even_when_every_dependency_was_cached() {
+        let mut warm = summary(0, 0, 5);
+        warm.tools = 1;
+
+        assert_eq!(
+            warm.line(false),
+            Some("5 dependencies, 0 downloaded, 5 up-to-date, 0 pruned, 1 tool jar(s) in 1.50s".to_string()),
+            "a tool jar is work done, so it earns the full line rather than `all up-to-date`"
+        );
+    }
+
+    #[test]
+    fn no_tool_jars_leaves_the_line_as_it_was() {
+        assert!(
+            !summary(2, 0, 5)
+                .line(false)
+                .is_some_and(|line| line.contains("tool jar")),
+            "the count is not comparable with the others, so a zero would be noise"
         );
     }
 

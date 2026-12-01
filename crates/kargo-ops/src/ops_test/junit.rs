@@ -9,14 +9,28 @@ use kargo_maven::cache::LocalCache;
 
 use super::{JUNIT_PLATFORM_GROUP, JUNIT_PLATFORM_STANDALONE, JUNIT_PLATFORM_VERSION};
 
+/// Whether these artifact names imply a JUnit-based test runner.
+///
+/// Two questions have to agree on the answer: what `kargo test` runs tests
+/// with, and what `kargo fetch` must put in the cache for it -- which is also
+/// what a prune must leave alone. They were two predicates over two different
+/// inputs, locked package names here and the manifest's dev-dependency
+/// coordinates in `ops_fetch::prune`, and only this one knew `jupiter`. A
+/// project whose framework arrived under a name the manifest does not spell
+/// would be told by one that the launcher was needed and by the other that it
+/// was safe to delete, which is a cache that re-downloads it every cycle
+/// (kargo#227).
+pub fn needs_launcher<'a>(artifacts: impl IntoIterator<Item = &'a str>) -> bool {
+    artifacts
+        .into_iter()
+        .any(|name| name.starts_with("kotlin-test") || name.contains("junit") || name.contains("jupiter"))
+}
+
 /// Whether the locked dependencies imply a JUnit-based test runner.
 ///
 /// This is what decides between the JUnit path and the `fun main()` fallback.
-pub(super) fn lockfile_needs_junit(lockfile: &kargo_core::lockfile::Lockfile) -> bool {
-    lockfile
-        .package
-        .iter()
-        .any(|pkg| pkg.name.starts_with("kotlin-test") || pkg.name.contains("junit") || pkg.name.contains("jupiter"))
+fn lockfile_needs_junit(lockfile: &kargo_core::lockfile::Lockfile) -> bool {
+    needs_launcher(lockfile.package.iter().map(|pkg| pkg.name.as_str()))
 }
 
 /// The console launcher jar, fetching it if the project needs one and the

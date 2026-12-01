@@ -3,8 +3,10 @@
 //! Pruning keeps the cache from growing without bound, but resolution is not
 //! the only thing that puts jars there: `kargo test` provisions a JUnit
 //! launcher and annotation processing provisions a KSP toolchain, neither of
-//! which appears in any lockfile. Deleting those would make the next build
-//! download them again, so they are named here explicitly.
+//! which appears in any lockfile. [`tools`](super::tools) is the one list of
+//! those, shared with the fetch that acquires them -- keeping and acquiring
+//! are the same question, and this module used to be the only one with an
+//! answer (kargo#227).
 //!
 //! None of it applies to a store the machine shares. The keep set is one
 //! project's, and a fetch that honoured it there would delete the dependencies
@@ -13,13 +15,11 @@
 
 use std::collections::HashSet;
 
-use kargo_core::dependency::Dependency;
 use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
 use kargo_resolver::resolver::ResolutionResult;
 
-/// One cached artifact, as the cache identifies it.
-type Coord = (String, String, String);
+use super::tools::{self, Coord};
 
 /// Drop what this resolution no longer needs, and report how many version
 /// directories went.
@@ -42,32 +42,8 @@ fn keep_set(manifest: &Manifest, result: &ResolutionResult, cache: &LocalCache) 
         .map(|a| (a.group.clone(), a.artifact.clone(), a.version.clone()))
         .collect();
 
-    if declares_a_test_framework(manifest) {
-        keep.insert((
-            crate::ops_test::JUNIT_PLATFORM_GROUP.into(),
-            crate::ops_test::JUNIT_PLATFORM_STANDALONE.into(),
-            crate::ops_test::JUNIT_PLATFORM_VERSION.into(),
-        ));
-    }
-
-    if let Some(ref ksp_version) = manifest.package.ksp_version {
-        keep.extend(kargo_compiler::plugins::auto_provisioned_ksp_jars(ksp_version, cache));
-    }
-
+    keep.extend(tools::needed(manifest, result, cache));
     keep
-}
-
-/// Whether the project's dev-dependencies imply `kargo test` will want the
-/// JUnit console launcher.
-fn declares_a_test_framework(manifest: &Manifest) -> bool {
-    manifest.dev_dependencies.values().any(|dep| {
-        let coord = match dep {
-            Dependency::Short(s) => s.as_str(),
-            Dependency::Detailed(d) => d.artifact.as_str(),
-            Dependency::Catalog(c) => c.catalog.as_str(),
-        };
-        coord.contains("kotlin-test") || coord.contains("junit")
-    })
 }
 
 #[cfg(test)]
@@ -162,35 +138,59 @@ mod tests {
         );
     }
 
+    /// kargo#227: the tool jars `fetch` now acquires are the ones a prune has
+    /// to leave alone, because the two read one list. What that list holds is
+    /// `tools`' own concern and tested there; what matters here is that the
+    /// keep set carries it.
     #[test]
-    fn a_project_without_a_test_framework_declares_none() {
-        assert!(!declares_a_test_framework(&manifest("")));
-    }
+    fn the_keep_set_holds_the_tool_jars_the_same_fetch_acquired() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let own = LocalCache::new(tmp.path());
+        let mut resolved = resolves_to_nothing();
+        resolved.artifacts.push(kargo_resolver::resolver::ResolvedArtifact {
+            group: "org.jetbrains.kotlin".into(),
+            artifact: "kotlin-test".into(),
+            version: "2.3.0".into(),
+            scope: crate::ops_fetch::DEV_SCOPE.into(),
+            source: String::new(),
+            checksum: None,
+            dependencies: vec![],
+        });
+        own.put_jar(
+            crate::ops_test::JUNIT_PLATFORM_GROUP,
+            crate::ops_test::JUNIT_PLATFORM_STANDALONE,
+            crate::ops_test::JUNIT_PLATFORM_VERSION,
+            None,
+            b"launcher",
+        )
+        .expect("the cache is writable");
 
-    #[test]
-    fn a_short_kotlin_test_dependency_declares_one() {
-        let m = manifest("[dev-dependencies]\nkotlin-test = \"org.jetbrains.kotlin:kotlin-test:2.3.0\"\n");
-
-        assert!(
-            declares_a_test_framework(&m),
-            "the launcher must survive pruning for a project that will ask for it"
+        assert_eq!(
+            stale_artifacts(&own, &manifest(""), &resolved),
+            0,
+            "deleting the launcher a fetch just downloaded would make every cycle re-download it"
         );
     }
 
+    /// And the keep set is still a keep set: a tool jar for a project that
+    /// cannot use one goes, so the clause above is a clause and not a blanket.
     #[test]
-    fn a_junit_dependency_declares_one() {
-        let m = manifest("[dev-dependencies]\njupiter = \"org.junit.jupiter:junit-jupiter:5.10.0\"\n");
+    fn a_launcher_cached_for_a_project_that_runs_no_junit_tests_is_pruned() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let own = LocalCache::new(tmp.path());
+        own.put_jar(
+            crate::ops_test::JUNIT_PLATFORM_GROUP,
+            crate::ops_test::JUNIT_PLATFORM_STANDALONE,
+            crate::ops_test::JUNIT_PLATFORM_VERSION,
+            None,
+            b"launcher",
+        )
+        .expect("the cache is writable");
 
-        assert!(declares_a_test_framework(&m));
-    }
-
-    #[test]
-    fn an_unrelated_dev_dependency_declares_none() {
-        let m = manifest("[dev-dependencies]\nmockk = \"io.mockk:mockk:1.13.0\"\n");
-
-        assert!(
-            !declares_a_test_framework(&m),
-            "nothing should be kept for a project that cannot use the launcher"
+        assert_eq!(
+            stale_artifacts(&own, &manifest(""), &resolves_to_nothing()),
+            1,
+            "nothing in this project will ever run the launcher"
         );
     }
 }

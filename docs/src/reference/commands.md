@@ -266,6 +266,13 @@ layered builds: `--skip-dev` for an image layer that only builds, `--dev-only`
 for a test stage on top of it. See
 [Continuous Integration](../guide/ci.md#keeping-the-test-jars-out-of-the-image).
 
+A fetch also acquires the jars Kargo provisions for itself and no lockfile
+records: the JUnit Platform console launcher `kargo test` runs tests with, and
+the KSP toolchain annotation processing invokes. They are downloaded only for a
+project that will ask for one — a resolved test framework, a declared `[ksp]`
+processor — which is what makes `kargo fetch` followed by `kargo test
+--offline` work on a tree that has never been tested.
+
 ## kargo lock
 
 > 🟢 Implemented.

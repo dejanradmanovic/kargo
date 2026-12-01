@@ -292,6 +292,66 @@ fn fetch_repairs_a_tampered_jar_and_then_verifies() {
 
 /// The machine-wide artifact store, as Kargo itself reports it.
 ///
+/// kargo#227: the JUnit console launcher is a pinned constant rather than a
+/// resolved dependency, so `fetch` could not acquire it and the first
+/// `kargo test` on any fresh checkout, CI runner or Docker layer reached a
+/// repository -- with a complete lockfile and a full cache sitting right
+/// there, and `--offline` unable to help, because nothing could have put the
+/// launcher in the cache ahead of time.
+///
+/// The cache is thinned rather than relocated: `KARGO_HOME` also holds the
+/// toolchains, so a cold one would download a JDK and a Kotlin distribution to
+/// assert something about one jar.
+#[test]
+fn fetch_acquires_the_junit_launcher_so_test_runs_offline() {
+    require_e2e!("fetch_acquires_the_junit_launcher_so_test_runs_offline");
+
+    let project = copy_sample("jvm-sample");
+    let launcher = launcher_jar(project.path());
+    forget_the_launcher(project.path(), &launcher);
+
+    kargo_ok(project.path(), &["fetch"]);
+
+    assert!(
+        launcher.is_file(),
+        "warming the cache for the commands that follow is what fetch is for: {}",
+        launcher.display()
+    );
+
+    let run = kargo_ok(project.path(), &["test", "--offline"]);
+    assert!(
+        run.combined().contains("test result: ok"),
+        "after a fetch there is nothing left for a test run to download:\n{}",
+        run.combined()
+    );
+}
+
+/// Where the console launcher lands in the machine-wide store.
+fn launcher_jar(project: &std::path::Path) -> std::path::PathBuf {
+    use kargo_ops::ops_test::{JUNIT_PLATFORM_GROUP, JUNIT_PLATFORM_STANDALONE, JUNIT_PLATFORM_VERSION};
+
+    artifact_store(project)
+        .join(JUNIT_PLATFORM_GROUP.replace('.', "/"))
+        .join(JUNIT_PLATFORM_STANDALONE)
+        .join(JUNIT_PLATFORM_VERSION)
+        .join(format!("{JUNIT_PLATFORM_STANDALONE}-{JUNIT_PLATFORM_VERSION}.jar"))
+}
+
+/// Take the launcher out of both places a lookup consults, so the fetch under
+/// test is the only thing that can put it back.
+fn forget_the_launcher(project: &std::path::Path, in_the_store: &std::path::Path) {
+    use kargo_ops::ops_test::{JUNIT_PLATFORM_GROUP, JUNIT_PLATFORM_STANDALONE};
+
+    let _ = std::fs::remove_dir_all(in_the_store.parent().expect("the jar sits in a version directory"));
+    let _ = std::fs::remove_dir_all(
+        project
+            .join(".kargo")
+            .join("dependencies")
+            .join(JUNIT_PLATFORM_GROUP.replace('.', "/"))
+            .join(JUNIT_PLATFORM_STANDALONE),
+    );
+}
+
 /// Read from `cache stats` rather than assumed, so the test cannot drift from
 /// wherever the store actually is.
 fn artifact_store(project: &std::path::Path) -> std::path::PathBuf {

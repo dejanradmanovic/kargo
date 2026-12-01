@@ -21,6 +21,8 @@ use kargo_util::ui;
 
 use crate::ops_build::{self, BuildOptions, BuildResult};
 
+pub use junit::needs_launcher;
+
 /// Maven group of the JUnit Platform console launcher that `kargo test` runs tests with.
 pub const JUNIT_PLATFORM_GROUP: &str = "org.junit.platform";
 /// Artifact id of that launcher.
