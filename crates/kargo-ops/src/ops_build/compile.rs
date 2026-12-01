@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use kargo_compiler::build_cache::BuildCache;
+use kargo_compiler::diagnostics;
 use kargo_compiler::dispatch;
 use kargo_compiler::fingerprint;
 use kargo_compiler::incremental::{self, Decision};
@@ -86,6 +87,12 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
     let fingerprint = match incremental::check(unit, &fp_dir, &kotlin_version) {
         Decision::UpToDate => {
             ui::detail("main: up-to-date (skipped)");
+            // Only under `-v`, because that is the only time a compile that
+            // *did* run would have printed them. A skip has to look like the
+            // run it stands in for (kargo#209).
+            if phase.opts.verbose {
+                print_diagnostics(&diagnostics::load(&fp_dir, "main").unwrap_or_default());
+            }
             return Ok(false);
         }
         Decision::NeedsRebuild(fp) => fp,
@@ -95,11 +102,15 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
     if build_cache.restore(&fingerprint, &ctx.classes_dir)? {
         ui::detail("main: restored from cache");
         incremental::mark_complete(&fp_dir, "main", &fingerprint, unit, &kotlin_version)?;
+        // No record is written: nothing compiled, so there are no diagnostics
+        // to keep. `diagnostics::load` checks the fingerprint it was saved
+        // against, so an older one cannot be mistaken for this build's.
         return Ok(true);
     }
 
-    invoke_compiler(phase, unit)?;
+    let output = invoke_compiler(phase, unit)?;
     incremental::mark_complete(&fp_dir, "main", &fingerprint, unit, &kotlin_version)?;
+    diagnostics::save(&fp_dir, "main", &fingerprint, &output.diagnostics)?;
     let _ = build_cache.put(&fingerprint, &ctx.classes_dir);
     Ok(true)
 }
@@ -108,7 +119,10 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
 ///
 /// The compile is the longest stretch of a build with nothing on the stream, so
 /// [`progress`] names it while it runs.
-fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<()> {
+fn invoke_compiler(
+    phase: Phase<'_>,
+    unit: &CompilationUnit,
+) -> miette::Result<kargo_compiler::unit::CompilationOutput> {
     let ctx = phase.ctx;
     let compiler = dispatch::resolve(
         ctx.target,
@@ -133,6 +147,13 @@ fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<(
         print_diagnostics(&output.diagnostics);
     }
 
+    compile_generated_java(phase, unit)?;
+    Ok(output)
+}
+
+/// Compile anything KAPT generated, which javac has to see after kotlinc.
+fn compile_generated_java(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<()> {
+    let ctx = phase.ctx;
     let kapt_sources = plugins::KaptPaths::new(&ctx.generated_dir).sources;
     if kapt_sources.is_dir() && plugins::walkdir_has_java(&kapt_sources) {
         annotation_processing::compile_kapt_java(&annotation_processing::KaptJavac {

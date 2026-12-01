@@ -8,6 +8,7 @@ pub mod build_cache;
 pub mod buildconfig;
 pub mod classpath;
 pub mod compose;
+pub mod diagnostics;
 pub mod dispatch;
 pub mod env;
 pub mod fingerprint;
