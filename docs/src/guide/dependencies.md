@@ -314,6 +314,20 @@ kargo build --offline    # resolve only from ~/.kargo/cache
 to verify that a build is reproducible from cache — useful for air-gapped and
 hermetic CI.
 
+The cache is machine-wide, so one `kargo fetch` serves every checkout on the
+machine: a second clone of the same project builds without downloading
+anything. `KARGO_HOME` moves it along with everything else Kargo keeps, and
+`kargo cache stats` reports its size.
+
+A project's own `.kargo/dependencies/` is still read if it is there, which is
+how a CI cache restored into the workspace keeps working. Nothing is written
+there any more.
+
+Because the store is shared, no single project thins it out: a `kargo fetch`
+that no longer needs an artifact leaves it where it is, since it is some other
+checkout's dependency. `kargo self clean` empties it when you want the space
+back.
+
 ## Security
 
 ```bash

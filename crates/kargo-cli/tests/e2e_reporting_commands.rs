@@ -262,6 +262,10 @@ fn fetch_repairs_a_tampered_jar_and_then_verifies() {
         .iter()
         .find(|p| p.extension().is_some_and(|e| e == "jar"))
         .expect("the sample has at least one cached JAR");
+    let relative = jar
+        .strip_prefix(project.path().join(".kargo").join("dependencies"))
+        .expect("the cached jar sits under the project's dependency directory")
+        .to_path_buf();
     support::write(jar, "tampered");
     let tampered_len = std::fs::metadata(jar).expect("the tampered file").len();
 
@@ -272,10 +276,31 @@ fn fetch_repairs_a_tampered_jar_and_then_verifies() {
         "the repaired cache has to verify against the lockfile:\n{}",
         run.combined()
     );
+
+    // The repair lands in the machine-wide store, not in the project directory
+    // the tampered copy sits in (kargo#189): the project is a read-only
+    // overlay, and the store is searched first, so a good copy there shadows a
+    // bad one there.
+    let repaired = artifact_store(project.path()).join(&relative);
     assert!(
-        std::fs::metadata(jar).expect("the JAR is back").len() > tampered_len,
-        "the tampered bytes should have been replaced by the real artifact"
+        std::fs::metadata(&repaired).is_ok_and(|m| m.len() > tampered_len),
+        "the real artifact should have been fetched into the store, where it \
+         shadows the tampered copy: {}",
+        repaired.display()
     );
+}
+
+/// The machine-wide artifact store, as Kargo itself reports it.
+///
+/// Read from `cache stats` rather than assumed, so the test cannot drift from
+/// wherever the store actually is.
+fn artifact_store(project: &std::path::Path) -> std::path::PathBuf {
+    let stats = kargo_ok(project, &["cache", "stats"]).stdout;
+    let line = stats
+        .lines()
+        .find(|line| line.starts_with("Artifact cache:"))
+        .expect("cache stats reports the artifact store");
+    std::path::PathBuf::from(line.trim_start_matches("Artifact cache:").trim())
 }
 
 #[test]

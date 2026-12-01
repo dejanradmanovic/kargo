@@ -46,7 +46,7 @@ previous cache as a starting point rather than a cold download of everything.
 | Directory | Holds | Worth caching |
 |---|---|---|
 | `~/.kargo/toolchains` | Kotlin compilers | Yes — hundreds of MB per version |
-| `~/.kargo/cache` | Maven artifacts | Yes |
+| `~/.kargo/cache` | Maven artifacts | Yes — shared by every checkout |
 | `~/.kargo/build-cache` | Compiled output | Yes — the big win on repeat builds |
 | `build/` | This build's output | No |
 

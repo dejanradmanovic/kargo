@@ -32,10 +32,15 @@ pub fn clean() -> miette::Result<()> {
 fn stats_lines(cache_root: &Path, project_dir: Option<&Path>) -> Vec<String> {
     let cache = BuildCache::new(cache_root.to_path_buf(), None);
 
+    let artifacts = kargo_maven::cache::shared_store();
     let mut lines = vec![
         format!("Build cache: {}", cache_root.display()),
         format!("  Entries: {}", cache.entry_count()),
         format!("  Size:    {}", format_size(cache.size())),
+        String::new(),
+        // The larger half, and until kargo#189 it had no command at all.
+        format!("Artifact cache: {}", artifacts.display()),
+        format!("  Size:    {}", format_size(dir_size(&artifacts))),
     ];
 
     let Some(project_dir) = project_dir else {
@@ -207,11 +212,26 @@ mod tests {
 
         assert_eq!(
             lines.len(),
-            3,
-            "the cache path, its entry count, and its size: {lines:?}"
+            6,
+            "the build cache's path, entries and size, then the artifact cache's path and size: {lines:?}"
         );
         assert!(lines[1].contains("Entries: 0"), "got: {lines:?}");
         assert!(lines[2].contains("0 B"), "got: {lines:?}");
+    }
+
+    /// kargo#189: the artifacts are the larger half of what Kargo keeps, and
+    /// until the machine-wide store existed no command reported them at all.
+    #[test]
+    fn stats_lines_reports_the_artifact_cache() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        let report = stats_lines(&tmp.path().join("build-cache"), None).join("\n");
+
+        assert!(report.contains("Artifact cache:"), "got: {report}");
+        assert!(
+            report.contains(&kargo_maven::cache::shared_store().display().to_string()),
+            "the path has to be the one artifacts are actually written to: {report}"
+        );
     }
 
     #[test]
@@ -237,8 +257,8 @@ mod tests {
 
         assert_eq!(
             lines.len(),
-            3,
-            "a project that has never been built has no metadata to report: {lines:?}"
+            6,
+            "a project that has never been built adds nothing to the two caches that are always reported: {lines:?}"
         );
     }
 

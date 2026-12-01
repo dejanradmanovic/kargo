@@ -19,7 +19,7 @@ pub async fn lock(project_root: &Path, verbose: bool) -> miette::Result<()> {
     let manifest_path = project_root.join("Kargo.toml");
     let manifest = Manifest::from_path(&manifest_path)?;
     let repos = resolver::build_repos(&manifest);
-    let cache = LocalCache::new(project_root);
+    let cache = LocalCache::shared(project_root);
 
     let sp = spinner("Resolving dependencies...");
     let client = download::build_client()?;

@@ -27,7 +27,7 @@ pub use verify::verify_checksums;
 pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
     let manifest = Manifest::from_path(&project_root.join("Kargo.toml"))?;
     let repos = resolver::build_repos(&manifest);
-    let cache = LocalCache::new(project_root);
+    let cache = LocalCache::shared(project_root);
     let lock_path = project_root.join("Kargo.lock");
     let existing_lock = crate::load_lockfile(project_root);
 
@@ -77,7 +77,7 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
         checksums.insert(key, fetched.checksum);
     }
 
-    let pruned = cache.prune(&prune::keep_set(&manifest, &result, &cache));
+    let pruned = prune::stale_artifacts(&cache, &manifest, &result);
     let lockfile = Lockfile::generate(resolution_to_lockfile_packages(&result, &checksums, &sources));
     lockfile.write_to(&lock_path)?;
 

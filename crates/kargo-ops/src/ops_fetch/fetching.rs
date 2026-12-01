@@ -54,12 +54,11 @@ pub(super) async fn download_all(request: &Request<'_>, verbose: bool) -> miette
         let version = artifact.version.clone();
         let repos = request.repos.to_vec();
         let client = request.client.clone();
-        let cache_root = request.cache.root().to_path_buf();
+        let cache = request.cache.clone();
         let permit = semaphore.clone();
 
         tasks.spawn(async move {
             let _permit = permit.acquire().await;
-            let cache = LocalCache::from_root(cache_root);
             fetch_one(&client, &repos, &cache, (&group, &name, &version))
                 .await
                 .map(|fetched| fetched.map(|fetched| (key, fetched)))
@@ -103,11 +102,11 @@ async fn fetch_one(
     // Said here rather than at the download, because this is the layer that
     // knows which coordinate is missing and which cache it is missing from.
     if kargo_util::net::offline() && !cache.has_artifact(group, name, version) {
-        return Err(kargo_util::net::refuse(
-            &format!("{group}:{name}:{version}"),
-            &cache.root().display().to_string(),
-        )
-        .into());
+        // Every directory, not just the store: since the cache became
+        // machine-wide a lookup consults the shared store *and* the project's
+        // own `.kargo/dependencies`, and naming one of two would send the
+        // reader to populate a directory that was already searched.
+        return Err(kargo_util::net::refuse(&format!("{group}:{name}:{version}"), &cache.searched()).into());
     }
 
     let mut failures = Vec::new();

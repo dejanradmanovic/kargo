@@ -148,7 +148,7 @@ pub enum KargoError {
     #[error("{message}")]
     #[diagnostic(
         code(kargo::checksum),
-        help("The cached artifact may be corrupt; delete .kargo/dependencies and run `kargo fetch` to re-download")
+        help("The cached artifact may be corrupt; `kargo fetch` replaces it, and `kargo self clean` empties the artifact cache if that is not enough")
     )]
     Checksum {
         /// The coordinate, the expected digest and the actual one.

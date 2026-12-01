@@ -20,7 +20,7 @@ struct Checkable {
 /// Verify that all cached JARs match their lockfile checksums.
 pub fn verify_checksums(project_root: &Path) -> miette::Result<()> {
     let lockfile = Lockfile::from_path(&project_root.join("Kargo.lock"))?;
-    let cache = LocalCache::new(project_root);
+    let cache = LocalCache::shared(project_root);
 
     let checkable = checkable(&lockfile, &cache);
     let skipped = (lockfile.package.len() - checkable.len()) as u32;
