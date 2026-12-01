@@ -213,7 +213,7 @@ mod tests {
         assert_eq!(
             lines.len(),
             6,
-            "the build cache's path, entries and size, then the artifact cache's              path and size: {lines:?}"
+            "the build cache's path, entries and size, then the artifact cache's path and size: {lines:?}"
         );
         assert!(lines[1].contains("Entries: 0"), "got: {lines:?}");
         assert!(lines[2].contains("0 B"), "got: {lines:?}");
@@ -225,10 +225,7 @@ mod tests {
     fn stats_lines_reports_the_artifact_cache() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
 
-        let report = stats_lines(&tmp.path().join("build-cache"), None).join(
-            "
-",
-        );
+        let report = stats_lines(&tmp.path().join("build-cache"), None).join("\n");
 
         assert!(report.contains("Artifact cache:"), "got: {report}");
         assert!(
@@ -261,7 +258,7 @@ mod tests {
         assert_eq!(
             lines.len(),
             6,
-            "a project that has never been built adds nothing to the two caches              that are always reported: {lines:?}"
+            "a project that has never been built adds nothing to the two caches that are always reported: {lines:?}"
         );
     }
 

@@ -13,7 +13,8 @@
 //! substring and still points at the mock, so the real Central is never in
 //! the list.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use kargo_core::lockfile::Lockfile;
 use kargo_ops::ops_fetch::{fetch, verify_checksums};
@@ -83,8 +84,9 @@ fn lockfile(dir: &Path) -> Lockfile {
     Lockfile::from_path(&dir.join("Kargo.lock")).expect("fetch should have written a lockfile")
 }
 
-/// Where a fetched jar lands, inside the store this test relocated.
-fn cached_jar(_dir: &Path, group: &str, artifact: &str, version: &str) -> std::path::PathBuf {
+/// Where a fetched jar lands: the store, which is machine-wide since
+/// kargo#189 rather than a directory under the project.
+fn cached_jar(group: &str, artifact: &str, version: &str) -> std::path::PathBuf {
     kargo_maven::cache::shared_store()
         .join(group.replace('.', "/"))
         .join(artifact)
@@ -92,40 +94,45 @@ fn cached_jar(_dir: &Path, group: &str, artifact: &str, version: &str) -> std::p
         .join(format!("{artifact}-{version}.jar"))
 }
 
-/// A lock held for the length of a test, serialising these against each other.
+/// Relocate the artifact store, once, into this target's temporary directory.
 ///
-/// Tokio's rather than `std`'s, because a test holds it across every await in
-/// its body.
-static STORE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-/// Point `KARGO_HOME` at a store of this test's own.
+/// Every test here has to call it before it fetches, because the store is
+/// machine-wide (kargo#189) and the default one is the developer's own: these
+/// tests would read and write the cache their machine builds against.
 ///
-/// The artifact store is machine-wide (kargo#189), so a test that left it
-/// alone would read and write the developer's real cache -- and could pass
-/// because of something another project had downloaded. The variable belongs
-/// to the process, so the guard serialises these tests too; the returned
-/// directory has to stay alive for the length of the test.
-async fn isolated_store() -> (tokio::sync::MutexGuard<'static, ()>, tempfile::TempDir) {
-    let guard = STORE.lock().await;
-    let home = tempfile::tempdir().expect("a temp dir is available");
-    std::env::set_var("KARGO_HOME", home.path());
-    (guard, home)
+/// Relocating it once per process rather than once per test is the whole
+/// point. `KARGO_HOME` belongs to the process, so a store per test means
+/// writing the variable while another test is reading it -- which is what a
+/// lock around these tests was papering over, at the cost of running them one
+/// at a time and of every new test having to remember to take it. What keeps
+/// them out of each other's way instead is that each one names a coordinate of
+/// its own, below: a jar another test downloaded cannot answer for the one
+/// this test is asking about.
+fn store() -> &'static Path {
+    static STORE: OnceLock<PathBuf> = OnceLock::new();
+    STORE.get_or_init(|| {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fetch-store");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the target directory is writable");
+        std::env::set_var("KARGO_HOME", &dir);
+        dir
+    })
 }
 
 const JAR: &[u8] = b"PK\x03\x04 pretend this is a jar";
 
 #[tokio::test]
 async fn a_declared_dependency_is_downloaded_cached_and_locked() {
-    let (_store, _home) = isolated_store().await;
+    store();
     let server = MockServer::start().await;
-    serve_artifact(&server, "com.example", "lib", "1.0.0", "", JAR).await;
+    serve_artifact(&server, "com.example", "declared", "1.0.0", "", JAR).await;
     serve_rest_as_missing(&server).await;
 
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     project(
         tmp.path(),
         &server.uri(),
-        "\n[dependencies]\nlib = \"com.example:lib:1.0.0\"\n",
+        "\n[dependencies]\ndeclared = \"com.example:declared:1.0.0\"\n",
     );
 
     fetch(tmp.path(), false)
@@ -133,15 +140,15 @@ async fn a_declared_dependency_is_downloaded_cached_and_locked() {
         .expect("a reachable repository serving the coordinate");
 
     assert!(
-        cached_jar(tmp.path(), "com.example", "lib", "1.0.0").is_file(),
-        "the JAR lands in the project cache, which is what the compiler reads"
+        cached_jar("com.example", "declared", "1.0.0").is_file(),
+        "the JAR lands in the store, which is what the compiler reads"
     );
 
     let lock = lockfile(tmp.path());
     let pkg = lock
         .package
         .iter()
-        .find(|p| p.name == "lib")
+        .find(|p| p.name == "declared")
         .expect("the dependency is locked");
     assert_eq!(pkg.group, "com.example");
     assert_eq!(pkg.version, "1.0.0");
@@ -154,25 +161,25 @@ async fn a_declared_dependency_is_downloaded_cached_and_locked() {
 
 #[tokio::test]
 async fn a_transitive_dependency_is_resolved_and_locked_too() {
-    let (_store, _home) = isolated_store().await;
+    store();
     let server = MockServer::start().await;
     serve_artifact(
         &server,
         "com.example",
-        "lib",
+        "importer",
         "1.0.0",
-        &dep_xml("com.example", "transitive", "2.0.0"),
+        &dep_xml("com.example", "imported", "2.0.0"),
         JAR,
     )
     .await;
-    serve_artifact(&server, "com.example", "transitive", "2.0.0", "", JAR).await;
+    serve_artifact(&server, "com.example", "imported", "2.0.0", "", JAR).await;
     serve_rest_as_missing(&server).await;
 
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     project(
         tmp.path(),
         &server.uri(),
-        "\n[dependencies]\nlib = \"com.example:lib:1.0.0\"\n",
+        "\n[dependencies]\nimporter = \"com.example:importer:1.0.0\"\n",
     );
 
     fetch(tmp.path(), false).await.expect("both coordinates are served");
@@ -180,27 +187,27 @@ async fn a_transitive_dependency_is_resolved_and_locked_too() {
     let lock = lockfile(tmp.path());
     let names: Vec<&str> = lock.package.iter().map(|p| p.name.as_str()).collect();
     assert!(
-        names.contains(&"lib") && names.contains(&"transitive"),
+        names.contains(&"importer") && names.contains(&"imported"),
         "a dependency of a dependency still has to be downloaded and locked: {names:?}"
     );
     assert!(
-        cached_jar(tmp.path(), "com.example", "transitive", "2.0.0").is_file(),
+        cached_jar("com.example", "imported", "2.0.0").is_file(),
         "the transitive JAR is needed on the classpath as much as the direct one"
     );
 }
 
 #[tokio::test]
 async fn a_second_fetch_uses_the_cache_instead_of_downloading_again() {
-    let (_store, _home) = isolated_store().await;
+    store();
     let server = MockServer::start().await;
-    serve_artifact(&server, "com.example", "lib", "1.0.0", "", JAR).await;
+    serve_artifact(&server, "com.example", "fetched-twice", "1.0.0", "", JAR).await;
     serve_rest_as_missing(&server).await;
 
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     project(
         tmp.path(),
         &server.uri(),
-        "\n[dependencies]\nlib = \"com.example:lib:1.0.0\"\n",
+        "\n[dependencies]\nfetched-twice = \"com.example:fetched-twice:1.0.0\"\n",
     );
 
     fetch(tmp.path(), false).await.expect("the first fetch");
@@ -225,21 +232,21 @@ async fn a_second_fetch_uses_the_cache_instead_of_downloading_again() {
 
 #[tokio::test]
 async fn a_fetch_over_a_corrupted_cache_replaces_the_jar() {
-    let (_store, _home) = isolated_store().await;
+    store();
     let server = MockServer::start().await;
-    serve_artifact(&server, "com.example", "lib", "1.0.0", "", JAR).await;
+    serve_artifact(&server, "com.example", "tampered-with", "1.0.0", "", JAR).await;
     serve_rest_as_missing(&server).await;
 
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     project(
         tmp.path(),
         &server.uri(),
-        "\n[dependencies]\nlib = \"com.example:lib:1.0.0\"\n",
+        "\n[dependencies]\ntampered-with = \"com.example:tampered-with:1.0.0\"\n",
     );
     fetch(tmp.path(), false).await.expect("the first fetch");
 
     // Tamper with the cached JAR, leaving the lockfile's checksum in place.
-    let jar = cached_jar(tmp.path(), "com.example", "lib", "1.0.0");
+    let jar = cached_jar("com.example", "tampered-with", "1.0.0");
     std::fs::write(&jar, b"tampered").expect("the cached file is writable");
 
     fetch(tmp.path(), true)
@@ -255,7 +262,7 @@ async fn a_fetch_over_a_corrupted_cache_replaces_the_jar() {
 /// under `-v`, and then at compile time.
 #[tokio::test]
 async fn a_dependency_with_no_jar_anywhere_is_locked_without_a_checksum() {
-    let (_store, _home) = isolated_store().await;
+    store();
     let server = MockServer::start().await;
     serve_rest_as_missing(&server).await;
 
@@ -271,7 +278,7 @@ async fn a_dependency_with_no_jar_anywhere_is_locked_without_a_checksum() {
         .expect("a POM-only artifact must not fail the fetch");
 
     assert!(
-        !cached_jar(tmp.path(), "com.example", "nowhere", "1.0.0").exists(),
+        !cached_jar("com.example", "nowhere", "1.0.0").exists(),
         "nothing was served, so nothing should have been cached"
     );
     let lock = lockfile(tmp.path());
@@ -288,7 +295,7 @@ async fn a_dependency_with_no_jar_anywhere_is_locked_without_a_checksum() {
 
 #[tokio::test]
 async fn a_project_with_no_dependencies_writes_an_empty_lockfile() {
-    let (_store, _home) = isolated_store().await;
+    store();
     let server = MockServer::start().await;
     serve_rest_as_missing(&server).await;
 
@@ -307,7 +314,7 @@ async fn a_project_with_no_dependencies_writes_an_empty_lockfile() {
 
 #[tokio::test]
 async fn a_dev_dependency_is_fetched_as_well() {
-    let (_store, _home) = isolated_store().await;
+    store();
     let server = MockServer::start().await;
     serve_artifact(&server, "junit", "junit", "4.13.2", "", JAR).await;
     serve_rest_as_missing(&server).await;
@@ -323,12 +330,15 @@ async fn a_dev_dependency_is_fetched_as_well() {
         .await
         .expect("the test classpath needs its dependencies too");
 
-    assert!(cached_jar(tmp.path(), "junit", "junit", "4.13.2").is_file());
+    assert!(cached_jar("junit", "junit", "4.13.2").is_file());
 }
 
+/// The coordinate here is this test's alone, and that is load-bearing: a 5xx
+/// is only fatal while nothing has the jar on disk, so a coordinate another
+/// test downloads would let this one pass out of the store and assert nothing.
 #[tokio::test]
 async fn a_repository_that_is_down_fails_the_fetch() {
-    let (_store, _home) = isolated_store().await;
+    store();
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .respond_with(ResponseTemplate::new(500))
@@ -339,7 +349,7 @@ async fn a_repository_that_is_down_fails_the_fetch() {
     project(
         tmp.path(),
         &server.uri(),
-        "\n[dependencies]\nlib = \"com.example:lib:1.0.0\"\n",
+        "\n[dependencies]\nunreachable = \"com.example:unreachable:1.0.0\"\n",
     );
 
     assert!(
@@ -350,7 +360,7 @@ async fn a_repository_that_is_down_fails_the_fetch() {
 
 #[tokio::test]
 async fn a_missing_manifest_is_an_error() {
-    let (_store, _home) = isolated_store().await;
+    store();
     let tmp = tempfile::tempdir().expect("a temp dir is available");
 
     assert!(fetch(tmp.path(), false).await.is_err(), "there is nothing to fetch");
@@ -381,18 +391,12 @@ fn the_test_project_never_resolves_against_the_real_maven_central() {
 /// tells them apart.
 #[tokio::test]
 async fn the_lockfile_names_the_repository_that_served_the_jar() {
-    // Needed since kargo#189, and this test predates it: without the guard it
-    // fetches `com.example:lib:1.0.0` into whichever store `KARGO_HOME` points
-    // at *now*, which is another test's isolated directory. That made
-    // `a_repository_that_is_down_fails_the_fetch` pass its fetch from a cache
-    // it was supposed to find empty, and the failure landed on whichever test
-    // lost the race rather than on this one.
-    let (_store, _home) = isolated_store().await;
+    store();
     let empty = MockServer::start().await;
     serve_rest_as_missing(&empty).await;
 
     let serving = MockServer::start().await;
-    serve_artifact(&serving, "com.example", "lib", "1.0.0", "", JAR).await;
+    serve_artifact(&serving, "com.example", "served-by-the-second", "1.0.0", "", JAR).await;
     serve_rest_as_missing(&serving).await;
 
     let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -402,7 +406,7 @@ async fn the_lockfile_names_the_repository_that_served_the_jar() {
             "[package]\nname = \"svc\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n\n\
              [repositories]\nfirst = \"{}\"\nsecond = \"{}\"\n\
              central = \"{}/repo.maven.apache.org\"\n\n\
-             [dependencies]\nlib = \"com.example:lib:1.0.0\"\n",
+             [dependencies]\nserved-by-the-second = \"com.example:served-by-the-second:1.0.0\"\n",
             empty.uri(),
             serving.uri(),
             empty.uri(),
@@ -416,8 +420,8 @@ async fn the_lockfile_names_the_repository_that_served_the_jar() {
     let locked = lockfile
         .package
         .iter()
-        .find(|p| p.name == "lib")
-        .expect("lib is locked");
+        .find(|p| p.name == "served-by-the-second")
+        .expect("the dependency is locked");
 
     assert_eq!(
         locked.source.as_deref(),
