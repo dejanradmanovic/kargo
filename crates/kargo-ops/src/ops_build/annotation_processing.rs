@@ -33,7 +33,8 @@ pub(super) async fn run_annotation_processing(phase: Phase<'_>, all_kotlin_dirs:
         ApDecision::Incremental(files) => Some(files),
     };
 
-    plugins::ensure_processor_jars(processors, phase.cache).await?;
+    let repos = kargo_resolver::resolver::build_repos(&phase.ctx.manifest);
+    plugins::ensure_processor_jars(processors, phase.cache, &repos).await?;
 
     if declares(processors, plugins::ProcessorKind::Ksp) {
         // KSP2 can process a subset; KSP1 takes the file list it is given.
@@ -97,7 +98,8 @@ async fn run_ksp(
     changed_files: Option<&[PathBuf]>,
 ) -> miette::Result<()> {
     let version = plugins::resolve_ksp_version(&phase.ctx.manifest);
-    let Some(ksp) = plugins::ensure_ksp_toolchain(ap.cache, &version).await? else {
+    let repos = kargo_resolver::resolver::build_repos(&phase.ctx.manifest);
+    let Some(ksp) = plugins::ensure_ksp_toolchain(ap.cache, &repos, &version).await? else {
         return Ok(());
     };
     let label = ksp_label(&ksp, changed_files.is_some());

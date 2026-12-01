@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use kargo_core::dependency::Dependency;
 use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
+use kargo_maven::repository::Repository;
 use kargo_util::ui;
 
 /// Shared context for annotation processing invocations (KSP2, KSP1, KAPT).
@@ -127,35 +128,43 @@ fn parse_processor(name: &str, dep: &Dependency, kind: ProcessorKind) -> Option<
 }
 
 /// Download a single Maven JAR if not already cached.
+///
+/// Searches `repos` in order, the way POM and artifact fetching does. It used
+/// to go straight to a hardcoded Maven Central, so a project configured
+/// against a mirror or an authenticated internal repository resolved and built
+/// but could not fetch its tool jars -- the JUnit launcher, the KSP jars, a
+/// compiler plugin -- and failed naming a URL the manifest never mentions
+/// (kargo#184).
 pub async fn ensure_maven_jar(
     cache: &LocalCache,
-    group: &str,
-    artifact: &str,
-    version: &str,
+    repos: &[Repository],
+    coord: (&str, &str, &str),
 ) -> miette::Result<Option<PathBuf>> {
+    let (group, artifact, version) = coord;
     if let Some(path) = cache.get_jar(group, artifact, version, None) {
         return Ok(Some(path));
     }
 
-    let repo = kargo_maven::repository::Repository::maven_central();
     let client = kargo_maven::download::build_client()?;
-    let url = repo.jar_url(group, artifact, version, None);
     let label = format!("{artifact}:{version}");
 
-    match kargo_maven::download::artifact(&client, &repo, &url, &label).await? {
-        Some(data) => {
-            let path = cache.put_jar(group, artifact, version, None, &data)?;
-            Ok(Some(path))
-        }
-        None => {
-            ui::status_warn("Warning", &format!("JAR not found: {group}:{artifact}:{version}"));
-            Ok(None)
+    for repo in repos {
+        let url = repo.jar_url(group, artifact, version, None);
+        if let Some(data) = kargo_maven::download::artifact(&client, repo, &url, &label).await? {
+            return Ok(Some(cache.put_jar(group, artifact, version, None, &data)?));
         }
     }
+
+    ui::status_warn("Warning", &format!("JAR not found: {group}:{artifact}:{version}"));
+    Ok(None)
 }
 
 /// Fetch processor JARs from Maven Central if not already cached.
-pub async fn ensure_processor_jars(processors: &[ProcessorInfo], cache: &LocalCache) -> miette::Result<()> {
+pub async fn ensure_processor_jars(
+    processors: &[ProcessorInfo],
+    cache: &LocalCache,
+    repos: &[Repository],
+) -> miette::Result<()> {
     for proc in processors {
         if cache
             .get_jar(&proc.group, &proc.artifact, &proc.version, None)
@@ -163,7 +172,7 @@ pub async fn ensure_processor_jars(processors: &[ProcessorInfo], cache: &LocalCa
         {
             continue;
         }
-        ensure_maven_jar(cache, &proc.group, &proc.artifact, &proc.version).await?;
+        ensure_maven_jar(cache, repos, (&proc.group, &proc.artifact, &proc.version)).await?;
     }
     Ok(())
 }

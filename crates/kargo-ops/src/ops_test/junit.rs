@@ -21,8 +21,13 @@ pub(super) fn lockfile_needs_junit(lockfile: &kargo_core::lockfile::Lockfile) ->
 
 /// The console launcher jar, fetching it if the project needs one and the
 /// cache does not already hold it.
+///
+/// Fetched through the project's own `[repositories]`, like everything else: it
+/// used to come from a hardcoded Central, so a project on a mirror-only
+/// network could resolve and build but not test (kargo#184).
 pub(super) async fn ensure_junit_platform(
     project_dir: &Path,
+    manifest: &kargo_core::manifest::Manifest,
     lockfile: &kargo_core::lockfile::Lockfile,
 ) -> miette::Result<Option<PathBuf>> {
     if !lockfile_needs_junit(lockfile) {
@@ -40,11 +45,11 @@ pub(super) async fn ensure_junit_platform(
         return Ok(Some(path));
     }
 
+    let repos = kargo_resolver::resolver::build_repos(manifest);
     let path = kargo_compiler::plugins::ensure_maven_jar(
         &cache,
-        JUNIT_PLATFORM_GROUP,
-        JUNIT_PLATFORM_STANDALONE,
-        JUNIT_PLATFORM_VERSION,
+        &repos,
+        (JUNIT_PLATFORM_GROUP, JUNIT_PLATFORM_STANDALONE, JUNIT_PLATFORM_VERSION),
     )
     .await?;
 
@@ -106,7 +111,16 @@ mod tests {
             package: vec![locked("kotlinx-serialization-json")],
         };
 
-        let jar = ensure_junit_platform(tmp.path(), &lockfile)
+        let manifest = kargo_core::manifest::Manifest::parse_toml(
+            "[package]
+name = \"demo\"
+version = \"0.1.0\"
+kotlin = \"2.3.0\"
+",
+        )
+        .expect("the fixture manifest is valid TOML");
+
+        let jar = ensure_junit_platform(tmp.path(), &manifest, &lockfile)
             .await
             .expect("declining to fetch is not a failure");
 
