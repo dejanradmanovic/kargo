@@ -23,14 +23,59 @@ use kargo_util::ui;
 
 pub use verify::verify_checksums;
 
+/// The scope a dev-dependency resolves in, and the one `--skip-dev` leaves
+/// out.
+///
+/// Maven's name for it rather than Kargo's: it is what a POM says, what the
+/// resolver propagates, and what `Kargo.lock` has always written.
+pub const DEV_SCOPE: &str = "test";
+
+/// Options for `kargo fetch`.
+#[derive(Default)]
+pub struct FetchOptions {
+    /// Report the full counts and name every artifact no repository served.
+    pub verbose: bool,
+    /// Which of the resolved artifacts to download.
+    pub scope: Scope,
+}
+
+/// Which of a resolution's artifacts a fetch downloads.
+///
+/// Resolution itself is never narrowed: the graph is walked whole and the
+/// lockfile written whole whichever of these is asked for, so a partial fetch
+/// cannot leave a partial lockfile behind (kargo#225).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Scope {
+    /// Everything the resolution names.
+    #[default]
+    All,
+    /// Everything but the dev-dependencies: what a build or a release image
+    /// needs, and nothing it will not open.
+    SkipDev,
+    /// Only the dev-dependencies, for the test stage of a layered build whose
+    /// earlier layer already holds the rest.
+    DevOnly,
+}
+
+impl Scope {
+    /// Whether an artifact resolved in `scope` is one this fetch downloads.
+    fn wants(self, scope: &str) -> bool {
+        let dev = scope == DEV_SCOPE;
+        match self {
+            Scope::All => true,
+            Scope::SkipDev => !dev,
+            Scope::DevOnly => dev,
+        }
+    }
+}
+
 /// Fetch all dependencies: resolve, download artifacts to the project cache,
 /// and update the lockfile.
-pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
+pub async fn fetch(project_root: &Path, opts: &FetchOptions) -> miette::Result<()> {
     let started = Instant::now();
     let manifest = Manifest::from_path(&project_root.join("Kargo.toml"))?;
     let repos = resolver::build_repos(&manifest);
     let cache = LocalCache::shared(project_root);
-    let lock_path = project_root.join("Kargo.lock");
     let existing_lock = crate::load_lockfile(project_root);
 
     let spinner = ui::spinner("Resolving dependencies...");
@@ -45,7 +90,7 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
     .await?;
     spinner.finish_and_clear();
 
-    if !result.conflicts.is_empty() && verbose {
+    if !result.conflicts.is_empty() && opts.verbose {
         ui::diagnostic(result.conflicts.to_string().trim_end());
     }
 
@@ -53,8 +98,9 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
     let mut to_download = survey.missing.clone();
     let verified = survey.verify(&cached::locked_checksums(existing_lock.as_ref()));
     to_download.extend(verified.corrupted);
+    to_download.retain(|artifact| opts.scope.wants(&artifact.scope));
 
-    let spinner = ui::spinner(&format!("Downloading {} dependencies...", result.artifacts.len()));
+    let spinner = ui::spinner(&format!("Downloading {} dependencies...", to_download.len()));
     let downloaded = fetching::download_all(
         &fetching::Request {
             artifacts: to_download,
@@ -62,26 +108,15 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
             cache: &cache,
             client: &client,
         },
-        verbose,
+        opts.verbose,
     )
     .await?;
     spinner.finish_and_clear();
 
-    let mut checksums = verified.checksums;
     let download_count = downloaded.len() as u32;
-
-    // Where each jar came from: what this run was served, and for anything it
-    // did not have to fetch, what the lockfile already recorded. Neither is a
-    // guess, which is what the field used to be (kargo#185).
-    let mut sources = previous_sources(existing_lock.as_ref());
-    for (key, fetched) in downloaded {
-        sources.insert(key.clone(), fetched.source);
-        checksums.insert(key, fetched.checksum);
-    }
-
+    let recorded = record(&result, existing_lock.as_ref(), verified.checksums, downloaded);
     let pruned = prune::stale_artifacts(&cache, &manifest, &result);
-    let lockfile = Lockfile::generate(resolution_to_lockfile_packages(&result, &checksums, &sources));
-    lockfile.write_to(&lock_path)?;
+    Lockfile::generate(recorded).write_to(&project_root.join("Kargo.lock"))?;
 
     report(
         &Summary {
@@ -91,9 +126,35 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
             pruned,
             elapsed: started.elapsed(),
         },
-        verbose,
+        opts.verbose,
     );
     Ok(())
+}
+
+/// What the lockfile records: every resolved artifact, with the checksum and
+/// source this run learned or the previous lockfile already held.
+///
+/// Carrying the previous values forward is not a nicety. Nothing is a guess,
+/// which is what `source` used to be (kargo#185), and it is what keeps a
+/// narrowed fetch writing the lockfile a full one would: the graph is resolved
+/// whole either way, so an artifact this run chose not to download is recorded
+/// from what was already known rather than blanked (kargo#225).
+fn record(
+    result: &ResolutionResult,
+    existing: Option<&Lockfile>,
+    verified: HashMap<String, String>,
+    downloaded: HashMap<String, fetching::Fetched>,
+) -> Vec<ResolvedPackageInfo> {
+    let mut sources = previous_sources(existing);
+    let mut checksums = previous(existing, |pkg| pkg.checksum.clone());
+    checksums.extend(verified);
+
+    for (key, fetched) in downloaded {
+        sources.insert(key.clone(), fetched.source);
+        checksums.insert(key, fetched.checksum);
+    }
+
+    resolution_to_lockfile_packages(result, &checksums, &sources)
 }
 
 /// What a fetch did, as the closing line reports it.
@@ -222,21 +283,33 @@ pub fn resolution_to_lockfile_packages(
 /// was fetched, so nothing new was learned, and dropping the field would lose
 /// provenance on every build after the first.
 pub(crate) fn previous_sources(existing: Option<&Lockfile>) -> HashMap<String, String> {
-    existing
-        .map(|lock| {
-            lock.package
-                .iter()
-                .filter_map(|pkg| {
-                    let source = pkg.source.clone()?;
-                    Some((format!("{}:{}:{}", pkg.group, pkg.name, pkg.version), source))
-                })
-                .collect()
+    previous(existing, |pkg| pkg.source.clone())
+}
+
+/// One optional field of the previous lockfile, indexed by coordinate.
+///
+/// The key carries the version, so a package resolved at a new version finds
+/// nothing here -- which is the point: the old entry describes a different jar.
+fn previous<F>(existing: Option<&Lockfile>, field: F) -> HashMap<String, String>
+where
+    F: Fn(&kargo_core::lockfile::LockedPackage) -> Option<String>,
+{
+    let Some(lock) = existing else {
+        return HashMap::new();
+    };
+    lock.package
+        .iter()
+        .filter_map(|pkg| {
+            let value = field(pkg)?;
+            Some((format!("{}:{}:{}", pkg.group, pkg.name, pkg.version), value))
         })
-        .unwrap_or_default()
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
+    use kargo_core::lockfile::LockedPackage;
+
     use super::*;
 
     fn summary(downloaded: u32, pruned: u32, total: usize) -> Summary {
@@ -287,6 +360,113 @@ mod tests {
             summary(0, 0, 0).line(false).is_none(),
             "there is no elapsed time worth reporting for a fetch that had nothing to do"
         );
+    }
+
+    #[test]
+    fn the_default_scope_downloads_everything_resolution_named() {
+        assert_eq!(Scope::default(), Scope::All, "a plain `kargo fetch` narrows nothing");
+        for scope in ["compile", "runtime", "provided", DEV_SCOPE, "ksp", "kapt"] {
+            assert!(Scope::All.wants(scope), "`{scope}` belongs to a full fetch");
+        }
+    }
+
+    #[test]
+    fn skip_dev_takes_every_scope_but_the_dev_one() {
+        assert!(
+            !Scope::SkipDev.wants(DEV_SCOPE),
+            "a release image build has no classpath to put a test jar on"
+        );
+        for scope in ["compile", "runtime", "provided", "ksp", "kapt"] {
+            assert!(
+                Scope::SkipDev.wants(scope),
+                "`{scope}` is not a dev-dependency, so --skip-dev still wants it"
+            );
+        }
+    }
+
+    #[test]
+    fn dev_only_takes_the_dev_scope_and_nothing_else() {
+        assert!(
+            Scope::DevOnly.wants(DEV_SCOPE),
+            "the test stage of a layered build is what this mode is for"
+        );
+        for scope in ["compile", "runtime", "provided", "ksp", "kapt"] {
+            assert!(
+                !Scope::DevOnly.wants(scope),
+                "`{scope}` came from the layer below, so --dev-only leaves it alone"
+            );
+        }
+    }
+
+    /// The invariant behind the two flags: the resolution is walked whole, so
+    /// what a narrowed fetch records is what a full one would. Everything the
+    /// narrowed run did not download is carried forward from the lockfile it
+    /// started from, rather than blanked.
+    #[test]
+    fn a_narrowed_fetch_records_what_it_did_not_download() {
+        let existing = Lockfile {
+            package: vec![locked("kotlin-test", DEV_SCOPE, Some("dev-sum"), Some("central"))],
+        };
+        let result = resolution(&[("kotlin-test", DEV_SCOPE)]);
+
+        let recorded = record(&result, Some(&existing), HashMap::new(), HashMap::new());
+
+        assert_eq!(recorded.len(), 1, "the lockfile stays complete");
+        assert_eq!(
+            (recorded[0].checksum.as_deref(), recorded[0].source.as_deref()),
+            (Some("dev-sum"), Some("central")),
+            "a --skip-dev run must not blank what the previous lockfile knew"
+        );
+    }
+
+    #[test]
+    fn a_coordinate_at_a_new_version_inherits_nothing() {
+        let existing = Lockfile {
+            package: vec![locked("guava", "compile", Some("old-sum"), Some("central"))],
+        };
+        let mut result = resolution(&[("guava", "compile")]);
+        result.artifacts[0].version = "34.0.0".to_string();
+
+        let recorded = record(&result, Some(&existing), HashMap::new(), HashMap::new());
+
+        assert_eq!(
+            (recorded[0].checksum.as_ref(), recorded[0].source.as_ref()),
+            (None, None),
+            "the old entry describes a different jar, so carrying it forward would lie"
+        );
+    }
+
+    fn locked(name: &str, scope: &str, checksum: Option<&str>, source: Option<&str>) -> LockedPackage {
+        LockedPackage {
+            name: name.into(),
+            group: "com.example".into(),
+            version: "1.0.0".into(),
+            checksum: checksum.map(str::to_string),
+            source: source.map(str::to_string),
+            scope: Some(scope.into()),
+            targets: vec![],
+            dependencies: vec![],
+        }
+    }
+
+    fn resolution(artifacts: &[(&str, &str)]) -> ResolutionResult {
+        ResolutionResult {
+            graph: kargo_resolver::graph::Graph::new(),
+            conflicts: kargo_resolver::conflict::Report::default(),
+            artifacts: artifacts
+                .iter()
+                .map(|(name, scope)| kargo_resolver::resolver::ResolvedArtifact {
+                    group: "com.example".into(),
+                    artifact: (*name).into(),
+                    version: "1.0.0".into(),
+                    scope: (*scope).into(),
+                    source: String::new(),
+                    checksum: None,
+                    dependencies: vec![],
+                })
+                .collect(),
+            version_requests: HashMap::new(),
+        }
     }
 
     #[test]

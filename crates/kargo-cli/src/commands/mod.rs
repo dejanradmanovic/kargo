@@ -106,7 +106,19 @@ async fn dependencies(cli: &Cli) -> Option<Result<()>> {
             flavor,
         } => remove::exec(dep, *dev, target.as_deref(), flavor.as_deref()).await,
         Command::Update { major, dep, dry_run } => update::exec(*major, dep.clone(), *dry_run).await,
-        Command::Fetch { verify } => fetch::exec(cli.verbose, *verify).await,
+        Command::Fetch {
+            verify,
+            skip_dev,
+            dev_only,
+        } => {
+            fetch::exec(&fetch::Request {
+                verbose: cli.verbose,
+                verify: *verify,
+                skip_dev: *skip_dev,
+                dev_only: *dev_only,
+            })
+            .await
+        }
         Command::Lock => lock::exec(cli.verbose).await,
         Command::Tree {
             depth,

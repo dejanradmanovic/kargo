@@ -14,6 +14,7 @@
 crates/kargo-cli/src/cli.rs mod:cli
 crates/kargo-cli/src/commands/add.rs status_line
 crates/kargo-cli/src/commands/audit.rs load_audit_ignore
+crates/kargo-cli/src/commands/fetch.rs scope
 crates/kargo-cli/src/commands/watch.rs is_relevant_event
 crates/kargo-compiler/src/build_cache.rs parse_size
 crates/kargo-compiler/src/diagnostics.rs Record
@@ -55,6 +56,7 @@ crates/kargo-ops/src/ops_setup/lockfile.rs verify_cached_checksums
 crates/kargo-ops/src/ops_setup/preflight.rs load_manifest
 crates/kargo-ops/src/ops_test/compile.rs test_runtime_jars
 crates/kargo-ops/src/ops_test/discovery.rs derive_test_class_name
+crates/kargo-ops/src/ops_test/jars.rs missing_dev_jars
 crates/kargo-ops/src/ops_test/junit.rs lockfile_needs_junit
 crates/kargo-ops/src/ops_test/mod.rs Session
 crates/kargo-ops/src/ops_test/runner.rs run

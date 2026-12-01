@@ -252,6 +252,35 @@ ENTRYPOINT ["java", "-jar", "/app/app.jar"]
 Copying the manifest and lockfile before the sources is the standard layering
 trick: dependencies are re-fetched only when they actually change.
 
+### Keeping the test jars out of the image
+
+A release image has no use for the dev-dependencies, and a plain `kargo fetch`
+downloads them anyway. `--skip-dev` resolves the whole graph — the lockfile is
+written whole either way — but downloads only what the build will open:
+
+```dockerfile
+COPY Kargo.toml Kargo.lock ./
+RUN kargo fetch --skip-dev
+COPY src ./src
+RUN kargo build --release
+```
+
+A stage that runs the tests adds the other half on top of that layer, without
+re-downloading what the build layer already has:
+
+```dockerfile
+FROM build AS test
+RUN kargo fetch --dev-only
+RUN kargo test
+```
+
+The two flags are the halves of one choice, so they cannot be combined. Neither
+changes `Kargo.lock`: a partial fetch never writes a partial lockfile.
+
+`kargo build` needs no such flag. It compiles `main`, which the dev-dependency
+jars are on no classpath of, so a build never fetches them and a cache that has
+dropped one does not send the next build back to the network.
+
 ## Next
 
 - [Auditing Dependencies](audit.md)

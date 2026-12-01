@@ -3,6 +3,7 @@
 use miette::Result;
 
 use kargo_ops::ops_add::{self, AddOptions, Added};
+use kargo_ops::ops_fetch::FetchOptions;
 
 use crate::cli::AddArgs;
 
@@ -32,7 +33,7 @@ pub async fn exec(args: &AddArgs) -> Result<()> {
 
     kargo_util::ui::status("Added", &status_line(&added));
 
-    kargo_ops::ops_fetch::fetch(&project_root, false).await?;
+    kargo_ops::ops_fetch::fetch(&project_root, &FetchOptions::default()).await?;
 
     Ok(())
 }

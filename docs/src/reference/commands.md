@@ -247,12 +247,24 @@ without writing.
 > 🟢 Implemented.
 
 ```bash
-kargo fetch [--verify] [--offline]
+kargo fetch [--verify] [--skip-dev | --dev-only] [--offline]
 ```
 
-Downloads everything in the lockfile without building. `--verify` re-checks the
-checksums of already-cached artifacts. `--offline` reaches no repository, so it
-reports what the cache is missing instead of filling it.
+Downloads everything in the lockfile without building.
+
+| Flag | Does |
+|---|---|
+| `--verify` | Re-checks the checksums of already-cached artifacts. |
+| `--skip-dev` | Downloads everything but the dev-dependencies. |
+| `--dev-only` | Downloads only the dev-dependencies. |
+| `--offline` | Reaches no repository, reporting what the cache is missing instead of filling it. |
+
+The two scope flags are the halves of one choice and cannot be combined. Both
+resolve the whole graph and write the whole lockfile — only the downloads
+narrow, so a partial fetch never leaves a partial `Kargo.lock`. They are for
+layered builds: `--skip-dev` for an image layer that only builds, `--dev-only`
+for a test stage on top of it. See
+[Continuous Integration](../guide/ci.md#keeping-the-test-jars-out-of-the-image).
 
 ## kargo lock
 
