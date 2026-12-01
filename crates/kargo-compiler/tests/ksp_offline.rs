@@ -10,7 +10,7 @@ async fn offline_refuses_to_provision_ksp() {
     let cache = kargo_maven::cache::LocalCache::new(tmp.path());
 
     net::set_offline(true);
-    let result = kargo_compiler::plugins::ksp::ensure_ksp_toolchain(&cache, "2.3.0").await;
+    let result = kargo_compiler::plugins::ksp::ensure_ksp_toolchain(&cache, &[], "2.3.0").await;
     net::set_offline(false);
 
     let err = result.expect_err("the archive comes from GitHub, which is the network");
