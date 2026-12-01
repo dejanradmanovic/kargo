@@ -33,13 +33,6 @@ kotlinx-serialization-json = "org.jetbrains.kotlinx:kotlinx-serialization-json-j
 # inherits that from the logback parent.
 logback-classic = "ch.qos.logback:logback-classic:1.5.38"
 
-# Pinned to `package.kotlin`, deliberately: nearest-wins mediation otherwise
-# settles kotlin-stdlib on the oldest version any dependency asks for while Ktor
-# pulls a newer kotlin-reflect, and the mismatched pair fails on startup rather
-# than at resolution time (kargo#181).
-kotlin-stdlib = "org.jetbrains.kotlin:kotlin-stdlib:2.3.0"
-kotlin-reflect = "org.jetbrains.kotlin:kotlin-reflect:2.3.0"
-
 [dev-dependencies]
 kotlin-test = "org.jetbrains.kotlin:kotlin-test:2.3.0"
 # `testApplication` runs the module in-process, with no socket to bind.
