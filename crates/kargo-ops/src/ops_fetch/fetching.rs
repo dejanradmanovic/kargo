@@ -26,11 +26,20 @@ pub(super) struct Request<'a> {
     pub(super) client: &'a Client,
 }
 
-/// Download every missing jar, returning the checksum of each that arrived.
+/// What a download learned about one artifact.
+pub(super) struct Fetched {
+    /// The jar's SHA-256.
+    pub(super) checksum: String,
+    /// The repository that actually served it, which is the only place the
+    /// lockfile's provenance can honestly come from (kargo#185).
+    pub(super) source: String,
+}
+
+/// Download every missing jar, returning what each that arrived told us.
 ///
 /// Downloads are network-bound and independent, so they run concurrently
 /// under a semaphore rather than one at a time.
-pub(super) async fn download_all(request: &Request<'_>, verbose: bool) -> miette::Result<HashMap<String, String>> {
+pub(super) async fn download_all(request: &Request<'_>, verbose: bool) -> miette::Result<HashMap<String, Fetched>> {
     if request.artifacts.is_empty() {
         return Ok(HashMap::new());
     }
@@ -53,15 +62,15 @@ pub(super) async fn download_all(request: &Request<'_>, verbose: bool) -> miette
             let cache = LocalCache::from_root(cache_root);
             fetch_one(&client, &repos, &cache, (&group, &name, &version))
                 .await
-                .map(|checksum| checksum.map(|checksum| (key, checksum)))
+                .map(|fetched| fetched.map(|fetched| (key, fetched)))
         });
     }
 
     let mut checksums = HashMap::new();
     while let Some(finished) = tasks.join_next().await {
         match finished {
-            Ok(Ok(Some((key, checksum)))) => {
-                checksums.insert(key, checksum);
+            Ok(Ok(Some((key, fetched)))) => {
+                checksums.insert(key, fetched);
             }
             // Found in no repository. Reported below rather than failed on:
             // a resolution can name an artifact that publishes no jar.
@@ -88,7 +97,7 @@ async fn fetch_one(
     repos: &[Repository],
     cache: &LocalCache,
     coord: (&str, &str, &str),
-) -> miette::Result<Option<String>> {
+) -> miette::Result<Option<Fetched>> {
     let (group, name, version) = coord;
 
     // Said here rather than at the download, because this is the layer that
@@ -107,7 +116,10 @@ async fn fetch_one(
             Ok(Some(data)) => {
                 kargo_maven::checksum::verify(client, repo, &url, &data).await?;
                 cache.put_jar(group, name, version, None, &data)?;
-                return Ok(Some(sha256_bytes(&data)));
+                return Ok(Some(Fetched {
+                    checksum: sha256_bytes(&data),
+                    source: repo.url.clone(),
+                }));
             }
             Ok(None) => continue,
             Err(e) => return Err(e),
@@ -116,7 +128,7 @@ async fn fetch_one(
     Ok(None)
 }
 
-fn warn_about_missing(artifacts: &[&ResolvedArtifact], downloaded: &HashMap<String, String>) {
+fn warn_about_missing(artifacts: &[&ResolvedArtifact], downloaded: &HashMap<String, Fetched>) {
     for artifact in artifacts {
         if downloaded.contains_key(&coord_key(artifact)) {
             continue;
