@@ -33,6 +33,8 @@ use crate::cli::{Cli, Command};
 /// it owns and returns `None` for anything else, so every command belongs to
 /// exactly one group and is named in exactly one place.
 pub async fn dispatch(cli: Cli) -> Result<()> {
+    kargo_util::net::set_offline(cli.offline);
+
     if let Some(result) = project(&cli).await {
         return result;
     }
@@ -71,7 +73,6 @@ async fn compile(cli: &Cli) -> Option<Result<()>> {
             profile,
             release,
             timings,
-            offline,
             ..
         } => {
             build::exec(&BuildOptions {
@@ -79,7 +80,7 @@ async fn compile(cli: &Cli) -> Option<Result<()>> {
                 profile: profile.clone(),
                 release: *release,
                 timings: *timings,
-                offline: *offline,
+                offline: cli.offline,
                 verbose: cli.verbose,
                 quiet: cli.quiet,
             })

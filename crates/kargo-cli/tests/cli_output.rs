@@ -147,3 +147,17 @@ fn quiet_still_shows_warnings() {
         .stderr(predicate::str::contains("Warning"))
         .stderr(predicate::str::contains("not yet implemented"));
 }
+
+/// kargo#190: `--offline` was parsed and never read, so a build reached the
+/// network exactly as it would without it. It has to exist on `fetch` too,
+/// which `docs/src/status.md` has always claimed it does.
+#[test]
+fn fetch_accepts_offline() {
+    let tmp = TempDir::new().unwrap();
+
+    kargo_cmd()
+        .args(["fetch", "--offline"])
+        .current_dir(tmp.path())
+        .assert()
+        .stderr(predicate::str::contains("unexpected argument").not());
+}
