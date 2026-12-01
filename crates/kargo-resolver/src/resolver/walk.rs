@@ -21,10 +21,25 @@ use crate::conflict::{Conflict, Report};
 use crate::graph::{DepEdge, Graph, ResolvedNode};
 
 use super::propagate_scope;
-use super::request::{excluded, inherited_exclusions, scope_for, warn_dropped, Contribution, QueueEntry, Request};
+use super::request::{
+    excluded, inherited_exclusions, scope_for, warn_dropped, Contribution, Override, QueueEntry, Request,
+};
 
 /// How many POMs to fetch at once.
 const MAX_CONCURRENT_FETCHES: usize = 8;
+
+/// The Maven group whose artifacts ship as one release and have to resolve as
+/// one.
+///
+/// `kotlin-stdlib`, `-jdk7`, `-jdk8`, `-reflect`, `kotlin-test` and the rest
+/// are built together and read each other's internals: `kotlin-reflect` 2.3.21
+/// loads a stdlib class 2.1.10 does not have. Mediating them independently
+/// therefore turns a resolution decision into a `ClassNotFoundException` at
+/// startup that the user has no way to attribute (kargo#181).
+///
+/// Deliberately not `org.jetbrains.kotlinx`: coroutines and serialization are
+/// released on their own schedule and must keep their own versions.
+const KOTLIN_RELEASE_GROUP: &str = "org.jetbrains.kotlin";
 
 /// Where POMs come from, and the limit on asking for them at once.
 pub(super) struct Repos<'a> {
@@ -48,6 +63,11 @@ pub(super) struct Walk<'a> {
     /// must not override.
     direct_keys: HashSet<String>,
     locked: HashMap<String, String>,
+    /// `package.kotlin`: the version every [`KOTLIN_RELEASE_GROUP`] artifact
+    /// is aligned to. Already the authority for the stdlib the toolchain puts
+    /// on the classpath, so letting Maven choose a second one is the
+    /// inconsistency.
+    kotlin: String,
     repos: Repos<'a>,
     semaphore: Arc<Semaphore>,
 }
@@ -60,7 +80,7 @@ pub(super) struct Resolved {
 }
 
 impl<'a> Walk<'a> {
-    pub(super) fn new(root: ResolvedNode, locked: HashMap<String, String>, repos: Repos<'a>) -> Self {
+    pub(super) fn new(root: ResolvedNode, locked: HashMap<String, String>, repos: Repos<'a>, kotlin: &str) -> Self {
         let mut graph = Graph::new();
         let root = graph.add_node(root);
         graph.set_root(root);
@@ -75,6 +95,7 @@ impl<'a> Walk<'a> {
             poms: HashMap::new(),
             direct_keys: HashSet::new(),
             locked,
+            kotlin: kotlin.to_string(),
             repos,
             semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_FETCHES)),
         }
@@ -190,8 +211,8 @@ impl<'a> Walk<'a> {
             .map(|pom| self.children(&entry, pom, &key));
 
         if let Some(contribution) = contribution {
-            for pinned in contribution.pinned {
-                self.record_pin(&pinned);
+            for overridden in contribution.overridden {
+                self.record_override(&overridden);
             }
             for child in contribution.entries {
                 self.queue.push_back(child);
@@ -199,30 +220,30 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// Note that the lockfile answered a request with a different version.
+    /// Note that something answered a request with a different version.
     ///
-    /// Deferring to the lockfile is what keeps a build reproducible, but it
-    /// also erased the disagreement `kargo tree --conflicts` exists to print:
-    /// every request for a locked coordinate reached `visit` already rewritten
-    /// to the pin, so there was never anything left to compare (kargo#182).
-    fn record_pin(&mut self, pinned: &Request) {
+    /// The override is what `kargo tree --conflicts` exists to print, and it
+    /// erases itself otherwise: every request for an overridden coordinate
+    /// reaches `visit` already rewritten, so there is nothing left to compare
+    /// by then (kargo#182, and kargo#181 for the alignment).
+    fn record_override(&mut self, request: &Request) {
         // Several POMs can ask for the same version of the same coordinate,
         // and the report should say so once.
         if !self
             .version_requests
-            .entry(pinned.key())
+            .entry(request.key())
             .or_default()
-            .insert(pinned.declared.clone())
+            .insert(request.declared.clone())
         {
             return;
         }
 
         self.conflicts.add(Conflict {
-            group: pinned.group.clone(),
-            artifact: pinned.artifact.clone(),
-            requested: pinned.declared.clone(),
-            resolved: pinned.resolved.clone(),
-            reason: "pinned by Kargo.lock".to_string(),
+            group: request.group.clone(),
+            artifact: request.artifact.clone(),
+            requested: request.declared.clone(),
+            resolved: request.resolved.clone(),
+            reason: request.overridden.reason().to_string(),
         });
     }
 
@@ -281,8 +302,8 @@ impl<'a> Walk<'a> {
                 continue;
             };
 
-            if request.was_pinned() {
-                contribution.pinned.push(request.clone());
+            if request.was_overridden() {
+                contribution.overridden.push(request.clone());
             }
 
             contribution.entries.push(QueueEntry {
@@ -316,17 +337,41 @@ impl<'a> Walk<'a> {
         }
 
         let dep_key = format!("{}:{}", dep.group_id, dep.artifact_id);
-        let resolved = if self.direct_keys.contains(&dep_key) {
-            declared.clone()
-        } else {
-            self.locked.get(&dep_key).cloned().unwrap_or_else(|| declared.clone())
-        };
+        let (resolved, overridden) = self.answer(&dep_key, &dep.group_id, &declared);
 
         Some(Request {
             group: dep.group_id.clone(),
             artifact: dep.artifact_id.clone(),
             declared,
             resolved,
+            overridden,
         })
+    }
+
+    /// Which version wins for a transitive request, and what decided it.
+    ///
+    /// Three answers in precedence order:
+    ///
+    /// 1. **The manifest.** A coordinate the project declares keeps the
+    ///    version the project gave it -- including a Kotlin artifact, because
+    ///    an explicit declaration is the user overriding this rule on purpose.
+    ///    That is the workaround kargo#181 documents, and it has to keep
+    ///    working.
+    /// 2. **`package.kotlin`.** Ahead of the lockfile deliberately: a pin
+    ///    written by a resolution that predates this rule recorded the split
+    ///    versions, and preserving it would reproduce the crash faithfully
+    ///    rather than fix it.
+    /// 3. **The lockfile**, so an unrelated coordinate stays reproducible.
+    fn answer(&self, dep_key: &str, group: &str, declared: &str) -> (String, Override) {
+        if self.direct_keys.contains(dep_key) {
+            return (declared.to_string(), Override::None);
+        }
+        if group == KOTLIN_RELEASE_GROUP && declared != self.kotlin {
+            return (self.kotlin.clone(), Override::KotlinRelease);
+        }
+        match self.locked.get(dep_key) {
+            Some(pinned) => (pinned.clone(), Override::Lockfile),
+            None => (declared.to_string(), Override::None),
+        }
     }
 }

@@ -273,9 +273,33 @@ The practical consequence: if a transitive dependency needs a newer version than
 the one that wins, declare it directly in `[dependencies]`. Depth zero beats
 everything.
 
+### The Kotlin artifacts are the exception
+
+Every `org.jetbrains.kotlin` artifact — `kotlin-stdlib`, `-jdk7`, `-jdk8`,
+`-reflect`, `kotlin-test` — resolves to the `kotlin` version in `[package]`,
+whatever versions your dependencies ask for. They ship as one release and read
+each other's internals, so a mix of two releases compiles cleanly and then
+fails at startup with a `ClassNotFoundException`. Your compiler's own stdlib is
+already on the classpath at that version, so this is the version that was going
+to be used regardless.
+
+`org.jetbrains.kotlinx` is *not* aligned: coroutines and serialization are
+released on their own schedule and keep their own versions.
+
+To use a different version of one of them, declare it directly — a declaration
+in your manifest still wins:
+
+```toml
+[dependencies]
+kotlin-reflect = "org.jetbrains.kotlin:kotlin-reflect:2.3.21"
+```
+
 ```bash
 kargo tree --conflicts    # see every mediation decision
 ```
+
+`--conflicts` reports an aligned artifact as `aligned to package.kotlin`, so
+you can tell it from a lockfile pin or a nearest-wins decision.
 
 Full detail in [Dependency Resolution](../design/resolution.md).
 

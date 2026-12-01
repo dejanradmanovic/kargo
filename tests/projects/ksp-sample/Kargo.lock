@@ -51,7 +51,7 @@ scope = "compile"
 [[package.dependencies]]
 name = "kotlin-stdlib"
 group = "org.jetbrains.kotlin"
-version = "2.0.21"
+version = "2.3.0"
 
 [[package]]
 name = "koin-core-jvm"
@@ -309,9 +309,8 @@ dependencies = []
 [[package]]
 name = "kotlin-stdlib"
 group = "org.jetbrains.kotlin"
-version = "2.0.21"
-checksum = "f31cc53f105a7e48c093683bbd5437561d1233920513774b470805641bedbc09"
-source = "https://repo.maven.apache.org/maven2"
+version = "2.3.0"
+checksum = "887587c91713250ad52fe14ad9166d042c33835049890e9437f355ffc5a195b1"
 scope = "compile"
 dependencies = []
 
