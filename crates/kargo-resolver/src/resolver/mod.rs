@@ -4,6 +4,7 @@
 //! This module is the entry point and the shapes it returns; [`walk`] is the
 //! algorithm itself.
 
+mod request;
 mod walk;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};

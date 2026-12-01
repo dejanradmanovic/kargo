@@ -21,63 +21,10 @@ use crate::conflict::{Conflict, Report};
 use crate::graph::{DepEdge, Graph, ResolvedNode};
 
 use super::propagate_scope;
+use super::request::{excluded, inherited_exclusions, scope_for, warn_dropped, Contribution, QueueEntry, Request};
 
 /// How many POMs to fetch at once.
 const MAX_CONCURRENT_FETCHES: usize = 8;
-
-/// One coordinate waiting to be resolved, with the context it inherited.
-struct QueueEntry {
-    group: String,
-    artifact: String,
-    version: String,
-    scope: String,
-    depth: usize,
-    parent_key: Option<String>,
-    exclusions: HashSet<String>,
-}
-
-/// One dependency request, as the POM asked for it and as resolution answered.
-#[derive(Debug, Clone)]
-struct Request {
-    group: String,
-    artifact: String,
-    /// The version the POM asked for, before the lockfile had a say.
-    declared: String,
-    /// The version that will actually be visited.
-    resolved: String,
-}
-
-impl Request {
-    fn key(&self) -> String {
-        format!("{}:{}", self.group, self.artifact)
-    }
-
-    /// Whether the lockfile answered with something other than what was asked.
-    fn was_pinned(&self) -> bool {
-        self.declared != self.resolved
-    }
-}
-
-/// What one POM adds to the walk.
-#[derive(Default)]
-struct Contribution {
-    /// The dependencies to visit.
-    entries: Vec<QueueEntry>,
-    /// The requests the lockfile overrode, which are worth reporting.
-    pinned: Vec<Request>,
-}
-
-impl QueueEntry {
-    /// `group:artifact`, which is what "the same dependency" means here --
-    /// version is what the walk is deciding.
-    fn key(&self) -> String {
-        format!("{}:{}", self.group, self.artifact)
-    }
-
-    fn coord_key(&self) -> String {
-        format!("{}:{}:{}", self.group, self.artifact, self.version)
-    }
-}
 
 /// Where POMs come from, and the limit on asking for them at once.
 pub(super) struct Repos<'a> {
@@ -382,58 +329,4 @@ impl<'a> Walk<'a> {
             resolved,
         })
     }
-}
-
-/// The scope to treat a POM dependency as having: its own, the one
-/// `dependencyManagement` supplies, or `compile`.
-///
-/// Management carries a scope as often as it carries a version, and reading
-/// only the version puts test-only artifacts on the compile classpath: the
-/// `netty-*` POMs declare `org.mockito:mockito-core` and
-/// `com.google.code.gson:gson` with neither, and `netty-parent` manages both
-/// as `test`.
-fn scope_for(dep: &Dependency, pom: &Pom) -> String {
-    dep.scope
-        .clone()
-        .or_else(|| pom.managed(&dep.group_id, &dep.artifact_id)?.scope.clone())
-        .unwrap_or_else(|| "compile".to_string())
-}
-
-/// Whether this entry's inherited exclusions cover the dependency, by
-/// `group:artifact` or by the whole group.
-fn excluded(entry: &QueueEntry, dep: &Dependency) -> bool {
-    entry
-        .exclusions
-        .contains(&format!("{}:{}", dep.group_id, dep.artifact_id))
-        || entry.exclusions.contains(&dep.group_id)
-}
-
-/// Report a dependency left out of the graph for want of a version.
-///
-/// Dropping it silently is what made a short classpath undebuggable: the build
-/// succeeds and the program fails at runtime, arbitrarily far from the POM that
-/// could not be resolved.
-fn warn_dropped(entry: &QueueEntry, dep: &Dependency) {
-    kargo_util::ui::status_warn(
-        "Warning",
-        &format!(
-            "no version for {}:{} in {}; leaving it out of the graph",
-            dep.group_id,
-            dep.artifact_id,
-            entry.coord_key()
-        ),
-    );
-}
-
-/// This entry's exclusions plus the ones the dependency declares, which apply
-/// to everything below it.
-fn inherited_exclusions(entry: &QueueEntry, dep: &Dependency) -> HashSet<String> {
-    let mut exclusions = entry.exclusions.clone();
-    for excl in &dep.exclusions {
-        match excl.artifact_id.as_ref() {
-            Some(artifact) => exclusions.insert(format!("{}:{artifact}", excl.group_id)),
-            None => exclusions.insert(excl.group_id.clone()),
-        };
-    }
-    exclusions
 }
