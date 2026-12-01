@@ -82,13 +82,14 @@ pub struct CredentialEntry {
 }
 
 /// Build cache configuration from `[cache]`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Cache {
-    /// Where downloaded artifacts are kept. `~` is expanded.
-    #[serde(default = "default_cache_dir")]
-    pub dir: String,
-    /// A size such as `"5GB"`, past which the cache is pruned. Absent means
-    /// it grows unbounded.
+    /// Where compiled output is kept. A leading `~` is expanded. Absent means
+    /// `build-cache` under the Kargo home, which is what `KARGO_HOME` moves.
+    #[serde(default)]
+    pub dir: Option<String>,
+    /// A size such as `"5GB"`, past which the cache is pruned. Absent leaves
+    /// the build cache's own 10GB limit in place.
     #[serde(default, rename = "max-size")]
     pub max_size: Option<String>,
     /// A shared cache to read from, in addition to the local one.
@@ -103,20 +104,33 @@ pub struct Cache {
     pub remote_push: Option<bool>,
 }
 
-impl Default for Cache {
-    fn default() -> Self {
-        Self {
-            dir: default_cache_dir(),
-            max_size: None,
-            remote: None,
-            remote_auth: None,
-            remote_push: None,
+impl Cache {
+    /// Where the build cache lives: `dir` with a leading `~` expanded, or
+    /// `<kargo home>/build-cache` when it names nothing.
+    ///
+    /// This is the one authority on that location -- the build pipeline and
+    /// `kargo cache` both read it here, so a configured `dir` cannot end up
+    /// honored by one and not the other.
+    pub fn dir_path(&self) -> PathBuf {
+        match self.dir.as_deref() {
+            Some(dir) => expand_tilde(dir),
+            None => kargo_util::dirs_path().join("build-cache"),
         }
     }
 }
 
-fn default_cache_dir() -> String {
-    "~/.kargo/dependencies".to_string()
+/// Resolve a leading `~` against the user's home directory.
+///
+/// Only a leading one, and only as a whole path component: a `~` elsewhere in
+/// a path is a legal filename character, and so is one in `~foo`.
+fn expand_tilde(path: &str) -> PathBuf {
+    match path.strip_prefix('~') {
+        Some("") => kargo_util::home_path(),
+        Some(rest) if rest.starts_with('/') || rest.starts_with('\\') => {
+            kargo_util::home_path().join(rest.trim_start_matches(['/', '\\']))
+        }
+        _ => PathBuf::from(path),
+    }
 }
 
 /// Global toolchain settings from `[toolchain]`.

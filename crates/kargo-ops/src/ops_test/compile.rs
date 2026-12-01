@@ -6,7 +6,6 @@
 
 use std::path::PathBuf;
 
-use kargo_compiler::build_cache::BuildCache;
 use kargo_compiler::dispatch;
 use kargo_compiler::env::BuildEnv;
 use kargo_compiler::fingerprint;
@@ -99,7 +98,7 @@ pub(super) fn compile_if_stale(session: &Session<'_>, unit: &CompilationUnit) ->
         Decision::NeedsRebuild(fp) => fp,
     };
 
-    let build_cache = BuildCache::new(BuildCache::default_path(), None);
+    let build_cache = crate::build_cache(&session.config);
     if build_cache.restore(&fingerprint, &session.test_classes_dir)? {
         ui::detail("test: restored from cache");
         return incremental::mark_complete(&fp_dir, "test", &fingerprint, unit, &kotlin_version);
@@ -122,7 +121,7 @@ fn invoke_compiler(session: &Session<'_>, unit: &CompilationUnit) -> miette::Res
         profile: &build.profile_name,
         kotlin_version: &build.preflight.toolchain.version.to_string(),
         toolchain_dir: &build.preflight.toolchain.home,
-        jobs: session.jobs,
+        jobs: session.config.build.jobs,
     });
 
     let compiler = dispatch::resolve(

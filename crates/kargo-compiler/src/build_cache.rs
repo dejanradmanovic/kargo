@@ -17,6 +17,10 @@ use crate::fingerprint::Fingerprint;
 
 const SIZE_FILE: &str = ".kargo-cache-size";
 
+/// The limit when `[cache] max-size` names none: 10GB, as
+/// `docs/src/reference/config.md` states.
+const DEFAULT_MAX_BYTES: u64 = 10 * 1024 * 1024 * 1024;
+
 /// Local build cache backed by the filesystem.
 pub struct BuildCache {
     root: PathBuf,
@@ -24,17 +28,21 @@ pub struct BuildCache {
 }
 
 impl BuildCache {
-    /// Create a build cache at the default or configured location.
+    /// Create a build cache at the configured location.
     ///
-    /// `root` is typically `~/.kargo/build-cache/`.
+    /// `root` is `[cache] dir`, which `config::Cache::dir_path` resolves, and
+    /// `max_size_str` is `[cache] max-size`. A size that does not parse is
+    /// reported and ignored rather than taken literally: read as bytes, a
+    /// typo'd limit would evict the whole cache on the next build.
     pub fn new(root: PathBuf, max_size_str: Option<&str>) -> Self {
-        let max_bytes = parse_size(max_size_str.unwrap_or("10GB"));
+        let max_bytes = match max_size_str {
+            Some(text) => parse_size(text).unwrap_or_else(|| {
+                tracing::warn!("[cache] max-size = {text:?} is not a size like \"500MB\"; using the default limit");
+                DEFAULT_MAX_BYTES
+            }),
+            None => DEFAULT_MAX_BYTES,
+        };
         Self { root, max_bytes }
-    }
-
-    /// Default cache path: `~/.kargo/build-cache/`.
-    pub fn default_path() -> PathBuf {
-        kargo_util::dirs_path().join("build-cache")
     }
 
     /// Check if a cached build exists for the given fingerprint.
@@ -213,18 +221,20 @@ fn chrono_now() -> String {
         .unwrap_or_else(|_| "0".into())
 }
 
-fn parse_size(s: &str) -> u64 {
+/// Parse a `"500MB"`-style size into bytes, or `None` for anything that is
+/// not one. A bare number is bytes.
+fn parse_size(s: &str) -> Option<u64> {
     let s = s.trim();
-    let (num, unit) = if s.ends_with("GB") {
-        (s.trim_end_matches("GB").trim(), 1024u64 * 1024 * 1024)
-    } else if s.ends_with("MB") {
-        (s.trim_end_matches("MB").trim(), 1024u64 * 1024)
-    } else if s.ends_with("KB") {
-        (s.trim_end_matches("KB").trim(), 1024u64)
+    let (num, unit) = if let Some(num) = s.strip_suffix("GB") {
+        (num, 1024u64 * 1024 * 1024)
+    } else if let Some(num) = s.strip_suffix("MB") {
+        (num, 1024u64 * 1024)
+    } else if let Some(num) = s.strip_suffix("KB") {
+        (num, 1024u64)
     } else {
         (s, 1u64)
     };
-    num.parse::<u64>().unwrap_or(10) * unit
+    num.trim().parse::<u64>().ok()?.checked_mul(unit)
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> miette::Result<()> {
@@ -259,9 +269,25 @@ mod tests {
 
     #[test]
     fn parse_size_values() {
-        assert_eq!(parse_size("10GB"), 10 * 1024 * 1024 * 1024);
-        assert_eq!(parse_size("500MB"), 500 * 1024 * 1024);
-        assert_eq!(parse_size("1024"), 1024);
+        assert_eq!(parse_size("10GB"), Some(10 * 1024 * 1024 * 1024));
+        assert_eq!(parse_size("500MB"), Some(500 * 1024 * 1024));
+        assert_eq!(parse_size("1024"), Some(1024));
+    }
+
+    #[test]
+    fn parse_size_rejects_what_is_not_a_size() {
+        for text in ["", "lots", "10 gigs", "-1", "1.5GB", "GB"] {
+            assert_eq!(parse_size(text), None, "{text:?} is not a size");
+        }
+    }
+
+    #[test]
+    fn a_max_size_too_large_to_represent_is_not_a_size() {
+        assert_eq!(
+            parse_size("18446744073709551615GB"),
+            None,
+            "the multiplication has to reject rather than wrap into a tiny limit"
+        );
     }
 
     #[test]

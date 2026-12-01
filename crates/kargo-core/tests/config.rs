@@ -17,7 +17,59 @@ fn global_config_default_no_target() {
 #[test]
 fn global_config_default_cache_dir() {
     let config = config::Global::default();
-    assert_eq!(config.cache.dir, "~/.kargo/dependencies");
+
+    assert_eq!(config.cache.dir, None, "`[cache] dir` is a setting, not a default");
+    assert!(
+        config.cache.dir_path().ends_with("build-cache"),
+        "unset, the build cache is `build-cache` under the Kargo home: {}",
+        config.cache.dir_path().display()
+    );
+}
+
+/// The `[cache]` table of a `config.toml` that sets only `dir`.
+fn cache_dir(dir: &str) -> config::Cache {
+    let config: config::Global =
+        toml::from_str(&format!("[cache]\ndir = {dir:?}\n")).expect("the fixture config is valid TOML");
+    config.cache
+}
+
+#[test]
+fn a_configured_cache_dir_is_used_as_given() {
+    assert_eq!(
+        cache_dir("/mnt/big/build-cache").dir_path(),
+        std::path::Path::new("/mnt/big/build-cache"),
+        "an absolute dir is the cache root, untouched"
+    );
+}
+
+#[test]
+fn a_leading_tilde_in_the_cache_dir_is_expanded() {
+    let resolved = cache_dir("~/caches/kargo").dir_path();
+
+    assert!(
+        !resolved.starts_with("~"),
+        "a literal `~` directory is not what the user asked for: {}",
+        resolved.display()
+    );
+    assert!(
+        resolved.ends_with(std::path::Path::new("caches").join("kargo")),
+        "the path below the `~` has to survive expansion: {}",
+        resolved.display()
+    );
+    assert!(
+        resolved.is_absolute(),
+        "an expanded `~` leaves an absolute path, or the cache lands wherever kargo was run: {}",
+        resolved.display()
+    );
+}
+
+#[test]
+fn a_tilde_that_is_not_a_leading_component_is_a_filename() {
+    assert_eq!(
+        cache_dir("/srv/cache~1").dir_path(),
+        std::path::Path::new("/srv/cache~1"),
+        "`~` is a legal filename character away from the front of a path"
+    );
 }
 
 #[test]
@@ -57,7 +109,7 @@ jdk = "/usr/lib/jvm/java-21"
     let config: config::Global = toml::from_str(toml).unwrap();
     assert_eq!(config.build.jobs, 4);
     assert_eq!(config.build.default_target.as_deref(), Some("jvm"));
-    assert_eq!(config.cache.dir, "/custom/cache");
+    assert_eq!(config.cache.dir.as_deref(), Some("/custom/cache"));
     assert_eq!(config.cache.max_size.as_deref(), Some("5GB"));
     assert!(!config.toolchain.auto_download);
     assert_eq!(config.toolchain.jdk.as_deref(), Some("/usr/lib/jvm/java-21"));

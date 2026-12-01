@@ -74,6 +74,11 @@ The default is 10 GB. Lower it on a small disk; raise it on a CI machine that
 builds many branches. Eviction never considers a currently running build's
 entries.
 
+`dir` moves the whole cache, which is the setting for a small system disk.
+`kargo cache stats` and `kargo cache clean` read it too, so they report on and
+clear the directory the build actually writes to. `KARGO_HOME` moves the default
+along with everything else Kargo keeps globally.
+
 ## Remote cache
 
 > **Status:** ⚪ Planned.

@@ -39,7 +39,8 @@ struct Session<'a> {
     /// The launcher jar fetched for this run, if the project needed one.
     junit_standalone: Option<PathBuf>,
     filter: Option<&'a str>,
-    jobs: u32,
+    /// The global config, for the job count and the build cache's location.
+    config: kargo_core::config::Global,
 }
 
 impl Session<'_> {
@@ -80,7 +81,7 @@ pub async fn test(project_dir: &Path, target: Option<&str>, filter: Option<&str>
         test_classes_dir,
         junit_standalone: junit::ensure_junit_platform(project_dir, &build.manifest, &build.lockfile).await?,
         filter,
-        jobs: configured_jobs(),
+        config: crate::ops_setup::load_config(),
     };
 
     let unit = compile::assemble_unit(&session, sources);
@@ -139,18 +140,6 @@ fn test_kotlin_dirs(build: &BuildResult) -> Vec<PathBuf> {
         .iter()
         .flat_map(|ss| ss.kotlin_dirs.clone())
         .collect()
-}
-
-/// The configured job count, falling back to the default when the global
-/// config cannot be read -- a broken config must not stop a test run.
-fn configured_jobs() -> u32 {
-    match kargo_core::config::Global::load() {
-        Ok(config) => config.build.jobs,
-        Err(e) => {
-            tracing::warn!("Failed to load global config, using defaults: {e}");
-            kargo_core::config::Global::default().build.jobs
-        }
-    }
 }
 
 #[cfg(test)]
@@ -224,7 +213,7 @@ mod tests {
                 test_classes_dir: build.build_dir.join("test-classes"),
                 junit_standalone: None,
                 filter: None,
-                jobs: 1,
+                config: kargo_core::config::Global::default(),
             }
         }
     }
@@ -274,7 +263,7 @@ mod tests {
     #[test]
     fn the_job_count_is_always_usable() {
         assert!(
-            configured_jobs() > 0,
+            crate::ops_setup::load_config().build.jobs > 0,
             "a zero job count would stop the compiler doing anything, so the fallback has to be real"
         );
     }
