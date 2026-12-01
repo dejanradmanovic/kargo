@@ -115,29 +115,52 @@ pub fn provisioned_jars(kotlin_version: &str, cache: &LocalCache) -> Vec<(String
 /// build: an experimental backend that cannot be fetched must not be the reason
 /// a build stops.
 pub async fn ensure(request: Request<'_>) -> miette::Result<Toolchain> {
-    let api_jar = fetch(&request, API_ARTIFACT).await?;
-
-    let mut implementation = vec![api_jar.clone()];
-    for artifact in REQUIRED_ARTIFACTS {
-        implementation.push(fetch(&request, artifact).await?);
-    }
-    for artifact in OPTIONAL_ARTIFACTS {
-        match fetch(&request, artifact).await {
-            Ok(jar) => implementation.push(jar),
-            Err(e) => tracing::debug!("{artifact} is not published for this Kotlin version: {e}"),
-        }
-    }
-    let libraries = distribution_libraries(request.kotlin_home)?;
-    implementation.extend(libraries.iter().cloned());
-
-    let shim = super::shim::ensure(request.jdk_home, &api_jar)?;
+    let jars = jars(&request).await?;
+    let shim = super::shim::ensure(request.jdk_home, &jars.api)?;
 
     Ok(Toolchain {
         java: kargo_toolchain::sdk::jdk_tool(request.jdk_home, "java"),
         // The shim calls the API directly, and the API is Kotlin, so the
         // stdlib has to be here too rather than only in the implementation
         // classloader the API builds for itself.
-        launcher: vec![shim, api_jar, libraries[STDLIB].clone()],
+        launcher: vec![shim, jars.api, jars.stdlib],
+        implementation: jars.implementation,
+    })
+}
+
+/// The jars a toolchain is assembled from, before the shim is built.
+#[derive(Debug)]
+struct Jars {
+    /// The API, which the shim is compiled and run against.
+    api: PathBuf,
+    /// The stdlib, which the shim's own classpath needs by itself.
+    stdlib: PathBuf,
+    /// Everything the API loads its implementation from.
+    implementation: Vec<PathBuf>,
+}
+
+/// Collect every jar the backend needs, downloading what the cache lacks.
+async fn jars(request: &Request<'_>) -> miette::Result<Jars> {
+    let api = fetch(request, API_ARTIFACT).await?;
+
+    let mut implementation = vec![api.clone()];
+    for artifact in REQUIRED_ARTIFACTS {
+        implementation.push(fetch(request, artifact).await?);
+    }
+    for artifact in OPTIONAL_ARTIFACTS {
+        match fetch(request, artifact).await {
+            Ok(jar) => implementation.push(jar),
+            Err(e) => tracing::debug!("{artifact} is not published for this Kotlin version: {e}"),
+        }
+    }
+
+    let libraries = distribution_libraries(request.kotlin_home)?;
+    let stdlib = libraries[STDLIB].clone();
+    implementation.extend(libraries);
+
+    Ok(Jars {
+        api,
+        stdlib,
         implementation,
     })
 }
@@ -226,6 +249,117 @@ mod tests {
         assert!(
             format!("{err:?}").contains("reflect"),
             "the message has to name the jar, since the fix is distribution-specific: {err:?}"
+        );
+    }
+
+    /// A cache holding every artifact for `version`, so collecting the jars
+    /// needs no repository.
+    fn seeded(root: &Path, version: &str) -> LocalCache {
+        let cache = LocalCache::new(root);
+        for artifact in std::iter::once(&API_ARTIFACT)
+            .chain(REQUIRED_ARTIFACTS.iter())
+            .chain(OPTIONAL_ARTIFACTS.iter())
+        {
+            cache
+                .put_jar(KOTLIN_GROUP, artifact, version, None, b"jar")
+                .expect("the temp cache is writable");
+        }
+        cache
+    }
+
+    fn request<'a>(cache: &'a LocalCache, kotlin_home: &'a Path, version: &'a str) -> Request<'a> {
+        Request {
+            cache,
+            // Empty on purpose: every jar is cached, so a fetch that reached
+            // for a repository would have nowhere to go, and the test would
+            // fail rather than quietly download.
+            repositories: &[],
+            kotlin_version: version,
+            kotlin_home,
+            jdk_home: kotlin_home,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_fully_cached_backend_is_assembled_without_a_repository() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let cache = seeded(&tmp.path().join("cache"), "2.4.21");
+        let home = distribution(&tmp.path().join("kotlin"), None);
+
+        let jars = jars(&request(&cache, &home, "2.4.21"))
+            .await
+            .expect("every jar is on disk");
+
+        assert_eq!(
+            jars.implementation.len(),
+            1 + REQUIRED_ARTIFACTS.len() + OPTIONAL_ARTIFACTS.len() + DISTRIBUTION_LIBRARIES.len(),
+            "the API loads its implementation from this list, so a short one fails at class load"
+        );
+        assert_eq!(
+            jars.implementation.first(),
+            Some(&jars.api),
+            "the API comes first, ahead of the implementation that implements it"
+        );
+        assert!(
+            jars.stdlib.ends_with("kotlin-stdlib.jar"),
+            "the shim's own classpath needs the stdlib by itself: {}",
+            jars.stdlib.display()
+        );
+    }
+
+    #[tokio::test]
+    async fn an_artifact_this_version_does_not_publish_is_skipped() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let cache = LocalCache::new(&tmp.path().join("cache"));
+        for artifact in std::iter::once(&API_ARTIFACT).chain(REQUIRED_ARTIFACTS.iter()) {
+            cache
+                .put_jar(KOTLIN_GROUP, artifact, "2.4.21", None, b"jar")
+                .expect("the temp cache is writable");
+        }
+        let home = distribution(&tmp.path().join("kotlin"), None);
+
+        let jars = jars(&request(&cache, &home, "2.4.21"))
+            .await
+            .expect("the optional artifacts are optional");
+
+        assert_eq!(
+            jars.implementation.len(),
+            1 + REQUIRED_ARTIFACTS.len() + DISTRIBUTION_LIBRARIES.len(),
+            "2.3 does not publish cri-impl, so asking for it must not end the provision"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_missing_required_artifact_stops_the_provision() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let cache = LocalCache::new(&tmp.path().join("cache"));
+        let home = distribution(&tmp.path().join("kotlin"), None);
+
+        let err = jars(&request(&cache, &home, "2.4.21"))
+            .await
+            .expect_err("nothing is cached and there is no repository to ask");
+
+        // A short token: miette wraps the rendered message, which splits a
+        // long coordinate across lines.
+        assert!(
+            format!("{err:?}").contains("build-tools"),
+            "the first thing missing is what the fallback warning should name: {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_distribution_without_the_runtime_libraries_stops_the_provision() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let cache = seeded(&tmp.path().join("cache"), "2.4.21");
+        let home = distribution(&tmp.path().join("kotlin"), Some("kotlinx-coroutines-core-jvm.jar"));
+
+        let err = jars(&request(&cache, &home, "2.4.21"))
+            .await
+            .expect_err("the implementation loads coroutines");
+
+        assert!(
+            format!("{err:?}").contains("coroutines"),
+            "a jar the distribution lacks is named, since the fix depends on which: {err:?}"
         );
     }
 

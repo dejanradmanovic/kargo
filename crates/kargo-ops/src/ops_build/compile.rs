@@ -175,38 +175,63 @@ fn compile_incrementally(
         return Ok(None);
     };
 
-    let sources = unit.all_sources();
-    let kotlin_version = ctx.preflight.toolchain.version.to_string();
-    let settings = fingerprint::settings_hash(unit, &kotlin_version);
-    let state_dir = state_dir(ctx, unit);
-
+    let derived = job_inputs(ctx, unit);
     let job = buildtools::Job {
         unit,
-        sources: &sources,
+        sources: &derived.sources,
         java_target: &ctx.preflight.java_target,
         project_dir: &ctx.project_dir,
-        state_dir: &state_dir,
-        settings: &settings,
+        state_dir: &derived.state_dir,
+        settings: &derived.settings,
     };
 
     let outcome = progress::during(phase, &progress_message("Compiling", unit), || {
         toolchain.compile(job, &ctx.env)
     })?;
 
+    Ok(compiled_or_fallback(outcome))
+}
+
+/// What the backend produced, or `None` after saying why there is nothing.
+///
+/// The warning is the only sign a build took the slow path, so it carries the
+/// backend's own reason: "it fell back" without a cause is a bug report nobody
+/// can act on.
+fn compiled_or_fallback(outcome: buildtools::Outcome) -> Option<kargo_compiler::unit::CompilationOutput> {
     match outcome {
-        buildtools::Outcome::Compiled(output) => Ok(Some(output)),
+        buildtools::Outcome::Compiled(output) => Some(output),
         buildtools::Outcome::Unavailable(why) => {
             ui::status_warn(
                 "Warning",
                 &format!("the build-tools backend could not compile, falling back to kotlinc: {why}"),
             );
-            Ok(None)
+            None
         }
     }
 }
 
+/// What a job needs that is derived rather than read straight off the unit.
+struct JobInputs {
+    sources: Vec<PathBuf>,
+    settings: String,
+    state_dir: PathBuf,
+}
+
+/// Derive those three, which is the only part of assembling a job that can be
+/// got wrong: a settings hash that did not match the fingerprint's would
+/// discard the incremental state on builds that changed nothing, and a state
+/// directory shared between units would have each discard the other's.
+fn job_inputs(ctx: &crate::BuildContext, unit: &CompilationUnit) -> JobInputs {
+    let kotlin_version = ctx.preflight.toolchain.version.to_string();
+    JobInputs {
+        sources: unit.all_sources(),
+        settings: fingerprint::settings_hash(unit, &kotlin_version),
+        state_dir: state_dir(ctx, unit),
+    }
+}
+
 /// Where this unit's incremental state lives.
-fn state_dir(ctx: &crate::BuildContext, unit: &CompilationUnit) -> std::path::PathBuf {
+fn state_dir(ctx: &crate::BuildContext, unit: &CompilationUnit) -> PathBuf {
     buildtools::state::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name, &unit.name)
 }
 
@@ -522,5 +547,64 @@ mod tests {
         });
 
         assert_eq!(line, "info: note", "no file means no location prefix at all");
+    }
+
+    #[test]
+    fn a_jobs_derived_inputs_follow_the_unit_and_the_fingerprint() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+        let unit = assemble_unit(fixture::phase(&ctx, &cache, &opts));
+
+        let derived = job_inputs(&ctx, &unit);
+
+        assert_eq!(
+            derived.settings,
+            fingerprint::settings_hash(&unit, &ctx.preflight.toolchain.version.to_string()),
+            "the same hash the fingerprint fast path uses, or the state is discarded on builds              that changed nothing"
+        );
+        assert!(
+            derived.state_dir.ends_with(
+                std::path::Path::new("incremental")
+                    .join("jvm")
+                    .join("dev")
+                    .join(&unit.name)
+            ),
+            "the state is per target, profile and unit: {}",
+            derived.state_dir.display()
+        );
+        assert_eq!(
+            derived.sources,
+            unit.all_sources(),
+            "the backend is handed every source and decides which to recompile"
+        );
+    }
+
+    #[test]
+    fn a_compiled_outcome_is_the_one_the_build_uses() {
+        let outcome = buildtools::Outcome::Compiled(kargo_compiler::unit::CompilationOutput {
+            classes_dir: std::path::PathBuf::from("/out"),
+            success: true,
+            diagnostics: vec![],
+        });
+
+        let output = compiled_or_fallback(outcome).expect("the backend compiled");
+
+        assert_eq!(
+            output.classes_dir,
+            std::path::Path::new("/out"),
+            "the backend's own output is what packaging and the cache read"
+        );
+    }
+
+    #[test]
+    fn an_unavailable_backend_hands_the_compile_back() {
+        let outcome = buildtools::Outcome::Unavailable("NoClassDefFoundError: a/b/C".to_string());
+
+        assert!(
+            compiled_or_fallback(outcome).is_none(),
+            "`None` is what sends the caller to kotlinc; an error would fail a build that can              still be built"
+        );
     }
 }
