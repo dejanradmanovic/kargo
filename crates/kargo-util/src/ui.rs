@@ -279,6 +279,24 @@ pub fn spinner(message: &str) -> ProgressBar {
     pb
 }
 
+/// Run `work` with a spinner on the stream, cleared before returning.
+///
+/// The spinner has to be gone before the caller prints anything: a compiler
+/// diagnostic written while the steady tick is still running interleaves with
+/// it. Taking the work as a closure is what guarantees that — a `?` applied to
+/// the call inside would otherwise leave the spinner ticking underneath the
+/// error report.
+///
+/// A spinner rather than a [`progress_bar`] because the work it covers is one
+/// opaque subprocess: there is no position to report, and a bar stuck at `0/n`
+/// reads more like a hang than silence does.
+pub fn while_spinning<T>(message: &str, work: impl FnOnce() -> T) -> T {
+    let spinner = spinner(message);
+    let outcome = work();
+    spinner.finish_and_clear();
+    outcome
+}
+
 /// Create a progress bar of known length for determinate progress.
 ///
 /// Returns a hidden bar when quiet, so callers need no special case.
@@ -300,6 +318,21 @@ pub fn progress_bar(len: u64, message: &str) -> ProgressBar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn while_spinning_returns_what_the_work_returned_and_leaves_no_bar_behind() {
+        let spun = while_spinning("Type-checking 3 source file(s)...", || {
+            Err::<(), &str>("the compiler failed")
+        });
+
+        assert_eq!(
+            spun,
+            Err("the compiler failed"),
+            "the outcome has to pass through untouched: the caller applies `?` to it, and the \
+             spinner is cleared first precisely so the error report is not written under a \
+             ticking bar"
+        );
+    }
 
     #[test]
     fn status_line_puts_label_in_a_fixed_column() {

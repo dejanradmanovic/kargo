@@ -106,7 +106,10 @@ A non-zero exit from a `pre-*` hook stops the build.
 | `kargo run` | 1–8, then execute |
 
 This is why `kargo check` is the fast feedback loop: it does everything that
-finds errors and nothing that produces files.
+finds errors and nothing that assembles an artifact. It still runs phase 6 —
+skipping it would have the type-check miss the generated sources and report
+unresolved references to code the build compiles — and the classes phase 7
+produces go to a temporary directory it discards.
 
 ## Next
 

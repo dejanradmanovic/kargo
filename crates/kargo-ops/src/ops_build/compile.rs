@@ -30,7 +30,11 @@ pub(super) fn run_main_compilation(phase: Phase<'_>) -> miette::Result<Compilati
 }
 
 /// Describe the main compilation unit: its sources, classpath and arguments.
-fn assemble_unit(phase: Phase<'_>) -> CompilationUnit {
+///
+/// `kargo check` type-checks this same unit under a different name, so the two
+/// commands cannot disagree about the sources, the classpath or the compiler
+/// plugins a project needs (kargo#180).
+pub(crate) fn assemble_unit(phase: Phase<'_>) -> CompilationUnit {
     let ctx = phase.ctx;
     let mut compile_classpath = ctx.classpath.compile_jars.clone();
     let kotlin_lib = ctx.preflight.toolchain.home.join("lib");
@@ -100,6 +104,10 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
 }
 
 /// Run the target's compiler, then javac over anything KAPT generated.
+///
+/// The compile is the longest stretch of a build with nothing on the stream, so
+/// a spinner runs while it does — except under `--quiet`, where `run` and `test`
+/// have taken the stream for the program's own output.
 fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<()> {
     let ctx = phase.ctx;
     let compiler = dispatch::resolve(
@@ -109,7 +117,11 @@ fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<(
         ctx.preflight.java_target.clone(),
     );
 
-    let output = compiler.compile(unit, &ctx.env)?;
+    let compile = || compiler.compile(unit, &ctx.env);
+    let output = match phase.opts.quiet {
+        true => compile()?,
+        false => ui::while_spinning(&progress_message("Compiling", unit), compile)?,
+    };
 
     if !output.success {
         print_diagnostics(&output.diagnostics);
@@ -137,6 +149,15 @@ fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<(
     }
 
     Ok(())
+}
+
+/// The spinner's message while a unit is compiled or type-checked.
+///
+/// The count stands in for the position a progress bar would show. One
+/// `kotlinc` invocation reports nothing as it goes, so there is no position to
+/// track — but the scale of the wait is still worth saying.
+pub(crate) fn progress_message(verb: &str, unit: &CompilationUnit) -> String {
+    format!("{verb} {} source file(s)...", unit.sources.len())
 }
 
 /// Auto-detect Kotlin compiler plugins needed based on resolved dependencies.
@@ -368,6 +389,30 @@ mod tests {
             "with nothing recognised the directory itself is the input"
         );
         assert!(files.is_empty(), "no individual files were found");
+    }
+
+    #[test]
+    fn the_progress_message_carries_the_verb_and_the_scale_of_the_wait() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        let sources = vec![tmp.path().join("A.kt"), tmp.path().join("B.kt")];
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+        let phase = Phase {
+            ctx: &ctx,
+            processors: &[],
+            main_sources: &sources,
+            cache: &cache,
+            opts: &opts,
+        };
+
+        let unit = assemble_unit(phase);
+
+        assert_eq!(
+            progress_message("Type-checking", &unit),
+            "Type-checking 2 source file(s)...",
+            "the count is the only scale a single opaque `kotlinc` invocation can report"
+        );
     }
 
     #[test]

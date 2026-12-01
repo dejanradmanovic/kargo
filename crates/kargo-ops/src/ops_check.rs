@@ -2,16 +2,40 @@
 //!
 //! Runs the compiler in check-only mode to validate sources and report
 //! diagnostics without writing .class files to the build directory.
+//!
+//! The unit it checks is the build's: [`ops_build::prepare`] generates
+//! `BuildConfig.kt` and runs the annotation processors first, and
+//! [`ops_build::assemble_unit`] describes what the compiler is handed. A check
+//! that assembled its own reported unresolved references to code the build
+//! compiles (kargo#180).
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use kargo_compiler::dispatch;
-use kargo_compiler::source_set_discovery::collect_kotlin_files;
 use kargo_compiler::unit::{CompilationOutput, CompilationUnit, Diagnostic, DiagnosticSeverity};
+use kargo_core::target::KotlinTarget;
 use kargo_util::errors::KargoError;
 use kargo_util::ui;
 
+use crate::ops_build::{self, BuildOptions};
 use crate::ops_setup;
+
+/// What the closing line reports: how much was checked, what it was checked
+/// for, and how long it took.
+///
+/// Shaped like the build's `Finished` line so a slow check leaves a number to
+/// compare against the next one.
+pub struct Checked<'a> {
+    /// How many source files the compiler was handed.
+    pub sources: usize,
+    /// The target that was checked.
+    pub target: KotlinTarget,
+    /// The profile whose compiler arguments and generated sources were used.
+    pub profile: &'a str,
+    /// Wall time of the whole command.
+    pub elapsed: Duration,
+}
 
 /// Render one diagnostic in the `file:line: severity: message` shape editors
 /// parse. A diagnostic missing a line keeps the file, and one missing both
@@ -30,17 +54,29 @@ pub fn format_diagnostic(diagnostic: &Diagnostic) -> String {
     format!("{location}{severity}: {}", diagnostic.message)
 }
 
+/// What the `Finished` line says: the verdict, how much was checked, for which
+/// target and profile, and how long it took.
+pub fn outcome_summary(checked: &Checked<'_>) -> String {
+    format!(
+        "check passed: {} source file(s) [{} {}] in {:.2}s",
+        checked.sources,
+        checked.target,
+        checked.profile,
+        checked.elapsed.as_secs_f64()
+    )
+}
+
 /// Print the diagnostics and turn the compiler's verdict into the command's.
 ///
 /// Diagnostics are printed either way: a warning on a successful check is
 /// still worth seeing.
-pub fn report(output: &CompilationOutput) -> miette::Result<()> {
+pub fn report(output: &CompilationOutput, checked: &Checked<'_>) -> miette::Result<()> {
     for diagnostic in &output.diagnostics {
         ui::diagnostic(&format_diagnostic(diagnostic));
     }
 
     if output.success {
-        ui::status("Finished", "check passed");
+        ui::status("Finished", &outcome_summary(checked));
         Ok(())
     } else {
         Err(KargoError::Compilation {
@@ -52,6 +88,7 @@ pub fn report(output: &CompilationOutput) -> miette::Result<()> {
 
 /// Type-check the project without producing output artifacts.
 pub async fn check(project_dir: &Path, verbose: bool) -> miette::Result<()> {
+    let start = Instant::now();
     let ctx = crate::BuildContext::load(project_dir, None, None, false).await?;
 
     if verbose {
@@ -61,33 +98,48 @@ pub async fn check(project_dir: &Path, verbose: bool) -> miette::Result<()> {
 
     ui::status(
         "Checking",
-        &format!("{} v{}", ctx.manifest.package.name, ctx.manifest.package.version),
+        &format!(
+            "{} v{} ({} {})",
+            ctx.manifest.package.name, ctx.manifest.package.version, ctx.target, ctx.profile_name
+        ),
     );
 
-    let mut all_kotlin_dirs: Vec<std::path::PathBuf> = Vec::new();
-    for ss in &ctx.discovered.main_sources {
-        all_kotlin_dirs.extend(ss.kotlin_dirs.clone());
-    }
-    let main_sources = collect_kotlin_files(&all_kotlin_dirs);
-
-    if main_sources.is_empty() {
+    let opts = BuildOptions {
+        verbose,
+        ..BuildOptions::default()
+    };
+    let prepared = ops_build::prepare(&ctx, &opts).await?;
+    if prepared.main_sources.is_empty() {
         ui::status_warn("Warning", "no Kotlin source files to check");
         return Ok(());
     }
 
     let unit = CompilationUnit {
         name: "check".into(),
-        target: ctx.target,
-        sources: main_sources,
-        resource_dirs: vec![],
-        classpath: ctx.classpath.compile_jars,
-        output_dir: ctx.build_dir.join("check-output"),
-        compiler_args: ctx.profile.compiler_args.clone(),
-        is_test: false,
-        generated_sources: vec![],
-        processor_jars: vec![],
+        // The build's `output_dir` travels with the unit and is never written:
+        // `check_only` compiles into a temporary directory it discards, which
+        // is what makes this a check rather than a build.
+        ..ops_build::assemble_unit(prepared.phase(&ctx, &opts))
     };
+    let output = type_check(&ctx, &unit)?;
 
+    report(
+        &output,
+        &Checked {
+            sources: unit.sources.len(),
+            target: ctx.target,
+            profile: &ctx.profile_name,
+            elapsed: start.elapsed(),
+        },
+    )
+}
+
+/// Run the target's compiler in check-only mode, with a spinner while it works.
+///
+/// The type-check is the whole of this command's runtime and prints nothing
+/// until it ends, so without the spinner a slow check is indistinguishable from
+/// a hang. `while_spinning` clears it before the diagnostics are printed.
+fn type_check(ctx: &crate::BuildContext, unit: &CompilationUnit) -> miette::Result<CompilationOutput> {
     let compiler = dispatch::resolve(
         ctx.target,
         ctx.preflight.toolchain.clone(),
@@ -95,7 +147,7 @@ pub async fn check(project_dir: &Path, verbose: bool) -> miette::Result<()> {
         ctx.preflight.java_target.clone(),
     );
 
-    let output = compiler.check_only(&unit, &ctx.env)?;
-
-    report(&output)
+    ui::while_spinning(&ops_build::progress_message("Type-checking", unit), || {
+        compiler.check_only(unit, &ctx.env)
+    })
 }

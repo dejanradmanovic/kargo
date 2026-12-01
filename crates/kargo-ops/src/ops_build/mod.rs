@@ -25,6 +25,7 @@ use kargo_util::ui;
 use crate::ops_setup;
 
 pub use compile::detect_compiler_plugins;
+pub(crate) use compile::{assemble_unit, progress_message};
 
 /// Options for a build invocation.
 #[derive(Default)]
@@ -86,6 +87,60 @@ pub(super) struct Phase<'a> {
     pub(super) opts: &'a BuildOptions,
 }
 
+/// What [`prepare`] found and put in place, owning what a [`Phase`] borrows.
+pub(crate) struct Prepared {
+    /// The hand-written Kotlin sources. Empty means there is nothing to do.
+    pub(crate) main_sources: Vec<PathBuf>,
+    processors: Vec<plugins::ProcessorInfo>,
+    cache: kargo_maven::cache::LocalCache,
+}
+
+impl Prepared {
+    /// Borrow this preparation as the argument every phase takes.
+    pub(crate) fn phase<'a>(&'a self, ctx: &'a crate::BuildContext, opts: &'a BuildOptions) -> Phase<'a> {
+        Phase {
+            ctx,
+            processors: &self.processors,
+            main_sources: &self.main_sources,
+            cache: &self.cache,
+            opts,
+        }
+    }
+}
+
+/// Put everything the compiler's source list needs on disk: `BuildConfig.kt`,
+/// and whatever KSP and KAPT generate.
+///
+/// `kargo check` runs this too, and that is the point of it being one function
+/// rather than a step inside [`build`]: a check that skipped it type-checked
+/// without the generated sources and reported unresolved references to code the
+/// build compiles (kargo#180). Annotation processing is still gated by
+/// [`ap_cache`], so only the first check on a clean tree runs a processor.
+pub(crate) async fn prepare(ctx: &crate::BuildContext, opts: &BuildOptions) -> miette::Result<Prepared> {
+    let kotlin_dirs: Vec<PathBuf> = ctx
+        .discovered
+        .main_sources
+        .iter()
+        .flat_map(|ss| ss.kotlin_dirs.clone())
+        .collect();
+    let cache = kargo_maven::cache::LocalCache::new(&ctx.project_dir);
+
+    let prepared = Prepared {
+        main_sources: collect_kotlin_files(&kotlin_dirs),
+        processors: plugins::detect_processors(&ctx.manifest, &cache),
+        cache,
+    };
+
+    if prepared.main_sources.is_empty() {
+        return Ok(prepared);
+    }
+
+    buildconfig::generate_build_config(ctx, &ctx.profile_name)?;
+    annotation_processing::run_annotation_processing(prepared.phase(ctx, opts), &kotlin_dirs).await?;
+
+    Ok(prepared)
+}
+
 /// Run the full build pipeline.
 pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<BuildResult> {
     let start = Instant::now();
@@ -113,32 +168,13 @@ pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<Bu
         );
     }
 
-    let kotlin_dirs: Vec<PathBuf> = ctx
-        .discovered
-        .main_sources
-        .iter()
-        .flat_map(|ss| ss.kotlin_dirs.clone())
-        .collect();
-    let main_sources = collect_kotlin_files(&kotlin_dirs);
-
-    if main_sources.is_empty() {
+    let prepared = prepare(&ctx, opts).await?;
+    if prepared.main_sources.is_empty() {
         ui::status_warn("Warning", "no Kotlin source files to compile");
         return Ok(result_of(ctx, None));
     }
 
-    buildconfig::generate_build_config(&ctx, &ctx.profile_name.clone())?;
-
-    let cache = kargo_maven::cache::LocalCache::new(project_dir);
-    let processors = plugins::detect_processors(&ctx.manifest, &cache);
-    let phase = Phase {
-        ctx: &ctx,
-        processors: &processors,
-        main_sources: &main_sources,
-        cache: &cache,
-        opts,
-    };
-
-    annotation_processing::run_annotation_processing(phase, &kotlin_dirs).await?;
+    let phase = prepared.phase(&ctx, opts);
     let compilation = compile::run_main_compilation(phase)?;
     let output_jar = package::package_output(&ctx, compilation.compiled)?;
 
@@ -306,6 +342,68 @@ mod tests {
 
     use self::fixture::{context, manifest};
     use super::*;
+
+    /// A context whose main source set is one directory holding `Main.kt`.
+    ///
+    /// `prepare` returns before generating anything when there is nothing to
+    /// compile, so a source has to exist on disk for the rest of it to run.
+    fn context_with_one_source(root: &Path) -> crate::BuildContext {
+        let kotlin = root.join("src").join("main").join("kotlin");
+        std::fs::create_dir_all(&kotlin).expect("the temp dir is writable");
+        std::fs::write(kotlin.join("Main.kt"), "fun main() {}").expect("the temp file is writable");
+
+        let mut ctx = context(root, manifest("[build-config]\nAPI_URL = \"\\\"x\\\"\"\n"));
+        ctx.discovered.main_sources = vec![kargo_core::source_set::SourceSet {
+            name: "main".to_string(),
+            kotlin_dirs: vec![kotlin],
+            resource_dirs: vec![],
+            depends_on: std::collections::BTreeSet::new(),
+        }];
+        ctx
+    }
+
+    #[tokio::test]
+    async fn preparing_generates_build_config_so_a_check_sees_what_a_build_sees() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = context_with_one_source(tmp.path());
+        let opts = BuildOptions::default();
+
+        let prepared = prepare(&ctx, &opts)
+            .await
+            .expect("no processors are declared, so nothing reaches a toolchain");
+
+        assert_eq!(
+            prepared.main_sources.len(),
+            1,
+            "the one source on disk has to reach the caller, which decides whether to compile"
+        );
+        let unit = assemble_unit(prepared.phase(&ctx, &opts));
+        assert!(
+            unit.sources.contains(&ctx.generated_dir.join("BuildConfig.kt")),
+            "`kargo check` assembles this same unit, and it reported unresolved references to \
+             BuildConfig until the preparation was shared (kargo#180): {:?}",
+            unit.sources
+        );
+    }
+
+    #[tokio::test]
+    async fn preparing_a_project_with_no_sources_generates_nothing() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = context(tmp.path(), manifest("[build-config]\nAPI_URL = \"\\\"x\\\"\"\n"));
+
+        let prepared = prepare(&ctx, &BuildOptions::default())
+            .await
+            .expect("an empty project is not a failure");
+
+        assert!(
+            prepared.main_sources.is_empty(),
+            "the caller's `no Kotlin source files` warning keys on this"
+        );
+        assert!(
+            !ctx.generated_dir.join("BuildConfig.kt").exists(),
+            "a project with nothing to compile has nothing to generate a BuildConfig for"
+        );
+    }
 
     fn compilation(compiled: bool, source_count: usize) -> compile::CompilationOutput {
         compile::CompilationOutput {
