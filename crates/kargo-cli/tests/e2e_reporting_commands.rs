@@ -656,3 +656,64 @@ fn a_failing_check_reports_the_error_again_on_the_second_run() {
         "code that does not compile is never up-to-date:\n{second}"
     );
 }
+
+/// kargo#209: a gated command runs no compiler, so it had nothing to print and
+/// the warnings a run reported survived exactly one invocation. A reader who
+/// looked only at the second run had been told their code was clean.
+#[test]
+fn a_skipped_check_repeats_the_warnings_the_last_one_found() {
+    require_e2e!("a_skipped_check_repeats_the_warnings_the_last_one_found");
+
+    let project = copy_sample("jvm-sample");
+    let source = project
+        .path()
+        .join("src")
+        .join("main")
+        .join("kotlin")
+        .join("com")
+        .join("example")
+        .join("Main.kt");
+    // A deprecation rather than an unused local: measured against the real
+    // toolchain, this compiler does not warn about an unused `val` at all, and
+    // a fixture that produces no warning would make the rest of this test pass
+    // for the wrong reason.
+    let warned = format!(
+        "{}\n@Deprecated(\"use greet instead\")\nfun old(): String = \"old\"\n\nfun callsOld(): String = old()\n",
+        read(&source)
+    );
+    std::fs::write(&source, warned).expect("the copied sample is writable");
+
+    let first = kargo_ok(project.path(), &["check"]).combined();
+    assert!(
+        first.contains("warning:") && first.contains("deprecated"),
+        "the fixture has to actually warn, or nothing below proves anything:\n{first}"
+    );
+
+    let second = kargo_ok(project.path(), &["check"]).combined();
+    assert!(
+        second.contains("check up-to-date"),
+        "nothing changed, so the second check still skips the compiler:\n{second}"
+    );
+    assert!(
+        second.contains("warning:") && second.contains("deprecated"),
+        "and it says the warning again, because the code it is about has not changed:\n{second}"
+    );
+}
+
+/// The other half: a clean tree must not acquire phantom diagnostics from a
+/// record written for different sources.
+#[test]
+fn a_skipped_check_over_clean_code_stays_quiet() {
+    require_e2e!("a_skipped_check_over_clean_code_stays_quiet");
+
+    let project = copy_sample("jvm-sample");
+    kargo_ok(project.path(), &["check"]);
+
+    let second = kargo_ok(project.path(), &["check"]).combined();
+
+    assert!(second.contains("check up-to-date"), "the second check skips:\n{second}");
+    assert!(
+        !second.contains("warning:"),
+        "the sample compiles clean, so a skip has nothing to repeat:\n{second}"
+    );
+}

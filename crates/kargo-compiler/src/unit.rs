@@ -66,7 +66,7 @@ pub struct CompilationOutput {
 }
 
 /// A single compiler diagnostic message.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Diagnostic {
     /// Whether this stops the build.
     pub severity: DiagnosticSeverity,
@@ -80,7 +80,8 @@ pub struct Diagnostic {
 }
 
 /// How much a [`Diagnostic`] matters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum DiagnosticSeverity {
     /// The compilation failed.
     Error,

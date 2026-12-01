@@ -133,6 +133,7 @@ dependencies = []
 name = "error_prone_annotations"
 group = "com.google.errorprone"
 version = "2.23.0"
+checksum = "ec6f39f068b6ff9ac323c68e28b9299f8c0a80ca512dccb1d4a70f40ac3ec054"
 source = "https://repo.maven.apache.org/maven2"
 scope = "kapt"
 dependencies = []
@@ -196,6 +197,7 @@ dependencies = []
 name = "j2objc-annotations"
 group = "com.google.j2objc"
 version = "2.8"
+checksum = "f02a95fa1a5e95edb3ed859fd0fb7df709d121a35290eff8b74dce2ab7f4d6ed"
 source = "https://repo.maven.apache.org/maven2"
 scope = "kapt"
 dependencies = []
@@ -220,12 +222,12 @@ scope = "kapt"
 [[package.dependencies]]
 name = "kotlin-reflect"
 group = "org.jetbrains.kotlin"
-version = "1.6.10"
+version = "2.3.0"
 
 [[package.dependencies]]
 name = "kotlin-stdlib-jdk8"
 group = "org.jetbrains.kotlin"
-version = "1.6.10"
+version = "2.3.0"
 
 [[package]]
 name = "koin-annotations-jvm"
@@ -238,7 +240,7 @@ scope = "compile"
 [[package.dependencies]]
 name = "kotlin-stdlib"
 group = "org.jetbrains.kotlin"
-version = "2.0.21"
+version = "2.3.0"
 
 [[package]]
 name = "koin-core-jvm"
@@ -311,6 +313,7 @@ dependencies = []
 name = "checker-qual"
 group = "org.checkerframework"
 version = "3.41.0"
+checksum = "2f9f245bf68e4259d610894f2406dc1f6363dc639302bd566e8272e4f4541172"
 source = "https://repo.maven.apache.org/maven2"
 scope = "kapt"
 dependencies = []
@@ -336,18 +339,16 @@ dependencies = []
 [[package]]
 name = "kotlin-reflect"
 group = "org.jetbrains.kotlin"
-version = "1.6.10"
-checksum = "3277ac102ae17aad10a55abec75ff5696c8d109790396434b496e75087854203"
-source = "https://repo.maven.apache.org/maven2"
+version = "2.3.0"
+checksum = "714df4be819545ff4de1f36aa2183e0dea94b4c8cdf7ca29e9c89919baf36362"
 scope = "kapt"
 dependencies = []
 
 [[package]]
 name = "kotlin-stdlib"
 group = "org.jetbrains.kotlin"
-version = "2.0.21"
-checksum = "f31cc53f105a7e48c093683bbd5437561d1233920513774b470805641bedbc09"
-source = "https://repo.maven.apache.org/maven2"
+version = "2.3.0"
+checksum = "887587c91713250ad52fe14ad9166d042c33835049890e9437f355ffc5a195b1"
 scope = "compile"
 
 [[package.dependencies]]
@@ -358,24 +359,21 @@ version = "13.0"
 [[package]]
 name = "kotlin-stdlib-jdk7"
 group = "org.jetbrains.kotlin"
-version = "1.6.10"
-checksum = "2aedcdc6b69b33bdf5cc235bcea88e7cf6601146bb6bcdffdb312bbacd7be261"
-source = "https://repo.maven.apache.org/maven2"
+version = "2.3.0"
 scope = "kapt"
 dependencies = []
 
 [[package]]
 name = "kotlin-stdlib-jdk8"
 group = "org.jetbrains.kotlin"
-version = "1.6.10"
-checksum = "1456d82d039ea30d8485b032901f52bbf07e7cdbe8bb1f8708ad32a8574c41ce"
-source = "https://repo.maven.apache.org/maven2"
+version = "2.3.0"
+checksum = "9c12ce489a51dd49df1a11f439122631a4ec86da8cd089dadc6a9a187cb7d88c"
 scope = "kapt"
 
 [[package.dependencies]]
 name = "kotlin-stdlib-jdk7"
 group = "org.jetbrains.kotlin"
-version = "1.6.10"
+version = "2.3.0"
 
 [[package]]
 name = "kotlin-test"
