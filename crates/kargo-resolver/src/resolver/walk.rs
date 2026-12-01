@@ -21,32 +21,10 @@ use crate::conflict::{Conflict, Report};
 use crate::graph::{DepEdge, Graph, ResolvedNode};
 
 use super::propagate_scope;
+use super::request::{excluded, inherited_exclusions, scope_for, warn_dropped, Contribution, QueueEntry, Request};
 
 /// How many POMs to fetch at once.
 const MAX_CONCURRENT_FETCHES: usize = 8;
-
-/// One coordinate waiting to be resolved, with the context it inherited.
-struct QueueEntry {
-    group: String,
-    artifact: String,
-    version: String,
-    scope: String,
-    depth: usize,
-    parent_key: Option<String>,
-    exclusions: HashSet<String>,
-}
-
-impl QueueEntry {
-    /// `group:artifact`, which is what "the same dependency" means here --
-    /// version is what the walk is deciding.
-    fn key(&self) -> String {
-        format!("{}:{}", self.group, self.artifact)
-    }
-
-    fn coord_key(&self) -> String {
-        format!("{}:{}:{}", self.group, self.artifact, self.version)
-    }
-}
 
 /// Where POMs come from, and the limit on asking for them at once.
 pub(super) struct Repos<'a> {
@@ -205,11 +183,47 @@ impl<'a> Walk<'a> {
         });
         self.link(&entry, node);
 
-        if let Some(pom) = self.poms.get(&entry.coord_key()) {
-            for child in self.children(&entry, pom, &key) {
+        // Computed while the POM borrow is alive, recorded after it ends.
+        let contribution = self
+            .poms
+            .get(&entry.coord_key())
+            .map(|pom| self.children(&entry, pom, &key));
+
+        if let Some(contribution) = contribution {
+            for pinned in contribution.pinned {
+                self.record_pin(&pinned);
+            }
+            for child in contribution.entries {
                 self.queue.push_back(child);
             }
         }
+    }
+
+    /// Note that the lockfile answered a request with a different version.
+    ///
+    /// Deferring to the lockfile is what keeps a build reproducible, but it
+    /// also erased the disagreement `kargo tree --conflicts` exists to print:
+    /// every request for a locked coordinate reached `visit` already rewritten
+    /// to the pin, so there was never anything left to compare (kargo#182).
+    fn record_pin(&mut self, pinned: &Request) {
+        // Several POMs can ask for the same version of the same coordinate,
+        // and the report should say so once.
+        if !self
+            .version_requests
+            .entry(pinned.key())
+            .or_default()
+            .insert(pinned.declared.clone())
+        {
+            return;
+        }
+
+        self.conflicts.add(Conflict {
+            group: pinned.group.clone(),
+            artifact: pinned.artifact.clone(),
+            requested: pinned.declared.clone(),
+            resolved: pinned.resolved.clone(),
+            reason: "pinned by Kargo.lock".to_string(),
+        });
     }
 
     /// Whether a shallower or equal declaration already decided this
@@ -252,31 +266,37 @@ impl<'a> Walk<'a> {
     }
 
     /// The dependencies a POM contributes, with this entry's exclusions and
-    /// scope carried down.
-    fn children(&self, entry: &QueueEntry, pom: &Pom, key: &str) -> Vec<QueueEntry> {
-        let mut children = Vec::new();
+    /// scope carried down, and the requests the lockfile answered differently.
+    fn children(&self, entry: &QueueEntry, pom: &Pom, key: &str) -> Contribution {
+        let mut contribution = Contribution::default();
+
         for dep in &pom.dependencies {
             let scope = scope_for(dep, pom);
             if dep.optional || matches!(scope.as_str(), "test" | "provided" | "system") || excluded(entry, dep) {
                 continue;
             }
 
-            let Some(version) = self.version_for(dep, pom) else {
+            let Some(request) = self.version_for(dep, pom) else {
                 warn_dropped(entry, dep);
                 continue;
             };
 
-            children.push(QueueEntry {
+            if request.was_pinned() {
+                contribution.pinned.push(request.clone());
+            }
+
+            contribution.entries.push(QueueEntry {
                 group: dep.group_id.clone(),
                 artifact: dep.artifact_id.clone(),
-                version,
+                version: request.resolved,
                 scope: propagate_scope(&entry.scope, &scope),
                 depth: entry.depth + 1,
                 parent_key: Some(key.to_string()),
                 exclusions: inherited_exclusions(entry, dep),
             });
         }
-        children
+
+        contribution
     }
 
     /// The version to resolve a POM dependency at.
@@ -286,7 +306,7 @@ impl<'a> Walk<'a> {
     /// manage and what its imported BOMs do. A transitive dependency then
     /// defers to the lockfile so a build stays reproducible; one the manifest
     /// declares does not, because the manifest is newer.
-    fn version_for(&self, dep: &Dependency, pom: &Pom) -> Option<String> {
+    fn version_for(&self, dep: &Dependency, pom: &Pom) -> Option<Request> {
         let declared = dep.version.clone().or_else(|| {
             pom.managed_version(&dep.group_id, &dep.artifact_id)
                 .map(ToString::to_string)
@@ -296,63 +316,17 @@ impl<'a> Walk<'a> {
         }
 
         let dep_key = format!("{}:{}", dep.group_id, dep.artifact_id);
-        if self.direct_keys.contains(&dep_key) {
-            return Some(declared);
-        }
-        Some(self.locked.get(&dep_key).cloned().unwrap_or(declared))
-    }
-}
-
-/// The scope to treat a POM dependency as having: its own, the one
-/// `dependencyManagement` supplies, or `compile`.
-///
-/// Management carries a scope as often as it carries a version, and reading
-/// only the version puts test-only artifacts on the compile classpath: the
-/// `netty-*` POMs declare `org.mockito:mockito-core` and
-/// `com.google.code.gson:gson` with neither, and `netty-parent` manages both
-/// as `test`.
-fn scope_for(dep: &Dependency, pom: &Pom) -> String {
-    dep.scope
-        .clone()
-        .or_else(|| pom.managed(&dep.group_id, &dep.artifact_id)?.scope.clone())
-        .unwrap_or_else(|| "compile".to_string())
-}
-
-/// Whether this entry's inherited exclusions cover the dependency, by
-/// `group:artifact` or by the whole group.
-fn excluded(entry: &QueueEntry, dep: &Dependency) -> bool {
-    entry
-        .exclusions
-        .contains(&format!("{}:{}", dep.group_id, dep.artifact_id))
-        || entry.exclusions.contains(&dep.group_id)
-}
-
-/// Report a dependency left out of the graph for want of a version.
-///
-/// Dropping it silently is what made a short classpath undebuggable: the build
-/// succeeds and the program fails at runtime, arbitrarily far from the POM that
-/// could not be resolved.
-fn warn_dropped(entry: &QueueEntry, dep: &Dependency) {
-    kargo_util::ui::status_warn(
-        "Warning",
-        &format!(
-            "no version for {}:{} in {}; leaving it out of the graph",
-            dep.group_id,
-            dep.artifact_id,
-            entry.coord_key()
-        ),
-    );
-}
-
-/// This entry's exclusions plus the ones the dependency declares, which apply
-/// to everything below it.
-fn inherited_exclusions(entry: &QueueEntry, dep: &Dependency) -> HashSet<String> {
-    let mut exclusions = entry.exclusions.clone();
-    for excl in &dep.exclusions {
-        match excl.artifact_id.as_ref() {
-            Some(artifact) => exclusions.insert(format!("{}:{artifact}", excl.group_id)),
-            None => exclusions.insert(excl.group_id.clone()),
+        let resolved = if self.direct_keys.contains(&dep_key) {
+            declared.clone()
+        } else {
+            self.locked.get(&dep_key).cloned().unwrap_or_else(|| declared.clone())
         };
+
+        Some(Request {
+            group: dep.group_id.clone(),
+            artifact: dep.artifact_id.clone(),
+            declared,
+            resolved,
+        })
     }
-    exclusions
 }
