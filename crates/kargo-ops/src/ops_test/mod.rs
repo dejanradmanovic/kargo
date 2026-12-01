@@ -2,12 +2,13 @@
 //!
 //! `test` builds the main sources through `ops_build`, compiles the test
 //! source set against that output, and runs it. Each of those is a module:
-//! [`junit`] provisions the console launcher, [`compile`] builds the test unit,
-//! [`runner`] invokes it, and [`discovery`] finds entry points when there is no
-//! launcher to scan with.
+//! [`junit`] provisions the console launcher, [`jars`] the dev-dependencies,
+//! [`compile`] builds the test unit, [`runner`] invokes it, and [`discovery`]
+//! finds entry points when there is no launcher to scan with.
 
 mod compile;
 mod discovery;
+mod jars;
 mod junit;
 mod runner;
 
@@ -59,7 +60,7 @@ impl Session<'_> {
 
 /// Run project tests.
 pub async fn test(project_dir: &Path, target: Option<&str>, filter: Option<&str>, verbose: bool) -> miette::Result<()> {
-    let build = build_main(project_dir, target, verbose).await?;
+    let mut build = build_main(project_dir, target, verbose).await?;
 
     let sources = collect_kotlin_files(&test_kotlin_dirs(&build));
     if sources.is_empty() {
@@ -71,6 +72,13 @@ pub async fn test(project_dir: &Path, target: Option<&str>, filter: Option<&str>
         "Testing",
         &format!("{} v{}", build.manifest.package.name, build.manifest.package.version),
     );
+
+    // The classpath the build assembled skips whatever the cache was missing,
+    // and a build does not fetch dev-dependencies (kargo#225), so anything
+    // this fetch brings in has to be assembled in.
+    if ensure_dev_dependencies(project_dir, &build).await? {
+        build.classpath = kargo_compiler::classpath::assemble(project_dir, &build.lockfile);
+    }
 
     let test_classes_dir = build.build_dir.join("test-classes");
     std::fs::create_dir_all(&test_classes_dir).map_err(KargoError::Io)?;
@@ -97,6 +105,18 @@ pub async fn test(project_dir: &Path, target: Option<&str>, filter: Option<&str>
     let started = std::time::Instant::now();
     let status = runner::run(&session, &unit).await?;
     runner::report(status, started.elapsed())
+}
+
+/// Fetch the dev-dependency jars the cache is missing, under a spinner.
+///
+/// Spun rather than silent for the same reason the main build is: on a cache
+/// that dropped them this is a network wait, and a wait with nothing on the
+/// stream is indistinguishable from a hang (kargo#188).
+async fn ensure_dev_dependencies(project_dir: &Path, build: &BuildResult) -> miette::Result<bool> {
+    let spinner = ui::spinner("Fetching test dependencies...");
+    let fetched = jars::ensure_dev_dependencies(project_dir, &build.manifest, &build.lockfile).await;
+    spinner.finish_and_clear();
+    fetched
 }
 
 /// Build the main sources, quietly: this command's own output is the tests'.

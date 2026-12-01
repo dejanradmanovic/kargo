@@ -21,7 +21,7 @@ pub async fn ensure_lockfile(project_dir: &Path) -> miette::Result<()> {
 
     let lockfile_path = project_dir.join("Kargo.lock");
     if needs_resolve(project_dir, &manifest, &lockfile_path) {
-        crate::ops_fetch::fetch(project_dir, false).await?;
+        crate::ops_fetch::fetch(project_dir, &crate::ops_fetch::FetchOptions::default()).await?;
     }
 
     // A lockfile that still will not read is the resolver's problem to
@@ -60,11 +60,17 @@ fn needs_resolve(project_dir: &Path, manifest: &Manifest, lockfile_path: &Path) 
 
 /// Whether a locked package's JAR is absent from the cache.
 ///
-/// Processor scopes are exempt: a KSP or KAPT JAR is fetched by the pass that
-/// needs it, so its absence says nothing about the lockfile.
+/// Three scopes are exempt, on one rule: a JAR the build itself never opens is
+/// fetched by whatever pass does open it, so its absence says nothing about
+/// whether the lockfile is current. KSP and KAPT processors are fetched by
+/// annotation processing; a dev-dependency is fetched by `kargo test`, which
+/// compiles the only source set those JARs are on. Treating a missing test JAR
+/// as a stale lockfile made every `kargo build` on a cache that had dropped
+/// one re-resolve the whole graph -- a network round trip per direct
+/// dependency -- to recover JARs it would not put on a classpath (kargo#225).
 fn is_missing_from_cache(pkg: &LockedPackage, cache: &LocalCache) -> bool {
     let scope = pkg.scope.as_deref().unwrap_or("compile");
-    if scope == "ksp" || scope == "kapt" {
+    if matches!(scope, "ksp" | "kapt" | crate::ops_fetch::DEV_SCOPE) {
         return false;
     }
 
@@ -285,6 +291,21 @@ mod tests {
         assert!(
             !is_missing_from_cache(&processor, &cache),
             "a KSP JAR is fetched by the pass that needs it, so its absence says nothing"
+        );
+    }
+
+    /// kargo#225: the same rule as the processor scopes, for the same reason.
+    /// `kargo build` compiles `main` against the compile JARs and never opens
+    /// a test-scope one, so a missing test JAR must not cost a full re-resolve.
+    #[test]
+    fn a_dev_dependency_missing_from_the_cache_is_not_a_stale_lockfile() {
+        let cache = LocalCache::new(Path::new("nowhere"));
+        let mut dev = locked("kotlin-test", None);
+        dev.scope = Some(crate::ops_fetch::DEV_SCOPE.to_string());
+
+        assert!(
+            !is_missing_from_cache(&dev, &cache),
+            "a build has no classpath to put a test JAR on, so its absence says nothing"
         );
     }
 }

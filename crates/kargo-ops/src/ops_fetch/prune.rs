@@ -135,6 +135,33 @@ mod tests {
         );
     }
 
+    /// kargo#225: the keep set comes from the resolution, which is walked
+    /// whole whatever `--skip-dev` or `--dev-only` narrowed the downloads to.
+    /// Deriving it from what was fetched instead would have a `--skip-dev` run
+    /// delete the test jars an earlier `--dev-only` run put there.
+    #[test]
+    fn the_keep_set_holds_the_dev_scope_whichever_mode_fetched() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let own = LocalCache::new(tmp.path());
+        let mut resolved = resolves_to_nothing();
+        resolved.artifacts.push(kargo_resolver::resolver::ResolvedArtifact {
+            group: "io.ktor".into(),
+            artifact: "ktor-server-netty-jvm".into(),
+            version: "3.6.2".into(),
+            scope: crate::ops_fetch::DEV_SCOPE.into(),
+            source: String::new(),
+            checksum: None,
+            dependencies: vec![],
+        });
+        store_a_jar(&own);
+
+        assert_eq!(
+            stale_artifacts(&own, &manifest(""), &resolved),
+            0,
+            "a dev-dependency the resolution names is kept, cached or not"
+        );
+    }
+
     #[test]
     fn a_project_without_a_test_framework_declares_none() {
         assert!(!declares_a_test_framework(&manifest("")));

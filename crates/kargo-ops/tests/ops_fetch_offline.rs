@@ -5,7 +5,7 @@
 //! the test is that no repository is contacted — a mock server here would only
 //! prove that one particular URL went unasked.
 
-use kargo_ops::ops_fetch::fetch;
+use kargo_ops::ops_fetch::{fetch, FetchOptions};
 use kargo_util::net;
 
 const MANIFEST: &str = r#"
@@ -24,7 +24,7 @@ async fn an_empty_cache_offline_names_what_is_missing() {
     std::fs::write(tmp.path().join("Kargo.toml"), MANIFEST).expect("the temp dir is writable");
 
     net::set_offline(true);
-    let result = fetch(tmp.path(), false).await;
+    let result = fetch(tmp.path(), &FetchOptions::default()).await;
     net::set_offline(false);
 
     let err = result.expect_err("nothing is cached and the network is off limits");

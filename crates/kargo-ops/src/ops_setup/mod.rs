@@ -208,7 +208,7 @@ async fn resolve_lockfile(project_dir: &Path) {
 
     ui::status("Resolving", "dependencies");
 
-    if let Err(e) = crate::ops_fetch::fetch(project_dir, false).await {
+    if let Err(e) = crate::ops_fetch::fetch(project_dir, &crate::ops_fetch::FetchOptions::default()).await {
         ui::status_warn("Warning", &format!("failed to resolve dependencies: {e}"));
     }
 }

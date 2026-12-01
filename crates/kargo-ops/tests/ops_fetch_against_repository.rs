@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use kargo_core::lockfile::Lockfile;
-use kargo_ops::ops_fetch::{fetch, verify_checksums};
+use kargo_ops::ops_fetch::{fetch, verify_checksums, FetchOptions, Scope};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -119,6 +119,25 @@ fn store() -> &'static Path {
     })
 }
 
+/// A plain `kargo fetch`: the whole graph, quietly.
+fn all() -> FetchOptions {
+    FetchOptions::default()
+}
+
+/// The same, under `-v`, which is what makes a fetch name the coordinates no
+/// repository served.
+fn verbose() -> FetchOptions {
+    FetchOptions {
+        verbose: true,
+        ..FetchOptions::default()
+    }
+}
+
+/// A fetch narrowed to one half of the graph (kargo#225).
+fn narrowed(scope: Scope) -> FetchOptions {
+    FetchOptions { verbose: false, scope }
+}
+
 const JAR: &[u8] = b"PK\x03\x04 pretend this is a jar";
 
 #[tokio::test]
@@ -135,7 +154,7 @@ async fn a_declared_dependency_is_downloaded_cached_and_locked() {
         "\n[dependencies]\ndeclared = \"com.example:declared:1.0.0\"\n",
     );
 
-    fetch(tmp.path(), false)
+    fetch(tmp.path(), &all())
         .await
         .expect("a reachable repository serving the coordinate");
 
@@ -182,7 +201,7 @@ async fn a_transitive_dependency_is_resolved_and_locked_too() {
         "\n[dependencies]\nimporter = \"com.example:importer:1.0.0\"\n",
     );
 
-    fetch(tmp.path(), false).await.expect("both coordinates are served");
+    fetch(tmp.path(), &all()).await.expect("both coordinates are served");
 
     let lock = lockfile(tmp.path());
     let names: Vec<&str> = lock.package.iter().map(|p| p.name.as_str()).collect();
@@ -210,10 +229,10 @@ async fn a_second_fetch_uses_the_cache_instead_of_downloading_again() {
         "\n[dependencies]\nfetched-twice = \"com.example:fetched-twice:1.0.0\"\n",
     );
 
-    fetch(tmp.path(), false).await.expect("the first fetch");
+    fetch(tmp.path(), &all()).await.expect("the first fetch");
     let first = lockfile(tmp.path());
 
-    fetch(tmp.path(), true)
+    fetch(tmp.path(), &verbose())
         .await
         .expect("the second fetch finds everything cached");
     let second = lockfile(tmp.path());
@@ -243,13 +262,13 @@ async fn a_fetch_over_a_corrupted_cache_replaces_the_jar() {
         &server.uri(),
         "\n[dependencies]\ntampered-with = \"com.example:tampered-with:1.0.0\"\n",
     );
-    fetch(tmp.path(), false).await.expect("the first fetch");
+    fetch(tmp.path(), &all()).await.expect("the first fetch");
 
     // Tamper with the cached JAR, leaving the lockfile's checksum in place.
     let jar = cached_jar("com.example", "tampered-with", "1.0.0");
     std::fs::write(&jar, b"tampered").expect("the cached file is writable");
 
-    fetch(tmp.path(), true)
+    fetch(tmp.path(), &verbose())
         .await
         .expect("a cache that disagrees with the lockfile is repaired, not fatal");
 
@@ -273,7 +292,7 @@ async fn a_dependency_with_no_jar_anywhere_is_locked_without_a_checksum() {
         "\n[dependencies]\nnowhere = \"com.example:nowhere:1.0.0\"\n",
     );
 
-    fetch(tmp.path(), true)
+    fetch(tmp.path(), &verbose())
         .await
         .expect("a POM-only artifact must not fail the fetch");
 
@@ -302,7 +321,7 @@ async fn a_project_with_no_dependencies_writes_an_empty_lockfile() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     project(tmp.path(), &server.uri(), "");
 
-    fetch(tmp.path(), false)
+    fetch(tmp.path(), &all())
         .await
         .expect("a project with nothing to fetch still succeeds");
 
@@ -326,11 +345,130 @@ async fn a_dev_dependency_is_fetched_as_well() {
         "\n[dev-dependencies]\njunit = \"junit:junit:4.13.2\"\n",
     );
 
-    fetch(tmp.path(), false)
+    fetch(tmp.path(), &all())
         .await
         .expect("the test classpath needs its dependencies too");
 
     assert!(cached_jar("junit", "junit", "4.13.2").is_file());
+}
+
+/// Two coordinates, one per section, so one fetch can be asked for half of
+/// them.
+fn prod_and_dev(dir: &Path, repo_url: &str, prefix: &str) {
+    project(
+        dir,
+        repo_url,
+        &format!(
+            "\n[dependencies]\n{prefix}-prod = \"com.example:{prefix}-prod:1.0.0\"\n\
+             \n[dev-dependencies]\n{prefix}-dev = \"com.example:{prefix}-dev:1.0.0\"\n"
+        ),
+    );
+}
+
+async fn serve_prod_and_dev(server: &MockServer, prefix: &str) {
+    serve_artifact(server, "com.example", &format!("{prefix}-prod"), "1.0.0", "", JAR).await;
+    serve_artifact(server, "com.example", &format!("{prefix}-dev"), "1.0.0", "", JAR).await;
+    serve_rest_as_missing(server).await;
+}
+
+/// kargo#225: `--skip-dev` narrows what is downloaded and nothing else. A
+/// release image layer has no classpath to put a test jar on, and used to
+/// download the whole test graph anyway.
+#[tokio::test]
+async fn skip_dev_downloads_the_production_half_and_locks_both() {
+    store();
+    let server = MockServer::start().await;
+    serve_prod_and_dev(&server, "skipdev").await;
+
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    prod_and_dev(tmp.path(), &server.uri(), "skipdev");
+
+    fetch(tmp.path(), &narrowed(Scope::SkipDev))
+        .await
+        .expect("a narrowed fetch is still a fetch");
+
+    assert!(
+        cached_jar("com.example", "skipdev-prod", "1.0.0").is_file(),
+        "the build's own dependencies are exactly what --skip-dev keeps"
+    );
+    assert!(
+        !cached_jar("com.example", "skipdev-dev", "1.0.0").exists(),
+        "the dev-dependency is what --skip-dev is for not downloading"
+    );
+
+    let lock = lockfile(tmp.path());
+    let names: Vec<&str> = lock.package.iter().map(|p| p.name.as_str()).collect();
+    assert!(
+        names.contains(&"skipdev-prod") && names.contains(&"skipdev-dev"),
+        "a partial fetch must never write a partial lockfile: {names:?}"
+    );
+}
+
+/// The other half of the pair, for the test stage of a layered build.
+#[tokio::test]
+async fn dev_only_downloads_the_dev_half_and_locks_both() {
+    store();
+    let server = MockServer::start().await;
+    serve_prod_and_dev(&server, "devonly").await;
+
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    prod_and_dev(tmp.path(), &server.uri(), "devonly");
+
+    fetch(tmp.path(), &narrowed(Scope::DevOnly))
+        .await
+        .expect("a narrowed fetch is still a fetch");
+
+    assert!(
+        cached_jar("com.example", "devonly-dev", "1.0.0").is_file(),
+        "the test stage is what --dev-only fills the cache for"
+    );
+    assert!(
+        !cached_jar("com.example", "devonly-prod", "1.0.0").exists(),
+        "the layer below already has the production jars, so they are not re-downloaded"
+    );
+
+    let lock = lockfile(tmp.path());
+    let names: Vec<&str> = lock.package.iter().map(|p| p.name.as_str()).collect();
+    assert!(
+        names.contains(&"devonly-prod") && names.contains(&"devonly-dev"),
+        "a partial fetch must never write a partial lockfile: {names:?}"
+    );
+}
+
+/// The invariant that makes the two flags safe to reach for: run a full fetch,
+/// drop the dev jar from the cache, re-fetch with `--skip-dev`, and the
+/// lockfile is the same bytes. The graph is resolved whole either way, so what
+/// the narrowed run did not download is carried forward rather than blanked.
+#[tokio::test]
+async fn a_narrowed_fetch_leaves_the_lockfile_a_full_one_wrote_untouched() {
+    store();
+    let server = MockServer::start().await;
+    serve_prod_and_dev(&server, "identical").await;
+
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    prod_and_dev(tmp.path(), &server.uri(), "identical");
+    let lock_path = tmp.path().join("Kargo.lock");
+
+    fetch(tmp.path(), &all()).await.expect("the full fetch");
+    let after_full = std::fs::read_to_string(&lock_path).expect("the lockfile is readable");
+
+    std::fs::remove_file(cached_jar("com.example", "identical-dev", "1.0.0"))
+        .expect("the cached dev jar is this test's to delete");
+
+    fetch(tmp.path(), &narrowed(Scope::SkipDev))
+        .await
+        .expect("the narrowed fetch");
+
+    assert_eq!(
+        std::fs::read_to_string(&lock_path).expect("the lockfile is readable"),
+        after_full,
+        "--skip-dev narrows the downloads, so the checksum of a jar it chose not \
+         to fetch has to survive from the lockfile it started from"
+    );
+    assert!(
+        !cached_jar("com.example", "identical-dev", "1.0.0").exists(),
+        "and the jar itself stays absent, which is the point of the flag"
+    );
 }
 
 /// The coordinate here is this test's alone, and that is load-bearing: a 5xx
@@ -353,7 +491,7 @@ async fn a_repository_that_is_down_fails_the_fetch() {
     );
 
     assert!(
-        fetch(tmp.path(), false).await.is_err(),
+        fetch(tmp.path(), &all()).await.is_err(),
         "a 5xx from the only repository is not a resolvable project"
     );
 }
@@ -363,7 +501,7 @@ async fn a_missing_manifest_is_an_error() {
     store();
     let tmp = tempfile::tempdir().expect("a temp dir is available");
 
-    assert!(fetch(tmp.path(), false).await.is_err(), "there is nothing to fetch");
+    assert!(fetch(tmp.path(), &all()).await.is_err(), "there is nothing to fetch");
 }
 
 /// Guards the premise every test in this file rests on. If the manifest stops
@@ -414,7 +552,7 @@ async fn the_lockfile_names_the_repository_that_served_the_jar() {
     )
     .expect("the temp dir is writable");
 
-    fetch(tmp.path(), false).await.expect("the second repository has it");
+    fetch(tmp.path(), &all()).await.expect("the second repository has it");
 
     let lockfile = Lockfile::from_path(&tmp.path().join("Kargo.lock")).expect("a lockfile was written");
     let locked = lockfile

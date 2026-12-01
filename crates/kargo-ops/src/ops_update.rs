@@ -147,7 +147,7 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
     rewrite_manifest(&manifest_path, &updates)?;
 
     ui::status("Resolving", "dependencies");
-    crate::ops_fetch::fetch(project_root, false).await?;
+    crate::ops_fetch::fetch(project_root, &crate::ops_fetch::FetchOptions::default()).await?;
 
     ui::status_success(
         "Updated",

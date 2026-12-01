@@ -3,15 +3,17 @@
 //! Uses `clap` derive macros to define the full command surface. Each command
 //! corresponds to a handler in the [`super::commands`] module.
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Parser, Subcommand};
 
-use kargo_util::ui::{ColorChoice, Verbosity};
+use kargo_util::ui::Verbosity;
 
 mod action;
 mod args;
+mod color;
 
 pub use action::{CacheAction, FlavorAction, PluginAction, SelfAction, TargetAction, ToolchainAction, VariantAction};
 pub use args::AddArgs;
+pub use color::ColorArg;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -48,31 +50,6 @@ impl Cli {
             (true, _) => Verbosity::Quiet,
             (false, true) => Verbosity::Verbose,
             (false, false) => Verbosity::Normal,
-        }
-    }
-}
-
-/// Accepted `--color` values.
-///
-/// Mirrors [`ColorChoice`] rather than reusing it, because `kargo-util` must
-/// not depend on `clap`.
-#[derive(ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ColorArg {
-    /// Colour when writing to a terminal.
-    #[default]
-    Auto,
-    /// Always colour, even when piped.
-    Always,
-    /// Never colour.
-    Never,
-}
-
-impl From<ColorArg> for ColorChoice {
-    fn from(arg: ColorArg) -> Self {
-        match arg {
-            ColorArg::Auto => ColorChoice::Auto,
-            ColorArg::Always => ColorChoice::Always,
-            ColorArg::Never => ColorChoice::Never,
         }
     }
 }
@@ -209,6 +186,12 @@ pub enum Command {
         /// Re-verify checksums of cached artifacts against the lockfile
         #[arg(long)]
         verify: bool,
+        /// Download only what a build needs, leaving the dev-dependencies out
+        #[arg(long, conflicts_with = "dev_only")]
+        skip_dev: bool,
+        /// Download only the dev-dependencies
+        #[arg(long)]
+        dev_only: bool,
     },
 
     /// Regenerate the lockfile
@@ -393,6 +376,8 @@ pub fn parse() -> Cli {
 
 #[cfg(test)]
 mod tests {
+    use kargo_util::ui::ColorChoice;
+
     use super::*;
 
     /// Parse an argument list as `kargo` would, program name included.
@@ -592,6 +577,33 @@ mod tests {
             }
             other => panic!("expected Build, got {other:?}"),
         }
+    }
+
+    /// kargo#225: the two scope flags are the halves of one choice, so clap
+    /// rejects the pair rather than a runtime check picking a winner.
+    #[test]
+    fn the_fetch_scope_flags_are_each_other_s_opposite() {
+        for (args, expected) in [
+            (vec!["fetch"], (false, false)),
+            (vec!["fetch", "--skip-dev"], (true, false)),
+            (vec!["fetch", "--dev-only"], (false, true)),
+        ] {
+            match parse_args(&args).command {
+                Command::Fetch { skip_dev, dev_only, .. } => assert_eq!(
+                    (skip_dev, dev_only),
+                    expected,
+                    "`kargo {}` selects the wrong half",
+                    args.join(" ")
+                ),
+                other => panic!("expected Fetch, got {other:?}"),
+            }
+        }
+
+        let err = reject(&["fetch", "--skip-dev", "--dev-only"]).to_string();
+        assert!(
+            err.contains("--dev-only") && err.contains("--skip-dev"),
+            "the conflict has to name both flags, since either alone is valid: {err}"
+        );
     }
 
     /// kargo#190: `--offline` is one invocation-wide flag rather than a copy
