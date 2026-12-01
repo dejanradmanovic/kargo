@@ -48,23 +48,40 @@ pub struct Toolchain {
 }
 
 /// One compilation, as the backend needs it described.
+///
+/// The facts, not the values derived from them: the sources to hand over, the
+/// settings hash and the state directory are all derivable from these, and
+/// deriving them here is what keeps a caller from getting the hash wrong --
+/// one that did not match the fingerprint's would discard the incremental
+/// state on builds that changed nothing.
 pub struct Job<'a> {
     /// The unit being compiled.
     pub unit: &'a CompilationUnit,
-    /// Its sources, already expanded, so a caller that had to look at the list
-    /// first does not walk the generated directories twice.
-    pub sources: &'a [PathBuf],
     /// The `-jvm-target` value.
     pub java_target: &'a str,
-    /// The project root.
+    /// The project root, under which the state directory lives.
     pub project_dir: &'a Path,
-    /// Where the incremental state for this unit lives, from
-    /// [`state::storage_dir`].
-    pub state_dir: &'a Path,
-    /// The hash of everything but the sources, from
-    /// [`fingerprint::settings_hash`](crate::fingerprint::settings_hash).
-    /// Changing it discards the state.
-    pub settings: &'a str,
+    /// The profile being built, which separates one state directory from
+    /// another alongside the target and the unit.
+    pub profile: &'a str,
+    /// The compiler version, which is an input to the settings hash.
+    pub kotlin_version: &'a str,
+}
+
+impl Job<'_> {
+    /// Where this unit's incremental state lives.
+    ///
+    /// Also what `ops_build` discards after a build cache restore, so it is
+    /// derived here rather than passed in: two spellings of this path would
+    /// have one of them discarding a directory nothing reads.
+    pub fn state_dir(&self) -> PathBuf {
+        state::storage_dir(
+            self.project_dir,
+            self.unit.target.kebab_name(),
+            self.profile,
+            &self.unit.name,
+        )
+    }
 }
 
 /// What came of asking the backend to compile.
@@ -81,7 +98,9 @@ impl Toolchain {
     pub fn compile(&self, job: Job<'_>, env: &BuildEnv) -> miette::Result<Outcome> {
         let output_dir = &job.unit.output_dir;
         std::fs::create_dir_all(output_dir).map_err(KargoError::Io)?;
-        let work_dir = state::prepare(job.state_dir, job.settings, output_dir)?;
+
+        let settings = crate::fingerprint::settings_hash(job.unit, job.kotlin_version);
+        let work_dir = state::prepare(&job.state_dir(), &settings, output_dir)?;
 
         // The same arguments `kotlinc` would be given, minus the sources: the
         // API takes those as a list of its own, and the backend must not see a
@@ -90,7 +109,9 @@ impl Toolchain {
 
         let spec_file = spec::Spec {
             implementation: &self.implementation,
-            sources: job.sources,
+            // Every source, every build: the backend decides which of them a
+            // change reached, which is the whole point of it.
+            sources: &job.unit.all_sources(),
             output_dir,
             work_dir: &work_dir,
             project_dir: job.project_dir,
@@ -249,20 +270,18 @@ mod tests {
     fn the_spec_the_shim_reads_is_written_before_java_is_spawned() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let unit = unit(tmp.path());
-        let state_dir = tmp.path().join("state");
+
+        let job = Job {
+            unit: &unit,
+            java_target: "21",
+            project_dir: tmp.path(),
+            profile: "dev",
+            kotlin_version: "2.4.21",
+        };
+        let state_dir = job.state_dir();
 
         let failure = toolchain(tmp.path().join("no-such-java"))
-            .compile(
-                Job {
-                    unit: &unit,
-                    sources: &unit.sources,
-                    java_target: "21",
-                    project_dir: tmp.path(),
-                    state_dir: &state_dir,
-                    settings: "settings-a",
-                },
-                &env(tmp.path()),
-            )
+            .compile(job, &env(tmp.path()))
             .expect_err("there is no java at that path");
 
         assert!(
@@ -282,6 +301,32 @@ mod tests {
         assert!(
             unit.output_dir.is_dir(),
             "the compiler is told this path, not asked to make it"
+        );
+    }
+
+    #[test]
+    fn the_state_directory_separates_targets_profiles_and_units() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let unit = unit(tmp.path());
+        let job = |profile| Job {
+            unit: &unit,
+            java_target: "21",
+            project_dir: Path::new("/p"),
+            profile,
+            kotlin_version: "2.4.21",
+        };
+
+        assert_ne!(
+            job("dev").state_dir(),
+            job("release").state_dir(),
+            "two profiles sharing a working directory would each discard the other's caches"
+        );
+        assert!(
+            job("dev")
+                .state_dir()
+                .ends_with(Path::new("jvm").join("dev").join("main")),
+            "the path is target, profile and unit: {}",
+            job("dev").state_dir().display()
         );
     }
 

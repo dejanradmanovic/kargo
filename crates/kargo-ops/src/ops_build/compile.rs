@@ -104,7 +104,7 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
         // The restored classes are not the ones the incremental state
         // describes, and nothing in that state can notice: the next build
         // would compile a delta on top of another build's output.
-        buildtools::state::discard(&state_dir(ctx, unit))?;
+        buildtools::state::discard(&restore_invalidates(ctx, unit))?;
         incremental::mark_complete(&fp_dir, "main", &fingerprint, unit, &kotlin_version)?;
         // No record is written: nothing compiled, so there are no diagnostics
         // to keep. `diagnostics::load` checks the fingerprint it was saved
@@ -175,14 +175,12 @@ fn compile_incrementally(
         return Ok(None);
     };
 
-    let derived = job_inputs(ctx, unit);
     let job = buildtools::Job {
         unit,
-        sources: &derived.sources,
         java_target: &ctx.preflight.java_target,
         project_dir: &ctx.project_dir,
-        state_dir: &derived.state_dir,
-        settings: &derived.settings,
+        profile: &ctx.profile_name,
+        kotlin_version: &ctx.preflight.toolchain.version.to_string(),
     };
 
     let outcome = progress::during(phase, &progress_message("Compiling", unit), || {
@@ -210,29 +208,19 @@ fn compiled_or_fallback(outcome: buildtools::Outcome) -> Option<kargo_compiler::
     }
 }
 
-/// What a job needs that is derived rather than read straight off the unit.
-struct JobInputs {
-    sources: Vec<PathBuf>,
-    settings: String,
-    state_dir: PathBuf,
-}
-
-/// Derive those three, which is the only part of assembling a job that can be
-/// got wrong: a settings hash that did not match the fingerprint's would
-/// discard the incremental state on builds that changed nothing, and a state
-/// directory shared between units would have each discard the other's.
-fn job_inputs(ctx: &crate::BuildContext, unit: &CompilationUnit) -> JobInputs {
-    let kotlin_version = ctx.preflight.toolchain.version.to_string();
-    JobInputs {
-        sources: unit.all_sources(),
-        settings: fingerprint::settings_hash(unit, &kotlin_version),
-        state_dir: state_dir(ctx, unit),
+/// The incremental state a cache restore invalidates.
+///
+/// The same path the backend compiles against, asked of the same function, so
+/// a restore cannot leave state behind by discarding somewhere else.
+fn restore_invalidates(ctx: &crate::BuildContext, unit: &CompilationUnit) -> PathBuf {
+    buildtools::Job {
+        unit,
+        java_target: &ctx.preflight.java_target,
+        project_dir: &ctx.project_dir,
+        profile: &ctx.profile_name,
+        kotlin_version: &ctx.preflight.toolchain.version.to_string(),
     }
-}
-
-/// Where this unit's incremental state lives.
-fn state_dir(ctx: &crate::BuildContext, unit: &CompilationUnit) -> PathBuf {
-    buildtools::state::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name, &unit.name)
+    .state_dir()
 }
 
 /// Compile anything KAPT generated, which javac has to see after kotlinc.
@@ -547,38 +535,6 @@ mod tests {
         });
 
         assert_eq!(line, "info: note", "no file means no location prefix at all");
-    }
-
-    #[test]
-    fn a_jobs_derived_inputs_follow_the_unit_and_the_fingerprint() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
-        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
-        let opts = crate::ops_build::BuildOptions::default();
-        let unit = assemble_unit(fixture::phase(&ctx, &cache, &opts));
-
-        let derived = job_inputs(&ctx, &unit);
-
-        assert_eq!(
-            derived.settings,
-            fingerprint::settings_hash(&unit, &ctx.preflight.toolchain.version.to_string()),
-            "the same hash the fingerprint fast path uses, or the state is discarded on builds              that changed nothing"
-        );
-        assert!(
-            derived.state_dir.ends_with(
-                std::path::Path::new("incremental")
-                    .join("jvm")
-                    .join("dev")
-                    .join(&unit.name)
-            ),
-            "the state is per target, profile and unit: {}",
-            derived.state_dir.display()
-        );
-        assert_eq!(
-            derived.sources,
-            unit.all_sources(),
-            "the backend is handed every source and decides which to recompile"
-        );
     }
 
     #[test]
