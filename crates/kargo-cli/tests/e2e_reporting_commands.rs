@@ -648,13 +648,20 @@ fn a_skipped_check_repeats_the_warnings_the_last_one_found() {
         .join("com")
         .join("example")
         .join("Main.kt");
-    let warned = format!("{}\nfun warns() {{\n    val unused = 1\n}}\n", read(&source));
+    // A deprecation rather than an unused local: measured against the real
+    // toolchain, this compiler does not warn about an unused `val` at all, and
+    // a fixture that produces no warning would make the rest of this test pass
+    // for the wrong reason.
+    let warned = format!(
+        "{}\n@Deprecated(\"use greet instead\")\nfun old(): String = \"old\"\n\nfun callsOld(): String = old()\n",
+        read(&source)
+    );
     std::fs::write(&source, warned).expect("the copied sample is writable");
 
     let first = kargo_ok(project.path(), &["check"]).combined();
     assert!(
-        first.contains("warning:") && first.contains("unused"),
-        "an unused local is a warning, and the first check has to report it:\n{first}"
+        first.contains("warning:") && first.contains("deprecated"),
+        "the fixture has to actually warn, or nothing below proves anything:\n{first}"
     );
 
     let second = kargo_ok(project.path(), &["check"]).combined();
@@ -663,7 +670,7 @@ fn a_skipped_check_repeats_the_warnings_the_last_one_found() {
         "nothing changed, so the second check still skips the compiler:\n{second}"
     );
     assert!(
-        second.contains("warning:") && second.contains("unused"),
+        second.contains("warning:") && second.contains("deprecated"),
         "and it says the warning again, because the code it is about has not changed:\n{second}"
     );
 }
