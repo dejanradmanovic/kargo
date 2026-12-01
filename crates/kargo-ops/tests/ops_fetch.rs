@@ -155,7 +155,13 @@ fn resolution_to_lockfile_packages_attaches_the_matching_checksum() {
     let mut checksums = HashMap::new();
     checksums.insert("com.example:hashed:1.0.0".to_string(), "abc123".to_string());
 
-    let packages = resolution_to_lockfile_packages(&result, &checksums);
+    let mut sources = HashMap::new();
+    sources.insert(
+        "com.example:hashed:1.0.0".to_string(),
+        "https://mirror.example".to_string(),
+    );
+
+    let packages = resolution_to_lockfile_packages(&result, &checksums, &sources);
 
     assert_eq!(packages.len(), 2);
     assert_eq!(
@@ -168,7 +174,15 @@ fn resolution_to_lockfile_packages_attaches_the_matching_checksum() {
         "an artifact with no cached JAR locks without a checksum rather than a wrong one"
     );
     assert_eq!(packages[0].scope.as_deref(), Some("compile"));
-    assert_eq!(packages[0].source.as_deref(), Some("central"));
+    assert_eq!(
+        packages[0].source.as_deref(),
+        Some("https://mirror.example"),
+        "the repository that served the jar, not the first one configured"
+    );
+    assert_eq!(
+        packages[1].source, None,
+        "nothing served the other one, so nothing is claimed about it"
+    );
 }
 
 #[test]
@@ -180,7 +194,7 @@ fn resolution_to_lockfile_packages_flattens_transitive_references() {
         version: "0.9.0".into(),
     }];
 
-    let packages = resolution_to_lockfile_packages(&resolution(vec![parent]), &HashMap::new());
+    let packages = resolution_to_lockfile_packages(&resolution(vec![parent]), &HashMap::new(), &HashMap::new());
 
     assert_eq!(
         packages[0].dependencies,
@@ -192,7 +206,7 @@ fn resolution_to_lockfile_packages_flattens_transitive_references() {
 
 #[test]
 fn resolution_to_lockfile_packages_on_an_empty_resolution_is_empty() {
-    assert!(resolution_to_lockfile_packages(&resolution(vec![]), &HashMap::new()).is_empty());
+    assert!(resolution_to_lockfile_packages(&resolution(vec![]), &HashMap::new(), &HashMap::new()).is_empty());
 }
 
 #[test]
@@ -200,8 +214,11 @@ fn resolution_to_lockfile_packages_ignores_an_unrelated_checksum() {
     let mut checksums = HashMap::new();
     checksums.insert("org.other:thing:1.0.0".to_string(), "deadbeef".to_string());
 
-    let packages =
-        resolution_to_lockfile_packages(&resolution(vec![artifact("com.example", "lib", "1.0.0")]), &checksums);
+    let packages = resolution_to_lockfile_packages(
+        &resolution(vec![artifact("com.example", "lib", "1.0.0")]),
+        &checksums,
+        &HashMap::new(),
+    );
 
     assert_eq!(
         packages[0].checksum, None,
@@ -290,7 +307,7 @@ fn resolution_version_requests_are_not_needed_to_build_lock_packages() {
         HashSet::from(["1.0.0".to_string(), "2.0.0".to_string()]),
     );
 
-    let packages = resolution_to_lockfile_packages(&result, &HashMap::new());
+    let packages = resolution_to_lockfile_packages(&result, &HashMap::new(), &HashMap::new());
 
     assert_eq!(
         packages[0].version, "2.0.0",

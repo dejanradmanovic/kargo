@@ -11,7 +11,7 @@ pub struct Report {
 
 /// A single version conflict where multiple versions of the same artifact
 /// were requested but only one was resolved.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Conflict {
     /// Maven group id of the artifact two versions were asked for.
     pub group: String,
@@ -31,8 +31,15 @@ impl Report {
         Self::default()
     }
 
-    /// Record one conflict.
+    /// Record one conflict, unless the same one is already on the report.
+    ///
+    /// A coordinate asked for at the same version by a dozen different POMs is
+    /// one disagreement, not a dozen; before `--conflicts` reported anything
+    /// at all (kargo#182) the repetition was invisible.
     pub fn add(&mut self, conflict: Conflict) {
+        if self.conflicts.contains(&conflict) {
+            return;
+        }
         self.conflicts.push(conflict);
     }
 

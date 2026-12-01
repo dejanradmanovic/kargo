@@ -32,6 +32,13 @@ pub fn build_client() -> miette::Result<Client> {
 /// Returns `Ok(bytes)` on success, or an error after exhausting retries.
 /// Returns `Ok(None)` for 404 (artifact not found in this repo).
 pub async fn bytes(client: &Client, repo: &Repository, url: &str) -> miette::Result<Option<Vec<u8>>> {
+    // Every Maven request Kargo makes -- metadata, POMs, checksums, artifacts
+    // -- comes through here, so this is the one place `--offline` has to hold
+    // for none of them to leave the process (kargo#190).
+    if kargo_util::net::offline() {
+        return Err(kargo_util::net::refuse(url, "the local artifact cache").into());
+    }
+
     let mut last_err = String::new();
 
     for attempt in 0..MAX_RETRIES {

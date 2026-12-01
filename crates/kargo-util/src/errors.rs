@@ -193,6 +193,21 @@ pub enum KargoError {
         message: String,
     },
 
+    /// Not in the cache, and `--offline` forbids fetching it. Distinct from
+    /// [`Network`](KargoError::Network): nothing was attempted, so there is no
+    /// connection to diagnose -- the question is what the cache is missing.
+    #[error("Offline: {wanted} is not in the cache")]
+    #[diagnostic(
+        code(kargo::offline),
+        help("Looked in {looked_in}. Run the same command without --offline, or `kargo fetch`, to populate the cache")
+    )]
+    Offline {
+        /// What was wanted: a coordinate, a URL, or a toolchain version.
+        wanted: String,
+        /// Where Kargo looked for it.
+        looked_in: String,
+    },
+
     /// Toolchain (Kotlin/Java) discovery or configuration failed.
     #[error("Toolchain error: {message}")]
     #[diagnostic(
@@ -352,7 +367,8 @@ impl KargoError {
             Self::Network { .. }
             | Self::MavenMetadata { .. }
             | Self::Checksum { .. }
-            | Self::SelfUpdateIntegrity { .. } => EXIT_NETWORK,
+            | Self::SelfUpdateIntegrity { .. }
+            | Self::Offline { .. } => EXIT_NETWORK,
 
             Self::Toolchain { .. } | Self::MissingTool { .. } | Self::ProcessSpawn { .. } => EXIT_TOOLCHAIN,
 

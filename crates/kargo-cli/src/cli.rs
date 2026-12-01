@@ -34,6 +34,9 @@ pub struct Cli {
     /// Control colored output
     #[arg(long, global = true, value_name = "WHEN", default_value = "auto")]
     pub color: ColorArg,
+    /// Work from the local cache only, reaching no repository
+    #[arg(long, global = true)]
+    pub offline: bool,
 }
 
 impl Cli {
@@ -110,9 +113,6 @@ pub enum Command {
         /// Build all variants
         #[arg(long)]
         all_variants: bool,
-        /// Use only cached dependencies
-        #[arg(long)]
-        offline: bool,
         /// Print build timings
         #[arg(long)]
         timings: bool,
@@ -584,7 +584,10 @@ mod tests {
 
     #[test]
     fn build_defaults_to_nothing_selected() {
-        match parse_args(&["build"]).command {
+        let cli = parse_args(&["build"]);
+        assert!(!cli.offline, "the network is open until an invocation says otherwise");
+
+        match cli.command {
             Command::Build {
                 target,
                 profile,
@@ -592,13 +595,32 @@ mod tests {
                 flavor,
                 variant,
                 all_variants,
-                offline,
                 timings,
             } => {
                 assert_eq!((target, profile, flavor, variant), (None, None, None, None));
-                assert!(!release && !all_variants && !offline && !timings);
+                assert!(!release && !all_variants && !timings);
             }
             other => panic!("expected Build, got {other:?}"),
+        }
+    }
+
+    /// kargo#190: `--offline` is one invocation-wide flag rather than a copy
+    /// per subcommand, because the switch everything consults is process-wide.
+    /// It has to be accepted both before and after the subcommand, and on the
+    /// commands that never declared it.
+    #[test]
+    fn offline_is_global() {
+        for args in [
+            vec!["--offline", "build"],
+            vec!["build", "--offline"],
+            vec!["fetch", "--offline"],
+            vec!["lock", "--offline"],
+        ] {
+            assert!(
+                parse_args(&args).offline,
+                "`kargo {}` has to set the offline switch",
+                args.join(" ")
+            );
         }
     }
 
@@ -628,14 +650,13 @@ mod tests {
                 flavor,
                 variant,
                 all_variants,
-                offline,
                 timings,
             } => {
                 assert_eq!(target.as_deref(), Some("jvm"));
                 assert_eq!(profile.as_deref(), Some("dev"));
                 assert_eq!(flavor.as_deref(), Some("paid"));
                 assert_eq!(variant.as_deref(), Some("paidDebug"));
-                assert!(release && all_variants && offline && timings);
+                assert!(release && all_variants && timings);
             }
             other => panic!("expected Build, got {other:?}"),
         }

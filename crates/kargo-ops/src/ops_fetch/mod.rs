@@ -67,10 +67,18 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
 
     let mut checksums = verified.checksums;
     let download_count = downloaded.len() as u32;
-    checksums.extend(downloaded);
+
+    // Where each jar came from: what this run was served, and for anything it
+    // did not have to fetch, what the lockfile already recorded. Neither is a
+    // guess, which is what the field used to be (kargo#185).
+    let mut sources = previous_sources(existing_lock.as_ref());
+    for (key, fetched) in downloaded {
+        sources.insert(key.clone(), fetched.source);
+        checksums.insert(key, fetched.checksum);
+    }
 
     let pruned = cache.prune(&prune::keep_set(&manifest, &result, &cache));
-    let lockfile = Lockfile::generate(resolution_to_lockfile_packages(&result, &checksums));
+    let lockfile = Lockfile::generate(resolution_to_lockfile_packages(&result, &checksums, &sources));
     lockfile.write_to(&lock_path)?;
 
     report(
@@ -164,6 +172,7 @@ pub fn collect_declared_deps(manifest: &Manifest) -> Vec<(String, String, String
 pub fn resolution_to_lockfile_packages(
     result: &ResolutionResult,
     checksums: &HashMap<String, String>,
+    sources: &HashMap<String, String>,
 ) -> Vec<ResolvedPackageInfo> {
     result
         .artifacts
@@ -175,7 +184,7 @@ pub fn resolution_to_lockfile_packages(
                 artifact: a.artifact.clone(),
                 version: a.version.clone(),
                 scope: Some(a.scope.clone()),
-                source: Some(a.source.clone()),
+                source: sources.get(&coord_key).cloned(),
                 checksum: checksums.get(&coord_key).cloned(),
                 targets: vec![],
                 dependencies: a
@@ -186,4 +195,23 @@ pub fn resolution_to_lockfile_packages(
             }
         })
         .collect()
+}
+
+/// What the previous lockfile recorded about where each jar came from.
+///
+/// Carried forward for every artifact this run found already cached: nothing
+/// was fetched, so nothing new was learned, and dropping the field would lose
+/// provenance on every build after the first.
+pub(crate) fn previous_sources(existing: Option<&Lockfile>) -> HashMap<String, String> {
+    existing
+        .map(|lock| {
+            lock.package
+                .iter()
+                .filter_map(|pkg| {
+                    let source = pkg.source.clone()?;
+                    Some((format!("{}:{}:{}", pkg.group, pkg.name, pkg.version), source))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }

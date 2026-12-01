@@ -11,6 +11,8 @@ use kargo_maven::cache::LocalCache;
 use kargo_util::errors::KargoError;
 use kargo_util::ui;
 
+use kargo_maven::repository::Repository;
+
 use super::super::ensure_maven_jar;
 use super::{
     is_ksp2, KspToolchain, INTELLIJ_COROUTINES_ARTIFACT, INTELLIJ_COROUTINES_DEFAULT_VERSION,
@@ -19,17 +21,25 @@ use super::{
 };
 
 /// Ensure KSP toolchain JARs are available in the local cache.
-pub async fn ensure_ksp_toolchain(cache: &LocalCache, ksp_version: &str) -> miette::Result<Option<KspToolchain>> {
+pub async fn ensure_ksp_toolchain(
+    cache: &LocalCache,
+    repos: &[Repository],
+    ksp_version: &str,
+) -> miette::Result<Option<KspToolchain>> {
     if is_ksp2(ksp_version) {
-        ensure_ksp2_toolchain(cache, ksp_version).await
+        ensure_ksp2_toolchain(cache, repos, ksp_version).await
     } else {
-        ensure_ksp1_toolchain(cache, ksp_version).await
+        ensure_ksp1_toolchain(cache, repos, ksp_version).await
     }
 }
 
-async fn ensure_ksp1_toolchain(cache: &LocalCache, ksp_version: &str) -> miette::Result<Option<KspToolchain>> {
-    let cmdline = ensure_maven_jar(cache, KSP_GROUP, KSP_CMDLINE_ARTIFACT, ksp_version).await?;
-    let api = ensure_maven_jar(cache, KSP_GROUP, KSP_API_ARTIFACT, ksp_version).await?;
+async fn ensure_ksp1_toolchain(
+    cache: &LocalCache,
+    repos: &[Repository],
+    ksp_version: &str,
+) -> miette::Result<Option<KspToolchain>> {
+    let cmdline = ensure_maven_jar(cache, repos, (KSP_GROUP, KSP_CMDLINE_ARTIFACT, ksp_version)).await?;
+    let api = ensure_maven_jar(cache, repos, (KSP_GROUP, KSP_API_ARTIFACT, ksp_version)).await?;
     match (cmdline, api) {
         (Some(c), Some(a)) => Ok(Some(KspToolchain::Ksp1 {
             cmdline_jar: c,
@@ -39,7 +49,11 @@ async fn ensure_ksp1_toolchain(cache: &LocalCache, ksp_version: &str) -> miette:
     }
 }
 
-async fn ensure_ksp2_toolchain(cache: &LocalCache, ksp_version: &str) -> miette::Result<Option<KspToolchain>> {
+async fn ensure_ksp2_toolchain(
+    cache: &LocalCache,
+    repos: &[Repository],
+    ksp_version: &str,
+) -> miette::Result<Option<KspToolchain>> {
     let Some(jars) = from_github(cache, ksp_version).await? else {
         return Ok(None);
     };
@@ -47,9 +61,12 @@ async fn ensure_ksp2_toolchain(cache: &LocalCache, ksp_version: &str) -> miette:
     let coroutines_version = resolve_ksp2_coroutines_version(cache, ksp_version).await;
     let coroutines_jar = ensure_maven_jar(
         cache,
-        INTELLIJ_COROUTINES_GROUP,
-        INTELLIJ_COROUTINES_ARTIFACT,
-        &coroutines_version,
+        repos,
+        (
+            INTELLIJ_COROUTINES_GROUP,
+            INTELLIJ_COROUTINES_ARTIFACT,
+            &coroutines_version,
+        ),
     )
     .await?;
 
@@ -160,6 +177,10 @@ fn cached(cache: &LocalCache, ksp_version: &str) -> Option<Jars> {
 /// Download the release archive, or `None` when there is no such release.
 async fn download(ksp_version: &str) -> miette::Result<Option<Vec<u8>>> {
     let url = format!("https://github.com/google/ksp/releases/download/{ksp_version}/artifacts.zip");
+    if kargo_util::net::offline() {
+        return Err(kargo_util::net::refuse(&format!("KSP {ksp_version}"), "the KSP jar cache").into());
+    }
+
     let client = kargo_maven::download::build_client()?;
     let resp = client.get(&url).send().await.map_err(|e| KargoError::Network {
         message: format!("failed to download KSP artifacts: {e}"),
@@ -508,7 +529,9 @@ mod tests {
             )
             .expect("the temp cache is writable");
 
-        let toolchain = ensure_ksp_toolchain(&cache, VERSION)
+        // No repositories at all: every jar is cached, so none is wanted, and
+        // an empty list proves nothing reached for one.
+        let toolchain = ensure_ksp_toolchain(&cache, &[], VERSION)
             .await
             .expect("every JAR is cached, so nothing is downloaded")
             .expect("a complete toolchain");

@@ -344,3 +344,49 @@ fn the_test_project_never_resolves_against_the_real_maven_central() {
         repos.iter().map(|r| r.url.clone()).collect::<Vec<_>>()
     );
 }
+
+/// kargo#185: the lockfile's `source` was `repos.first()` for every package,
+/// whoever served it. Wrong for everything behind a secondary repository, and
+/// silently plausible, because it always named a repository the project does
+/// use. Two repositories where only the second has the jar is the case that
+/// tells them apart.
+#[tokio::test]
+async fn the_lockfile_names_the_repository_that_served_the_jar() {
+    let empty = MockServer::start().await;
+    serve_rest_as_missing(&empty).await;
+
+    let serving = MockServer::start().await;
+    serve_artifact(&serving, "com.example", "lib", "1.0.0", "", JAR).await;
+    serve_rest_as_missing(&serving).await;
+
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    std::fs::write(
+        tmp.path().join("Kargo.toml"),
+        format!(
+            "[package]\nname = \"svc\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n\n\
+             [repositories]\nfirst = \"{}\"\nsecond = \"{}\"\n\
+             central = \"{}/repo.maven.apache.org\"\n\n\
+             [dependencies]\nlib = \"com.example:lib:1.0.0\"\n",
+            empty.uri(),
+            serving.uri(),
+            empty.uri(),
+        ),
+    )
+    .expect("the temp dir is writable");
+
+    fetch(tmp.path(), false).await.expect("the second repository has it");
+
+    let lockfile = Lockfile::from_path(&tmp.path().join("Kargo.lock")).expect("a lockfile was written");
+    let locked = lockfile
+        .package
+        .iter()
+        .find(|p| p.name == "lib")
+        .expect("lib is locked");
+
+    assert_eq!(
+        locked.source.as_deref(),
+        Some(serving.uri().as_str()),
+        "the field reads as provenance, so it has to name the repository that \
+         actually answered, not the first one configured"
+    );
+}

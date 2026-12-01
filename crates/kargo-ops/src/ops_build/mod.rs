@@ -150,6 +150,14 @@ pub(crate) async fn prepare(ctx: &crate::BuildContext, opts: &BuildOptions) -> m
 pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<BuildResult> {
     let start = Instant::now();
 
+    // Before resolution rather than after: resolution is the step most likely
+    // to want something the cache does not have, and a build that happened to
+    // find everything should be distinguishable from one that was allowed to
+    // go and get it.
+    if opts.offline && !opts.quiet {
+        ui::status_info("Offline", "resolving from the local cache only");
+    }
+
     let ctx = crate::BuildContext::load(
         project_dir,
         opts.target.as_deref(),

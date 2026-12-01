@@ -78,7 +78,7 @@ pub async fn test(project_dir: &Path, target: Option<&str>, filter: Option<&str>
         build: &build,
         project_dir,
         test_classes_dir,
-        junit_standalone: junit::ensure_junit_platform(project_dir, &build.lockfile).await?,
+        junit_standalone: junit::ensure_junit_platform(project_dir, &build.manifest, &build.lockfile).await?,
         filter,
         jobs: configured_jobs(),
     };

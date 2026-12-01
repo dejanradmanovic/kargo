@@ -26,3 +26,8 @@ tracing.workspace = true
 tempfile.workspace = true
 zip.workspace = true
 reqwest.workspace = true
+
+[dev-dependencies]
+# Serves the tool jars the repository tests fetch, so a configured mirror can
+# be exercised without a network.
+wiremock.workspace = true

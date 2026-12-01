@@ -4,6 +4,7 @@
 //! This module is the entry point and the shapes it returns; [`walk`] is the
 //! algorithm itself.
 
+mod request;
 mod walk;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -43,7 +44,12 @@ pub struct ResolvedArtifact {
     pub version: String,
     /// `compile`, `test`, `ksp` or `kapt`: which classpaths it belongs on.
     pub scope: String,
-    /// URL of the repository it was found in.
+    /// URL of the repository it was found in, if that is known.
+    ///
+    /// Resolution does not know: a POM may have come from the cache, and the
+    /// jar has not been fetched yet. Whoever downloads it records the
+    /// repository that served it, and until then this stays empty rather than
+    /// naming a repository that is merely plausible (kargo#185).
     pub source: String,
     /// Hex digest, once the artifact has been downloaded and hashed.
     pub checksum: Option<String>,
@@ -109,7 +115,7 @@ pub async fn resolve(request: &Request<'_>) -> miette::Result<ResolutionResult> 
     let resolved = walk.run().await;
 
     Ok(ResolutionResult {
-        artifacts: build_artifact_list(&resolved.graph, request.repos),
+        artifacts: build_artifact_list(&resolved.graph),
         graph: resolved.graph,
         conflicts: resolved.conflicts,
         version_requests: resolved.version_requests,
@@ -265,11 +271,9 @@ fn propagate_scope(parent_scope: &str, dep_scope: &str) -> String {
 }
 
 /// Build a flat list of resolved artifacts from the graph.
-fn build_artifact_list(graph: &Graph, repos: &[Repository]) -> Vec<ResolvedArtifact> {
+fn build_artifact_list(graph: &Graph) -> Vec<ResolvedArtifact> {
     let mut artifacts = Vec::new();
     for node in graph.all_nodes() {
-        let source = repos.first().map(|r| r.url.clone()).unwrap_or_default();
-
         let node_idx = match graph.find(&node.key()) {
             Some(idx) => idx,
             None => continue,
@@ -292,7 +296,7 @@ fn build_artifact_list(graph: &Graph, repos: &[Repository]) -> Vec<ResolvedArtif
             artifact: node.artifact.clone(),
             version: node.version.clone(),
             scope: node.scope.clone(),
-            source,
+            source: String::new(),
             checksum: None,
             dependencies: deps,
         });
