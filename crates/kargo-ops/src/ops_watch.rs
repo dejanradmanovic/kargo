@@ -12,7 +12,7 @@ use kargo_util::ui;
 use tokio::sync::mpsc::UnboundedReceiver as Receiver;
 
 use crate::ops_build::{self, BuildOptions};
-use crate::ops_run::{self, Program};
+use crate::ops_run::{self, Program, Stop};
 
 /// How long to wait for a burst of saves to settle.
 ///
@@ -37,7 +37,7 @@ pub struct Signals {
     /// A file worth rebuilding for changed.
     pub changes: Receiver<()>,
     /// The operating system asked Kargo to stop.
-    pub stop: Receiver<()>,
+    pub stop: Stop,
 }
 
 /// Build and run the project, and keep doing it until asked to stop.
@@ -98,13 +98,13 @@ async fn next_change<R: Running>(signals: &mut Signals, program: &mut Option<R>)
         let Some(running) = program.as_mut() else {
             return tokio::select! {
                 change = signals.changes.recv() => change.is_some(),
-                () = requested(&mut signals.stop) => false,
+                () = signals.stop.requested() => false,
             };
         };
 
         tokio::select! {
             change = signals.changes.recv() => return change.is_some(),
-            () = requested(&mut signals.stop) => return false,
+            () = signals.stop.requested() => return false,
             () = running.ended() => {
                 // Nothing left to stop next cycle, and the session continues:
                 // the fix is the next change.
@@ -112,16 +112,6 @@ async fn next_change<R: Running>(signals: &mut Signals, program: &mut Option<R>)
                 ui::status("Watching", "for changes...");
             }
         }
-    }
-}
-
-/// Resolve only when a stop is actually requested.
-///
-/// A closed stop channel means no request can ever arrive, which must not read
-/// as one: the session outlives whoever was listening for the signal.
-async fn requested(stop: &mut Receiver<()>) {
-    if stop.recv().await.is_none() {
-        std::future::pending::<()>().await;
     }
 }
 
@@ -160,7 +150,12 @@ async fn build(project_dir: &Path, verbose: bool) -> bool {
 
 /// Start the program, reporting a failure the same way.
 async fn start(project_dir: &Path, verbose: bool) -> Option<Program> {
-    match ops_run::start(project_dir, None, &[], verbose).await {
+    let options = ops_run::Options {
+        verbose,
+        ..Default::default()
+    };
+
+    match ops_run::start(project_dir, &options).await {
         Ok(program) => Some(program),
         Err(e) => {
             ui::status_warn("Error", &format!("{e}"));
@@ -218,7 +213,7 @@ mod tests {
             stop,
             signals: Signals {
                 changes: changes_rx,
-                stop: stop_rx,
+                stop: Stop::new(stop_rx),
             },
         }
     }
@@ -394,24 +389,6 @@ mod tests {
         assert!(
             !within(next_change(&mut w.signals, &mut None::<Ends>)).await,
             "a termination signal between programs still ends the session"
-        );
-    }
-
-    /// A stop channel nobody can send on must not read as a stop: a signal
-    /// listener that failed to register would otherwise end the session at
-    /// once, every time.
-    #[tokio::test]
-    async fn a_closed_stop_sender_is_not_a_stop_request() {
-        let mut w = wired();
-        drop(w.stop);
-        let mut program = serving();
-
-        let settled = tokio::time::timeout(Duration::from_secs(1), next_change(&mut w.signals, &mut program)).await;
-
-        assert!(
-            settled.is_err(),
-            "no stop can ever arrive on a closed channel, which is not the same \
-             as one having arrived"
         );
     }
 

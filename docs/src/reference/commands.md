@@ -137,7 +137,8 @@ kargo run -- --port 8080
 ```
 
 The program runs on Kargo's own streams: its output reaches the terminal while
-it runs, and it can read stdin.
+it runs, and it can read stdin. Stopping Kargo stops the program, on `SIGTERM`
+as well as Ctrl-C.
 
 ## kargo test
 

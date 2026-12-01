@@ -88,6 +88,10 @@ is written rather than when it exits, it reads the real stdin, and Ctrl-C stops
 it — so a server logs the port it bound while it is serving, and a program that
 prompts for input can be answered.
 
+Stopping Kargo stops your program with it, including when a supervisor or a
+container sends `SIGTERM` rather than you pressing Ctrl-C. Nothing is left
+holding the port your next run needs.
+
 ## Type-checking
 
 ```bash
@@ -153,9 +157,8 @@ like one still serving.
       Watching for changes...
 ```
 
-Ending the session takes the program with it, including when a supervisor or a
-container sends `SIGTERM` rather than you pressing Ctrl-C. Nothing is left
-holding the port your next run needs.
+Ending the session takes the running program with it, the same way
+[`kargo run`](#running) does.
 
 ## Why it is fast
 

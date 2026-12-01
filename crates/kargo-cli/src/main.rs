@@ -6,6 +6,7 @@
 
 mod cli;
 mod commands;
+mod signals;
 
 use kargo_util::errors::{KargoError, EXIT_FAILURE};
 

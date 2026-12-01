@@ -19,8 +19,8 @@
 mod support;
 
 use support::{
-    appears_while_running, copy_sample, generated, jar_entries, jar_entry_text, kargo_ok, kargo_spawn, kill_tree,
-    lockfile_text, port_is_free, read, samples_dir, stop_politely, variant_dir, walk, write,
+    appears_while_running, copy_sample, generated, jar_entries, jar_entry_text, kargo_ok, kargo_spawn, lockfile_text,
+    port_is_free, read, samples_dir, stop_politely, variant_dir, walk, write,
 };
 
 /// Every sample under `tests/projects/`. The lockfile check covers all of
@@ -28,8 +28,10 @@ use support::{
 /// `e2e_annotation_processing`.
 const SAMPLES: [&str; 4] = ["jvm-sample", "ksp-sample", "kapt-sample", "mixed-ap-sample"];
 
-/// The port the watched service is told to bind. Named because the orphan
-/// check asks whether it was released once the session stopped.
+/// The ports the sample service is told to bind, one per test so a session
+/// that outlives its test cannot be mistaken for the next one's. Named because
+/// the orphan checks ask whether they were released once Kargo stopped.
+const RUN_PORT: u16 = 18087;
 const WATCH_PORT: u16 = 18088;
 
 #[test]
@@ -217,15 +219,34 @@ fn ktor_sample_streams_a_servers_log_while_it_is_up() {
     kargo_ok(dir, &["build"]);
 
     let log = dir.join("run.log");
-    let mut server = kargo_spawn(dir, &["run"], &[("HOST", "127.0.0.1"), ("PORT", "18087")], &log);
+    let port = RUN_PORT.to_string();
+    let mut server = kargo_spawn(dir, &["run"], &[("HOST", "127.0.0.1"), ("PORT", &port)], &log);
     let streamed = appears_while_running(&mut server, &log, "Responding at", 1);
+
+    // Asked to stop rather than killed, which is what a supervisor does.
+    let stopped_itself = stop_politely(&mut server);
     let written = read(&log);
-    kill_tree(&mut server);
 
     assert!(
         streamed,
         "the service never said it was listening while it was up, which is the whole \
          symptom: a server under `kargo run` looks hung. The log held:\n{written}"
+    );
+
+    // The orphan half: `kargo run` holds the program, so a Kargo that is asked
+    // to stop has to take it down. Otherwise the JVM keeps the port and the
+    // next run fails with an address-in-use that has no visible cause.
+    if cfg!(unix) {
+        assert!(stopped_itself, "`kargo run` did not exit on a stop signal:\n{written}");
+        assert!(
+            written.contains("Stopping com.example.ApplicationKt"),
+            "a stop has to name the program it ended:\n{written}"
+        );
+    }
+    assert!(
+        port_is_free(RUN_PORT),
+        "port {RUN_PORT} is still held, so the service outlived the `kargo run` \
+         that started it:\n{written}"
     );
 }
 

@@ -13,6 +13,45 @@ use tokio::process::Child;
 
 use crate::ops_build::{self, BuildOptions, BuildResult};
 
+/// What to run, and how.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options<'a> {
+    /// The target to build for, or the manifest's first.
+    pub target: Option<&'a str>,
+    /// Arguments for the program itself, from after `--`.
+    pub args: &'a [String],
+    /// Pass `--verbose` down to the build.
+    pub verbose: bool,
+}
+
+/// A request to stop what is running, from whoever is listening for the
+/// operating system's signal.
+///
+/// A type rather than a bare channel because of [`requested`](Self::requested):
+/// the rule it encodes is easy to get wrong and is needed by everything that
+/// holds a [`Program`].
+#[derive(Debug)]
+pub struct Stop(tokio::sync::mpsc::UnboundedReceiver<()>);
+
+impl Stop {
+    /// Take the receiving half of the channel the listener sends on.
+    pub fn new(requests: tokio::sync::mpsc::UnboundedReceiver<()>) -> Self {
+        Self(requests)
+    }
+
+    /// Resolve only when a stop is actually requested.
+    ///
+    /// A closed channel means no request can ever arrive, which must not read
+    /// as one: a listener that failed to register would otherwise stop
+    /// everything the moment it started. Cancel safe, so losing a race to the
+    /// program's own exit costs nothing.
+    pub async fn requested(&mut self) {
+        if self.0.recv().await.is_none() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
 /// A program Kargo started, which the caller waits for, races, or stops.
 ///
 /// Its output goes straight to the terminal rather than through Kargo, so
@@ -67,9 +106,21 @@ impl Program {
     }
 }
 
-/// Run the project after building, until the program exits.
-pub async fn run(project_dir: &Path, target: Option<&str>, run_args: &[String], verbose: bool) -> miette::Result<()> {
-    start(project_dir, target, run_args, verbose).await?.wait().await
+/// Run the project after building, until the program exits or Kargo is asked
+/// to stop.
+///
+/// Being asked to stop is not a failed run: the program is stopped and the
+/// command succeeds. Falling through to [`Program::wait`] instead would report
+/// the kill Kargo itself delivered as the program's own failure.
+pub async fn run(project_dir: &Path, options: &Options<'_>, stop: &mut Stop) -> miette::Result<()> {
+    let mut program = start(project_dir, options).await?;
+
+    tokio::select! {
+        outcome = program.wait() => return outcome,
+        () = stop.requested() => {}
+    }
+
+    program.stop().await
 }
 
 /// Build the project and start its program, without waiting for it.
@@ -77,17 +128,12 @@ pub async fn run(project_dir: &Path, target: Option<&str>, run_args: &[String], 
 /// `kargo watch` needs the watcher to stay responsive while the program runs,
 /// so it keeps the handle and stops it when the next change arrives. [`run`]
 /// is this plus a wait.
-pub async fn start(
-    project_dir: &Path,
-    target: Option<&str>,
-    run_args: &[String],
-    verbose: bool,
-) -> miette::Result<Program> {
+pub async fn start(project_dir: &Path, options: &Options<'_>) -> miette::Result<Program> {
     let build = ops_build::build(
         project_dir,
         &BuildOptions {
-            target: target.map(String::from),
-            verbose,
+            target: options.target.map(String::from),
+            verbose: options.verbose,
             quiet: true,
             ..Default::default()
         },
@@ -96,7 +142,7 @@ pub async fn start(
 
     require_success(&build)?;
     let main_class = main_class(&build, project_dir)?;
-    invoke(&build, &main_class, run_args)
+    invoke(&build, &main_class, options.args)
 }
 
 /// A build that failed leaves stale or missing classes, so running it would
@@ -367,6 +413,37 @@ mod tests {
         };
         program.child.wait().await.expect("the child is ours to reap");
         program
+    }
+
+    fn stop_channel() -> (tokio::sync::mpsc::UnboundedSender<()>, Stop) {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        (tx, Stop::new(rx))
+    }
+
+    #[tokio::test]
+    async fn a_sent_request_is_a_stop() {
+        let (tx, mut stop) = stop_channel();
+        tx.send(()).expect("the receiver is alive");
+
+        tokio::time::timeout(std::time::Duration::from_secs(30), stop.requested())
+            .await
+            .expect("a request that was sent has arrived");
+    }
+
+    /// The rule the type exists for: a listener that could not register drops
+    /// its sender, and that must not read as everything having been stopped.
+    #[tokio::test]
+    async fn a_closed_channel_is_never_a_stop() {
+        let (tx, mut stop) = stop_channel();
+        drop(tx);
+
+        let settled = tokio::time::timeout(std::time::Duration::from_millis(500), stop.requested()).await;
+
+        assert!(
+            settled.is_err(),
+            "no request can ever arrive on a closed channel, which is not the \
+             same as one having arrived"
+        );
     }
 
     #[test]
