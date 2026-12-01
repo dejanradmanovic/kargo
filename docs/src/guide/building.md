@@ -143,6 +143,16 @@ while the program serves, and each change restarts it.
        Running com.example.ApplicationKt
 ```
 
+A program that ends by itself is reported the moment it does, not at your next
+save. Nothing else would tell you: `watch` keeps going rather than exiting with
+the program's status, so a service that crashed would otherwise look exactly
+like one still serving.
+
+```text
+!       Exited com.example.ApplicationKt: exit code: 1
+      Watching for changes...
+```
+
 ## Why it is fast
 
 Three mechanisms, in order of how often they save you time:

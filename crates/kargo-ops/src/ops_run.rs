@@ -4,19 +4,21 @@
 //! compiled classpath to run the application.
 
 use std::path::Path;
-use std::process::{Child, ExitStatus};
+use std::process::ExitStatus;
 
 use kargo_compiler::classpath;
 use kargo_util::errors::KargoError;
 use kargo_util::ui;
+use tokio::process::Child;
 
 use crate::ops_build::{self, BuildOptions, BuildResult};
 
-/// A program Kargo started, which the caller either waits for or stops.
+/// A program Kargo started, which the caller waits for, races, or stops.
 ///
 /// Its output goes straight to the terminal rather than through Kargo, so
-/// there is nothing here to read: the handle exists to end the program and to
-/// pass its exit status on.
+/// there is nothing here to read: the handle exists to end the program, to
+/// learn when it ends by itself, and to pass its exit status on. Dropping it
+/// kills the program -- see `kargo_util::process::CommandBuilder::spawn`.
 #[derive(Debug)]
 pub struct Program {
     child: Child,
@@ -25,43 +27,49 @@ pub struct Program {
 
 impl Program {
     /// Wait for the program to exit, and fail with its code if it did.
-    pub fn wait(&mut self) -> miette::Result<()> {
-        let status = self.child.wait().map_err(KargoError::Io)?;
+    pub async fn wait(&mut self) -> miette::Result<()> {
+        let status = self.child.wait().await.map_err(KargoError::Io)?;
         mirror(&status)
+    }
+
+    /// Resolve when the program ends by itself, having said how it ended.
+    ///
+    /// `kargo watch` races this against the next file change, which is what
+    /// makes a crash visible: the watcher does not mirror the program's exit
+    /// status onto its own, so a program that died would otherwise be
+    /// indistinguishable from one still serving until the next save.
+    ///
+    /// Cancel safe, so losing the race costs nothing: the child is left
+    /// unreaped for whoever asks next.
+    pub async fn exited(&mut self) {
+        match self.child.wait().await {
+            Ok(status) => report_exit(&self.main_class, &status),
+            Err(e) => ui::status_warn("Error", &format!("cannot tell how {} ended: {e}", self.main_class)),
+        }
     }
 
     /// End the program, and say which one, so the output that follows is
     /// readable as the next program's rather than this one's.
     ///
-    /// This is a kill rather than a polite shutdown request: `std` offers no
+    /// This is a kill rather than a polite shutdown request: there is no
     /// portable way to send SIGTERM, and a watch cycle cannot wait on a
     /// shutdown hook that may never finish. A program with state to flush
     /// should be run under `kargo run`, not `kargo watch`.
-    pub fn stop(&mut self) -> miette::Result<()> {
+    pub async fn stop(&mut self) -> miette::Result<()> {
         if let Some(status) = self.child.try_wait().map_err(KargoError::Io)? {
             report_exit(&self.main_class, &status);
             return Ok(());
         }
 
         ui::status("Stopping", &self.main_class);
-        self.child.kill().map_err(KargoError::Io)?;
-        self.child.wait().map_err(KargoError::Io)?;
+        self.child.kill().await.map_err(KargoError::Io)?;
         Ok(())
-    }
-}
-
-impl Drop for Program {
-    /// A program that outlived the Kargo which started it would keep whatever
-    /// it holds -- a port, a lock file -- and the next run would fail on it.
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
     }
 }
 
 /// Run the project after building, until the program exits.
 pub async fn run(project_dir: &Path, target: Option<&str>, run_args: &[String], verbose: bool) -> miette::Result<()> {
-    start(project_dir, target, run_args, verbose).await?.wait()
+    start(project_dir, target, run_args, verbose).await?.wait().await
 }
 
 /// Build the project and start its program, without waiting for it.
@@ -345,8 +353,8 @@ mod tests {
         }
     }
 
-    /// A program that exits cleanly and immediately.
-    fn finished(main_class: &str) -> Program {
+    /// A program that exits cleanly and immediately, already reaped.
+    async fn finished(main_class: &str) -> Program {
         let quitter = if cfg!(windows) {
             kargo_util::process::CommandBuilder::new("cmd").args(["/C", "exit", "0"])
         } else {
@@ -357,7 +365,7 @@ mod tests {
             child: quitter.spawn().expect("the platform has a shell"),
             main_class: main_class.to_string(),
         };
-        program.child.wait().expect("the child is ours to reap");
+        program.child.wait().await.expect("the child is ours to reap");
         program
     }
 
@@ -468,8 +476,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_java_that_cannot_be_spawned_names_the_program() {
+    #[tokio::test]
+    async fn a_java_that_cannot_be_spawned_names_the_program() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let build = built(tmp.path(), Some("demo.MainKt"));
 
@@ -499,8 +507,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_started_program_is_not_waited_for() {
+    #[tokio::test]
+    async fn a_started_program_is_not_waited_for() {
         let mut program = running("demo.ServerKt");
 
         assert!(
@@ -509,14 +517,14 @@ mod tests {
              session blocks forever on a server"
         );
 
-        program.stop().expect("a running child can be killed");
+        program.stop().await.expect("a running child can be killed");
     }
 
-    #[test]
-    fn stopping_a_program_ends_it() {
+    #[tokio::test]
+    async fn stopping_a_program_ends_it() {
         let mut program = running("demo.ServerKt");
 
-        program.stop().expect("a running child can be killed");
+        program.stop().await.expect("a running child can be killed");
 
         assert!(
             program.child.try_wait().expect("the child is ours to query").is_some(),
@@ -524,36 +532,65 @@ mod tests {
         );
     }
 
-    #[test]
-    fn waiting_on_a_program_reports_how_it_ended() {
+    #[tokio::test]
+    async fn waiting_on_a_program_reports_how_it_ended() {
         let mut program = running("demo.ServerKt");
-        program.child.kill().expect("a running child can be killed");
+        program.child.start_kill().expect("a running child can be killed");
 
         assert!(
-            program.wait().is_err(),
+            program.wait().await.is_err(),
             "a program that did not exit cleanly is a failed run"
         );
     }
 
-    #[test]
-    fn stopping_a_program_that_already_exited_is_not_an_error() {
-        let mut program = finished("demo.MainKt");
+    /// The point of `exited`: it resolves as soon as the program ends, which is
+    /// what lets the watcher report a crash then rather than at the next save.
+    #[tokio::test]
+    async fn exited_resolves_when_the_program_ends_on_its_own() {
+        let mut program = running("demo.ServerKt");
+        program.child.start_kill().expect("a running child can be killed");
+
+        tokio::time::timeout(std::time::Duration::from_secs(30), program.exited())
+            .await
+            .expect("a program that has been killed has ended");
+    }
+
+    /// And losing the race costs nothing: `exited` is awaited inside a
+    /// `select!`, so it is dropped unfinished every time a file changes first.
+    #[tokio::test]
+    async fn an_exited_that_loses_its_race_leaves_the_program_alone() {
+        let mut program = running("demo.ServerKt");
+
+        tokio::select! {
+            () = program.exited() => panic!("the sleeper has 60 seconds left to run"),
+            () = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
+        }
 
         assert!(
-            program.stop().is_ok(),
+            program.child.try_wait().expect("the child is ours to query").is_none(),
+            "a cancelled wait has to leave the program running and askable about again"
+        );
+        program.stop().await.expect("a running child can be killed");
+    }
+
+    #[tokio::test]
+    async fn stopping_a_program_that_already_exited_is_not_an_error() {
+        let mut program = finished("demo.MainKt").await;
+
+        assert!(
+            program.stop().await.is_ok(),
             "killing a process that has already gone fails outright on Windows, \
              and a program under `kargo watch` exiting is not a watch failure"
         );
     }
 
-    #[test]
-    fn stopping_a_program_that_crashed_is_not_an_error_either() {
+    #[tokio::test]
+    async fn stopping_a_program_that_crashed_is_not_an_error_either() {
         let mut program = running("demo.ServerKt");
-        program.child.kill().expect("a running child can be killed");
-        program.child.wait().expect("the child is ours to reap");
+        program.child.kill().await.expect("a running child can be killed");
 
         assert!(
-            program.stop().is_ok(),
+            program.stop().await.is_ok(),
             "a crashed program is reported, not propagated: the watch session \
              continues so the fix can retrigger it"
         );

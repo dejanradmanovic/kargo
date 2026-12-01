@@ -112,17 +112,18 @@ pub fn kargo_spawn(dir: &Path, args: &[&str], env: &[(&str, &str)], log: &Path) 
         .expect("spawn kargo")
 }
 
-/// Poll `log` until it contains `needle`, and answer whether it turned up
-/// while `child` was still running.
+/// Poll `log` until `needle` has appeared `times` times, and answer whether it
+/// got there while `child` was still running.
 ///
-/// A child that exits without the text ever appearing answers false
-/// immediately rather than waiting out the deadline.
-pub fn appears_while_running(child: &mut std::process::Child, log: &Path, needle: &str) -> bool {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+/// `times` counts cumulatively from the start of the log, so a watch session's
+/// second startup is `times = 2`. A child that exits before the count is
+/// reached answers false immediately rather than waiting out the deadline.
+pub fn appears_while_running(child: &mut std::process::Child, log: &Path, needle: &str, times: usize) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
 
     while std::time::Instant::now() < deadline {
         let running = child.try_wait().expect("query the child").is_none();
-        if fs::read_to_string(log).unwrap_or_default().contains(needle) {
+        if fs::read_to_string(log).unwrap_or_default().matches(needle).count() >= times {
             return running;
         }
         if !running {

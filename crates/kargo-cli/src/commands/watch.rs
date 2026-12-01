@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use miette::Result;
 use notify::{RecursiveMode, Watcher};
+use tokio::sync::mpsc::UnboundedReceiver as Receiver;
 
 use kargo_core::manifest::Manifest;
 use kargo_ops::ops_build::{self, BuildOptions};
@@ -64,19 +65,14 @@ pub async fn exec(build_only: bool, verbose: bool) -> Result<()> {
 
     let mut program = run_cycle(&cwd, build_only, verbose).await;
 
-    loop {
-        match rx.recv().await {
-            Some(()) => {}
-            None => break,
-        }
-
+    while next_change(&mut rx, &mut program).await {
         // Debounce: drain additional events within the window
         tokio::time::sleep(Duration::from_millis(DEBOUNCE_MS)).await;
         while rx.try_recv().is_ok() {}
 
         // Before the clear, so the line survives in a redirected log and marks
         // where the previous program's output ends.
-        stop(program.take());
+        stop(program.take()).await;
 
         // Deferred, so the cycle that is being replaced stays on screen until
         // there is a line to replace it with, and a redirected stream keeps its
@@ -87,6 +83,31 @@ pub async fn exec(build_only: bool, verbose: bool) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Wait for the next file change, reporting the program's exit the moment it
+/// happens. False once the watcher is gone and no further change can arrive.
+///
+/// Racing the two is what makes a crash visible. Waiting on the channel alone
+/// would leave a program that died looking exactly like one still serving,
+/// until some later save happened to reveal it — and the save is the one
+/// moment the user is thinking about their edit rather than about the program.
+async fn next_change(rx: &mut Receiver<()>, program: &mut Option<Program>) -> bool {
+    loop {
+        let Some(running) = program.as_mut() else {
+            return rx.recv().await.is_some();
+        };
+
+        tokio::select! {
+            change = rx.recv() => return change.is_some(),
+            () = running.exited() => {
+                // The program is gone, so there is nothing to stop next cycle,
+                // and the session continues: the fix is the next change.
+                *program = None;
+                ui::status("Watching", "for changes...");
+            }
+        }
+    }
 }
 
 /// The local time, to the second.
@@ -143,9 +164,9 @@ async fn start(cwd: &Path, verbose: bool) -> Option<Program> {
 }
 
 /// Stop the program the previous cycle started, if it is still up.
-fn stop(program: Option<Program>) {
+async fn stop(program: Option<Program>) {
     if let Some(mut program) = program {
-        if let Err(e) = program.stop() {
+        if let Err(e) = program.stop().await {
             ui::status_warn("Error", &format!("{e}"));
         }
     }

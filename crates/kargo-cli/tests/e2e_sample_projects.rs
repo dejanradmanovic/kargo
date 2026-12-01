@@ -213,15 +213,113 @@ fn ktor_sample_streams_a_servers_log_while_it_is_up() {
     kargo_ok(dir, &["build"]);
 
     let log = dir.join("run.log");
-    let mut server = kargo_spawn(dir, &["run"], &[("PORT", "18087")], &log);
-    let streamed = appears_while_running(&mut server, &log, "Responding at");
+    let mut server = kargo_spawn(dir, &["run"], &[("HOST", "127.0.0.1"), ("PORT", "18087")], &log);
+    let streamed = appears_while_running(&mut server, &log, "Responding at", 1);
     let written = read(&log);
     kill_tree(&mut server);
 
     assert!(
         streamed,
-        "the service never said it was listening while it was up, which is the          whole symptom: a server under `kargo run` looks hung. The log held:
-{written}"
+        "the service never said it was listening while it was up, which is the whole \
+         symptom: a server under `kargo run` looks hung. The log held:\n{written}"
+    );
+}
+
+/// The `kargo watch` half of kargo#187. `run_cycle` awaited the program, so a
+/// server blocked the watcher on its first cycle and no rebuild ever fired.
+///
+/// One session covers the three things a developer does to it: save a working
+/// change, save a broken one, and fix it again.
+#[test]
+fn watch_restarts_the_server_it_is_running() {
+    require_e2e!("watch_restarts_the_server_it_is_running");
+    let project = copy_sample("ktor-sample");
+    let dir = project.path();
+
+    kargo_ok(dir, &["build"]);
+
+    let log = dir.join("watch.log");
+    let source = dir
+        .join("src")
+        .join("main")
+        .join("kotlin")
+        .join("com")
+        .join("example")
+        .join("SelfCheck.kt");
+    let original = read(&source);
+    let mut watch = kargo_spawn(dir, &["watch"], &[("HOST", "127.0.0.1"), ("PORT", "18088")], &log);
+
+    let serving = appears_while_running(&mut watch, &log, "Responding at", 1);
+
+    // A save while the server is up. The watcher was dead to this.
+    write(&source, &format!("{original}\n// touched\n"));
+    let restarted = appears_while_running(&mut watch, &log, "Responding at", 2);
+
+    // A broken save: the session has to survive it, with no program left to
+    // stop on the cycle after.
+    write(&source, &format!("{original}\nthis is not kotlin\n"));
+    let survived = appears_while_running(&mut watch, &log, "Compilation failed", 1);
+
+    // And the fix starts the service again.
+    write(&source, &original);
+    let recovered = appears_while_running(&mut watch, &log, "Responding at", 3);
+
+    let written = read(&log);
+    kill_tree(&mut watch);
+
+    assert!(serving, "the service never started under watch:\n{written}");
+    assert!(
+        restarted,
+        "a save did not restart the service, which is the symptom: the watcher \
+         was blocked on the program and never saw the change:\n{written}"
+    );
+    assert!(survived, "a broken build was not reported:\n{written}");
+    assert!(recovered, "the session did not recover from a broken build:\n{written}");
+    assert!(
+        written.contains("Stopping com.example.ApplicationKt"),
+        "a restart the user cannot see reads as a hang, so the cycle has to name \
+         what it stopped:\n{written}"
+    );
+}
+
+/// A program that dies has to be reported when it dies.
+///
+/// `watch` never mirrors the program's exit status onto its own, so a crashed
+/// service would otherwise be indistinguishable from a serving one until some
+/// later save happened to reveal it -- and that save is the one moment the
+/// developer is thinking about their edit rather than about the program.
+#[test]
+fn watch_reports_a_program_that_died_with_no_change_to_reveal_it() {
+    require_e2e!("watch_reports_a_program_that_died_with_no_change_to_reveal_it");
+    let project = copy_sample("ktor-sample");
+    let dir = project.path();
+
+    kargo_ok(dir, &["build"]);
+
+    // Hold the port the service is told to bind. Netty then fails on startup,
+    // a second into a run that nothing else is going to report.
+    let occupied = std::net::TcpListener::bind("127.0.0.1:0").expect("a free local port");
+    let port = occupied
+        .local_addr()
+        .expect("the listener has an address")
+        .port()
+        .to_string();
+
+    let log = dir.join("watch.log");
+    let mut watch = kargo_spawn(dir, &["watch"], &[("HOST", "127.0.0.1"), ("PORT", &port)], &log);
+    let reported = appears_while_running(&mut watch, &log, "Exited", 1);
+
+    let written = read(&log);
+    kill_tree(&mut watch);
+
+    assert!(
+        reported,
+        "nothing changed on disk, so the watcher noticing the exit is the only \
+         thing that could tell the developer the service is gone:\n{written}"
+    );
+    assert!(
+        written.contains("com.example.ApplicationKt"),
+        "the line has to name the program that ended:\n{written}"
     );
 }
 
