@@ -266,6 +266,10 @@ layered builds: `--skip-dev` for an image layer that only builds, `--dev-only`
 for a test stage on top of it. See
 [Continuous Integration](../guide/ci.md#keeping-the-test-jars-out-of-the-image).
 
+A fetch leaves nothing for a later command to download: the test runner and the
+annotation processing tooling come with the dependency graph, so `kargo build`
+and `kargo test` both work under `--offline` afterwards.
+
 ## kargo lock
 
 > 🟢 Implemented.

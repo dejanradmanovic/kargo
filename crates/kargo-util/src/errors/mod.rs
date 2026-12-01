@@ -178,7 +178,7 @@ pub enum KargoError {
     #[error("Rate limited: {url} after {attempts} attempts")]
     #[diagnostic(
         code(kargo::rate_limited),
-        help("The repository is throttling this address. Wait and retry, authenticate to raise the limit, configure a mirror in [repositories], or use --offline to work from the cache")
+        help("The repository is throttling this address. Wait and retry, authenticate to raise the limit, configure a mirror in [repositories], or warm the cache with `kargo fetch` when it lets up and work from it with --offline")
     )]
     RateLimited {
         /// The URL that kept being refused.
