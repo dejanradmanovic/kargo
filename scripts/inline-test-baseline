@@ -32,6 +32,7 @@ crates/kargo-ops/src/ops_build/buildconfig.rs generate_build_config
 crates/kargo-ops/src/ops_build/compile.rs assemble_unit
 crates/kargo-ops/src/ops_build/mod.rs Phase
 crates/kargo-ops/src/ops_build/package.rs package_output
+crates/kargo-ops/src/ops_build/progress.rs during
 crates/kargo-ops/src/ops_cache.rs format_size
 crates/kargo-ops/src/ops_completions/mod.rs reinstall
 crates/kargo-ops/src/ops_completions/record.rs mod:record
