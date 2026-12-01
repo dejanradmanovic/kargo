@@ -20,15 +20,45 @@ pub(super) struct QueueEntry {
     pub exclusions: HashSet<String>,
 }
 
+/// Why the version about to be visited is not the one the POM asked for.
+///
+/// Carried rather than inferred from `declared != resolved`: there are now two
+/// reasons a request is answered differently, and `kargo tree --conflicts`
+/// has to say which, since one is reproducibility and the other is a
+/// correctness rule the user did not ask for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Override {
+    /// Nothing overrode it; the POM's version stands.
+    None,
+    /// `Kargo.lock` answered, so the build stays reproducible (kargo#182).
+    Lockfile,
+    /// Aligned to `package.kotlin`, because the Kotlin artifacts ship as one
+    /// release and crash when split (kargo#181).
+    KotlinRelease,
+}
+
+impl Override {
+    /// The `reason` a conflict report prints for this override.
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::Lockfile => "pinned by Kargo.lock",
+            Self::KotlinRelease => "aligned to package.kotlin",
+        }
+    }
+}
+
 /// One dependency request, as the POM asked for it and as resolution answered.
 #[derive(Debug, Clone)]
 pub(super) struct Request {
     pub group: String,
     pub artifact: String,
-    /// The version the POM asked for, before the lockfile had a say.
+    /// The version the POM asked for, before anything else had a say.
     pub declared: String,
     /// The version that will actually be visited.
     pub resolved: String,
+    /// What changed it, if anything did.
+    pub overridden: Override,
 }
 
 impl Request {
@@ -36,9 +66,9 @@ impl Request {
         format!("{}:{}", self.group, self.artifact)
     }
 
-    /// Whether the lockfile answered with something other than what was asked.
-    pub fn was_pinned(&self) -> bool {
-        self.declared != self.resolved
+    /// Whether this request is worth reporting as a disagreement.
+    pub fn was_overridden(&self) -> bool {
+        self.overridden != Override::None && self.declared != self.resolved
     }
 }
 
@@ -47,8 +77,8 @@ impl Request {
 pub(super) struct Contribution {
     /// The dependencies to visit.
     pub entries: Vec<QueueEntry>,
-    /// The requests the lockfile overrode, which are worth reporting.
-    pub pinned: Vec<Request>,
+    /// The requests something answered differently, which are worth reporting.
+    pub overridden: Vec<Request>,
 }
 
 impl QueueEntry {

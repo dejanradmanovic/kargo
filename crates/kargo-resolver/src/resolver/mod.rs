@@ -110,6 +110,7 @@ pub async fn resolve(request: &Request<'_>) -> miette::Result<ResolutionResult> 
             repos: request.repos,
             cache: request.cache,
         },
+        &manifest.package.kotlin,
     );
     walk.seed(&direct);
     let resolved = walk.run().await;
