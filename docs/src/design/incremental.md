@@ -1,6 +1,6 @@
 # Incremental Compilation
 
-> **Status:** 🟢 Implemented — fingerprint-based unit skipping and the local build cache both work.
+> **Status:** 🟢 Skipping whole units, the local build cache, and recompiling only what changed inside a unit all work. ⚪ Units are not compiled in parallel yet: every main source set is one unit.
 
 Why a second `kargo build` finishes in milliseconds.
 
@@ -64,14 +64,42 @@ keyed by the fingerprint.
 
 ## Within a unit
 
-Beyond skipping whole units, Kargo passes the Kotlin compiler's own incremental
-compilation state so that a one-file change in a large unit does not recompile
-every file in it. The compiler tracks which declarations changed and which files
-depend on them.
+> **Status:** 🟢 On by default. A project it cannot serve compiles the way it
+> always did.
 
-This is the Kotlin compiler's mechanism, not Kargo's. Kargo's job is to preserve
-the state directory across builds and invalidate it when something it cannot
-reason about — a compiler version change, a classpath change — makes it unsafe.
+Edit one file and Kargo recompiles that file and whatever referenced what
+changed in it — not the whole source set. On a 400-file project, a one-file
+edit recompiles one file.
+
+This is the Kotlin compiler's own incremental compilation, which Kargo drives
+through the Kotlin Build Tools API. The `kotlinc` command-line compiler cannot
+do it at all, which is why Kargo only falls back to that.
+
+It needs:
+
+- **Kotlin 2.4 or later.** Earlier versions compile the whole source set.
+- **A JVM or Android target.**
+- **About 60MB, once per Kotlin version.** The API ships as its own artifacts
+  rather than inside the Kotlin distribution, so the first build on a new
+  Kotlin version downloads them into the artifact cache. `kargo fetch` keeps
+  them there.
+
+Nothing about it can fail a build. Anything that stops it — an older Kotlin,
+jars that will not download, a JDK without `javac` — compiles the whole source
+set instead, which is what every build did before. `kargo build -v` says which
+happened.
+
+To turn it off:
+
+```toml
+# ~/.kargo/config.toml
+[build]
+compiler-backend = "cli"
+```
+
+```bash
+KARGO_COMPILER_BACKEND=cli kargo build   # for one build
+```
 
 ## Correctness over speed
 
@@ -87,7 +115,10 @@ clean build differs from an incremental one, that is a bug worth
 
 | Cause | Fix |
 |---|---|
-| `.kargo/fingerprints/` deleted between builds | Include it in the CI cache |
+| `compiler-backend = "cli"`, or Kotlin older than 2.4 | Expected: the `kotlinc` launcher has no within-unit incremental compilation. See [Within a unit](#within-a-unit) |
+| `.kargo/` deleted between builds | Include it in the CI cache — both `fingerprints/` and `incremental/` |
+| `kargo clean`, or `build/` removed by hand | Expected: the next build has no output to be incremental against |
+| The build cache restored the output | Expected once; the build after it is incremental again |
 | A hook rewriting a source file every run | Make the hook idempotent |
 | Generated code containing a timestamp | Remove it — it changes the hash every build |
 | `kargo update` ran | Expected: the dependency set is an input |

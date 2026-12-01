@@ -49,6 +49,10 @@ pub struct Build {
     /// names none.
     #[serde(default, rename = "default-target")]
     pub default_target: Option<String>,
+    /// How the Kotlin compiler is invoked, which decides whether a one-file
+    /// change recompiles one file or the whole source set.
+    #[serde(default, rename = "compiler-backend")]
+    pub compiler_backend: CompilerBackend,
 }
 
 impl Default for Build {
@@ -56,6 +60,7 @@ impl Default for Build {
         Self {
             jobs: default_jobs(),
             default_target: None,
+            compiler_backend: CompilerBackend::default(),
         }
     }
 }
@@ -64,6 +69,60 @@ fn default_jobs() -> u32 {
     std::thread::available_parallelism()
         .map(|n| n.get() as u32)
         .unwrap_or(4)
+}
+
+/// How a compilation is handed to the Kotlin compiler.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CompilerBackend {
+    /// Spawn the `kotlinc` launcher with the whole source list. Every build
+    /// that compiles at all compiles everything, because the launcher has no
+    /// incremental compilation to offer.
+    ///
+    /// Also where every build lands that the default cannot serve, so this is
+    /// the behaviour to fall back to rather than a behaviour to be avoided.
+    Cli,
+    /// Drive the Kotlin Build Tools API, which recompiles only the files a
+    /// change reached.
+    ///
+    /// The default, but not an unconditional one: it needs Kotlin 2.4 or
+    /// later, a JVM target, and jars of its own, and every build it cannot
+    /// serve is compiled by [`Cli`](Self::Cli) instead.
+    #[default]
+    BuildTools,
+}
+
+/// The environment variable that overrides `[build] compiler-backend`.
+const BACKEND_VAR: &str = "KARGO_COMPILER_BACKEND";
+
+impl Build {
+    /// The backend this build uses: `KARGO_COMPILER_BACKEND` when set, else
+    /// the configured one.
+    ///
+    /// The variable exists so the backend can be chosen for one build without
+    /// editing a machine-wide file, which is what trying an experimental one
+    /// asks for. An unrecognised value is ignored rather than failing the
+    /// build, since the configured backend is still a working answer.
+    pub fn backend(&self) -> CompilerBackend {
+        resolve_backend(self.compiler_backend, std::env::var(BACKEND_VAR).ok().as_deref())
+    }
+}
+
+/// [`Build::backend`] with the variable's value supplied.
+///
+/// A function of its two inputs rather than a method reading the environment,
+/// because the environment is process-wide: a test that set the variable would
+/// decide the backend for every other test sharing the binary.
+fn resolve_backend(configured: CompilerBackend, value: Option<&str>) -> CompilerBackend {
+    match value.map(str::trim) {
+        Some("build-tools") => CompilerBackend::BuildTools,
+        Some("cli") => CompilerBackend::Cli,
+        None | Some("") => configured,
+        Some(other) => {
+            tracing::warn!("{BACKEND_VAR}={other:?} is not `cli` or `build-tools`; ignoring it");
+            configured
+        }
+    }
 }
 
 /// Credential entry for a named repository.
@@ -208,4 +267,52 @@ impl Global {
 /// Re-exported from `kargo_util` for backward compatibility.
 pub fn dirs_path() -> PathBuf {
     kargo_util::dirs_path()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_variable_overrides_the_configured_backend() {
+        assert_eq!(
+            resolve_backend(CompilerBackend::BuildTools, Some("cli")),
+            CompilerBackend::Cli,
+            "the variable chooses a backend for one build, the default one included"
+        );
+        assert_eq!(
+            resolve_backend(CompilerBackend::Cli, Some("build-tools")),
+            CompilerBackend::BuildTools,
+            "trying the experimental backend must not need a machine-wide edit"
+        );
+    }
+
+    #[test]
+    fn an_unset_or_empty_variable_leaves_the_configured_backend() {
+        for value in [None, Some(""), Some("  ")] {
+            assert_eq!(
+                resolve_backend(CompilerBackend::BuildTools, value),
+                CompilerBackend::BuildTools,
+                "{value:?} is not a choice, so the configured backend stands"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unrecognised_variable_is_ignored_rather_than_fatal() {
+        assert_eq!(
+            resolve_backend(CompilerBackend::BuildTools, Some("gradle")),
+            CompilerBackend::BuildTools,
+            "the configured backend still works, so a typo must not stop the build"
+        );
+    }
+
+    #[test]
+    fn a_value_is_read_past_its_whitespace() {
+        assert_eq!(
+            resolve_backend(CompilerBackend::Cli, Some(" build-tools\n")),
+            CompilerBackend::BuildTools,
+            "a variable set from a script carries whatever whitespace the script left"
+        );
+    }
 }

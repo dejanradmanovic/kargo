@@ -6,6 +6,7 @@
 pub mod argfile;
 pub mod build_cache;
 pub mod buildconfig;
+pub mod buildtools;
 pub mod classpath;
 pub mod compose;
 pub mod diagnostics;

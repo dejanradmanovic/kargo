@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use kargo_compiler::buildtools;
 use kargo_compiler::diagnostics;
 use kargo_compiler::dispatch;
 use kargo_compiler::fingerprint;
@@ -100,6 +101,10 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
     let build_cache = crate::build_cache(&ctx.config);
     if build_cache.restore(&fingerprint, &ctx.classes_dir)? {
         ui::detail("main: restored from cache");
+        // The restored classes are not the ones the incremental state
+        // describes, and nothing in that state can notice: the next build
+        // would compile a delta on top of another build's output.
+        buildtools::state::discard(&restore_invalidates(ctx, unit))?;
         incremental::mark_complete(&fp_dir, "main", &fingerprint, unit, &kotlin_version)?;
         // No record is written: nothing compiled, so there are no diagnostics
         // to keep. `diagnostics::load` checks the fingerprint it was saved
@@ -123,16 +128,20 @@ fn invoke_compiler(
     unit: &CompilationUnit,
 ) -> miette::Result<kargo_compiler::unit::CompilationOutput> {
     let ctx = phase.ctx;
-    let compiler = dispatch::resolve(
-        ctx.target,
-        ctx.preflight.toolchain.clone(),
-        ctx.preflight.jdk.home.clone(),
-        ctx.preflight.java_target.clone(),
-    );
-
-    let output = progress::during(phase, &progress_message("Compiling", unit), || {
-        compiler.compile(unit, &ctx.env)
-    })?;
+    let output = match compile_incrementally(phase, unit)? {
+        Some(output) => output,
+        None => {
+            let compiler = dispatch::resolve(
+                ctx.target,
+                ctx.preflight.toolchain.clone(),
+                ctx.preflight.jdk.home.clone(),
+                ctx.preflight.java_target.clone(),
+            );
+            progress::during(phase, &progress_message("Compiling", unit), || {
+                compiler.compile(unit, &ctx.env)
+            })?
+        }
+    };
 
     if !output.success {
         print_diagnostics(&output.diagnostics);
@@ -148,6 +157,70 @@ fn invoke_compiler(
 
     compile_generated_java(phase, unit)?;
     Ok(output)
+}
+
+/// Compile through the build-tools backend, if this build has one.
+///
+/// `None` means the caller compiles by spawning `kotlinc` -- either because
+/// this build was never a candidate for the backend, or because the one it was
+/// given could not run. The second case is a warning rather than an error for
+/// the reason [`backend`](super::backend) provisions optimistically: being the
+/// default, the backend must never be the thing that fails a build.
+fn compile_incrementally(
+    phase: Phase<'_>,
+    unit: &CompilationUnit,
+) -> miette::Result<Option<kargo_compiler::unit::CompilationOutput>> {
+    let ctx = phase.ctx;
+    let Some(toolchain) = phase.buildtools else {
+        return Ok(None);
+    };
+
+    let job = buildtools::Job {
+        unit,
+        java_target: &ctx.preflight.java_target,
+        project_dir: &ctx.project_dir,
+        profile: &ctx.profile_name,
+        kotlin_version: &ctx.preflight.toolchain.version.to_string(),
+    };
+
+    let outcome = progress::during(phase, &progress_message("Compiling", unit), || {
+        toolchain.compile(job, &ctx.env)
+    })?;
+
+    Ok(compiled_or_fallback(outcome))
+}
+
+/// What the backend produced, or `None` after saying why there is nothing.
+///
+/// The warning is the only sign a build took the slow path, so it carries the
+/// backend's own reason: "it fell back" without a cause is a bug report nobody
+/// can act on.
+fn compiled_or_fallback(outcome: buildtools::Outcome) -> Option<kargo_compiler::unit::CompilationOutput> {
+    match outcome {
+        buildtools::Outcome::Compiled(output) => Some(output),
+        buildtools::Outcome::Unavailable(why) => {
+            ui::status_warn(
+                "Warning",
+                &format!("the build-tools backend could not compile, falling back to kotlinc: {why}"),
+            );
+            None
+        }
+    }
+}
+
+/// The incremental state a cache restore invalidates.
+///
+/// The same path the backend compiles against, asked of the same function, so
+/// a restore cannot leave state behind by discarding somewhere else.
+fn restore_invalidates(ctx: &crate::BuildContext, unit: &CompilationUnit) -> PathBuf {
+    buildtools::Job {
+        unit,
+        java_target: &ctx.preflight.java_target,
+        project_dir: &ctx.project_dir,
+        profile: &ctx.profile_name,
+        kotlin_version: &ctx.preflight.toolchain.version.to_string(),
+    }
+    .state_dir()
 }
 
 /// Compile anything KAPT generated, which javac has to see after kotlinc.
@@ -462,5 +535,32 @@ mod tests {
         });
 
         assert_eq!(line, "info: note", "no file means no location prefix at all");
+    }
+
+    #[test]
+    fn a_compiled_outcome_is_the_one_the_build_uses() {
+        let outcome = buildtools::Outcome::Compiled(kargo_compiler::unit::CompilationOutput {
+            classes_dir: std::path::PathBuf::from("/out"),
+            success: true,
+            diagnostics: vec![],
+        });
+
+        let output = compiled_or_fallback(outcome).expect("the backend compiled");
+
+        assert_eq!(
+            output.classes_dir,
+            std::path::Path::new("/out"),
+            "the backend's own output is what packaging and the cache read"
+        );
+    }
+
+    #[test]
+    fn an_unavailable_backend_hands_the_compile_back() {
+        let outcome = buildtools::Outcome::Unavailable("NoClassDefFoundError: a/b/C".to_string());
+
+        assert!(
+            compiled_or_fallback(outcome).is_none(),
+            "`None` is what sends the caller to kotlinc; an error would fail a build that can              still be built"
+        );
     }
 }

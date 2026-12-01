@@ -114,3 +114,47 @@ jdk = "/usr/lib/jvm/java-21"
     assert!(!config.toolchain.auto_download);
     assert_eq!(config.toolchain.jdk.as_deref(), Some("/usr/lib/jvm/java-21"));
 }
+
+#[test]
+fn the_compiler_backend_defaults_to_build_tools() {
+    let config: config::Global = toml::from_str("").unwrap();
+
+    assert_eq!(
+        config.build.compiler_backend,
+        config::CompilerBackend::BuildTools,
+        "incremental compilation is the default; a build it cannot serve falls back to the CLI \
+         rather than having to be opted into"
+    );
+}
+
+#[test]
+fn the_cli_backend_can_be_asked_for_by_name() {
+    let config: config::Global = toml::from_str("[build]\ncompiler-backend = \"cli\"\n").unwrap();
+
+    assert_eq!(
+        config.build.compiler_backend,
+        config::CompilerBackend::Cli,
+        "the old behaviour stays reachable, since it is what a user turns to by hand"
+    );
+}
+
+#[test]
+fn the_compiler_backend_is_read_from_the_build_table() {
+    let config: config::Global = toml::from_str("[build]\ncompiler-backend = \"build-tools\"\n").unwrap();
+
+    assert_eq!(
+        config.build.compiler_backend,
+        config::CompilerBackend::BuildTools,
+        "the key is kebab-case in TOML, like every other one"
+    );
+}
+
+#[test]
+fn an_unknown_compiler_backend_is_a_parse_error() {
+    let parsed: Result<config::Global, _> = toml::from_str("[build]\ncompiler-backend = \"gradle\"\n");
+
+    assert!(
+        parsed.is_err(),
+        "a misspelled backend has to be reported, not silently read as the default"
+    );
+}

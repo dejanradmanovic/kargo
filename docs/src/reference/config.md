@@ -15,6 +15,7 @@ build.
 [build]
 jobs = 8
 default-target = "jvm"
+compiler-backend = "build-tools"
 
 [repositories]
 google = "https://maven.google.com"
@@ -49,9 +50,20 @@ style = "official"
 |---|---|---|---|
 | `jobs` | integer | CPU count | Parallel compilation jobs. |
 | `default-target` | string | none | Target used when a project declares several and you pass no `--target`. |
+| `compiler-backend` | `"cli"` \| `"build-tools"` | `"build-tools"` | How the compiler is invoked. `build-tools` compiles incrementally; `cli` spawns `kotlinc`. |
 
 Lower `jobs` on a machine where builds compete with other work; raise it on a
 dedicated builder.
+
+The default, `build-tools`, compiles through the Kotlin Build Tools API, so a
+one-file change recompiles one file rather than the whole source set. It needs
+Kotlin 2.4 or later and a JVM or Android target, and downloads about 60MB of
+its own jars once per Kotlin version; a build it cannot serve compiles with
+`kotlinc` instead and never fails for the backend's sake.
+
+`compiler-backend = "cli"` pins the old behaviour, and
+`KARGO_COMPILER_BACKEND=cli` (or `=build-tools`) chooses for a single build.
+See [Incremental Compilation](../design/incremental.md#within-a-unit).
 
 ## `[repositories]`
 

@@ -14,6 +14,7 @@
 //! two were answering the same question from opposite directions and only
 //! pruning had an answer.
 
+use kargo_compiler::buildtools;
 use kargo_compiler::plugins;
 use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
@@ -54,6 +55,11 @@ pub(super) fn needed(manifest: &Manifest, result: &ResolutionResult, cache: &Loc
     if let Some(version) = ksp_version(manifest) {
         coords.extend(plugins::auto_provisioned_ksp_jars(&version, cache));
     }
+
+    // Only what the build-tools backend has already provisioned, which is why
+    // this needs no reading of `[build] compiler-backend`: a machine that
+    // never selected the backend has nothing cached to name.
+    coords.extend(buildtools::provisioned_jars(&manifest.package.kotlin, cache));
 
     coords
 }

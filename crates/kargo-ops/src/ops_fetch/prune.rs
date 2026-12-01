@@ -172,6 +172,23 @@ mod tests {
         );
     }
 
+    /// kargo#215: the build-tools backend's jars are provisioned outside any
+    /// resolution too, and its implementation is 58MB -- a prune that deleted
+    /// it would have the next build fetch it again.
+    #[test]
+    fn the_keep_set_holds_what_the_build_tools_backend_provisioned() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let own = LocalCache::new(tmp.path());
+        own.put_jar("org.jetbrains.kotlin", "kotlin-build-tools-api", "2.3.0", None, b"api")
+            .expect("the cache is writable");
+
+        assert_eq!(
+            stale_artifacts(&own, &manifest(""), &resolves_to_nothing()),
+            0,
+            "the backend provisioned this for the project's own Kotlin version, so it stays"
+        );
+    }
+
     /// And the keep set is still a keep set: a tool jar for a project that
     /// cannot use one goes, so the clause above is a clause and not a blanket.
     #[test]
