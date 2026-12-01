@@ -8,18 +8,55 @@ from Kargo — same coordinates, same repositories, same resolution semantics.
 ## Adding
 
 ```bash
-kargo add org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0
+kargo add org.jetbrains.kotlinx:kotlinx-coroutines-core
 ```
 
-The coordinate is `group:artifact:version`. Kargo verifies the artifact exists,
-resolves its transitive graph, updates `Kargo.toml` and `Kargo.lock`, and leaves
-the rest of your manifest formatting untouched.
+Leave the version out and Kargo asks the repositories for the current release,
+then writes the version it found:
+
+```text
+       Added org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2 (latest) to [dependencies]
+```
+
+It never picks a snapshot, so the version you get is one a plain `kargo build`
+can resolve. Pin a version instead by naming it, in the coordinate or as a flag:
+
+```bash
+kargo add org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0
+kargo add org.jetbrains.kotlinx:kotlinx-coroutines-core --version 1.8.0
+```
+
+Either way Kargo verifies the artifact exists, resolves its transitive graph,
+updates `Kargo.toml` and `Kargo.lock`, and leaves the rest of your manifest
+formatting untouched. New entries are inserted in alphabetical order, so the
+section does not drift as you add to it.
 
 ```bash
 kargo add org.jetbrains.kotlin:kotlin-test:2.4.21 --dev     # test-only
 kargo add io.ktor:ktor-server-core:2.3.0 --target jvm        # one target
 kargo add com.example:ad-sdk:2.0.0 --flavor free             # one flavor
 ```
+
+The manifest key comes from the artifact id, which is a mouthful for the
+platform-suffixed artifacts Kotlin Multiplatform publishes. `--rename` chooses
+it:
+
+```bash
+kargo add io.ktor:ktor-server-core-jvm --rename ktor-server
+```
+
+```toml
+[dependencies]
+ktor-server = "io.ktor:ktor-server-core-jvm:3.6.2"
+```
+
+The key is a label — the coordinate in the value is what gets resolved — so
+renaming one is safe at any time. Remember that `kargo remove` takes the key.
+
+With `--offline`, a coordinate that omits its version is refused rather than
+guessed at: the cache holds artifacts, not the list of what has been published
+since. Name the version and the add works offline, because the manifest edit
+itself needs no repository.
 
 ## Removing
 

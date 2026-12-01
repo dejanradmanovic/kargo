@@ -12,6 +12,7 @@
 # check only needs one to still hold. Moving a file's tests out to tests/ means
 # deleting its line, and a line left behind fails.
 crates/kargo-cli/src/cli.rs mod:cli
+crates/kargo-cli/src/commands/add.rs status_line
 crates/kargo-cli/src/commands/audit.rs load_audit_ignore
 crates/kargo-cli/src/commands/watch.rs is_relevant_event
 crates/kargo-compiler/src/build_cache.rs parse_size
@@ -25,6 +26,9 @@ crates/kargo-compiler/src/plugins/ksp/standalone.rs Run
 crates/kargo-maven/src/checksum.rs extract_hash
 crates/kargo-maven/src/pom/effective.rs imports
 crates/kargo-ops/src/lib.rs requested_target
+crates/kargo-ops/src/ops_add/edit.rs insert
+crates/kargo-ops/src/ops_add/mod.rs Requested
+crates/kargo-ops/src/ops_add/version.rs advertised_release
 crates/kargo-ops/src/ops_audit.rs severity_rank
 crates/kargo-ops/src/ops_build/annotation_processing.rs ksp1_args
 crates/kargo-ops/src/ops_build/ap_cache.rs ApDecision
