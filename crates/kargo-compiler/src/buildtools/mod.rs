@@ -182,29 +182,26 @@ fn backend_error(stdout: &str, stderr: &str) -> String {
 }
 
 #[cfg(test)]
-impl Toolchain {
-    /// A toolchain whose `java` is whatever path is given.
-    ///
-    /// Provisioning one needs jars and a JDK, so everything up to the spawn --
-    /// the state directory, the argument list, the spec the shim reads -- had
-    /// no way to be tested. Pointing `java` at nothing reaches the spawn and
-    /// fails there, by which time all of it has happened.
-    fn with_java(java: PathBuf) -> Self {
-        Self {
-            java,
-            launcher: vec![PathBuf::from("shim"), PathBuf::from("api.jar")],
-            implementation: vec![PathBuf::from("impl.jar")],
-        }
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
     use crate::env::{BuildEnv, BuildFacts};
     use kargo_core::manifest::Manifest;
     use kargo_core::target::KotlinTarget;
+
+    /// A toolchain whose `java` is whatever path is given.
+    ///
+    /// Provisioning a real one needs jars and a JDK, so everything up to the
+    /// spawn -- the state directory, the argument list, the spec the shim
+    /// reads -- had no way to be tested. Pointing `java` at nothing reaches
+    /// the spawn and fails there, by which time all of it has happened.
+    fn toolchain(java: PathBuf) -> Toolchain {
+        Toolchain {
+            java,
+            launcher: vec![PathBuf::from("shim"), PathBuf::from("api.jar")],
+            implementation: vec![PathBuf::from("impl.jar")],
+        }
+    }
 
     /// A unit of one source file, writing into `root`.
     fn unit(root: &Path) -> CompilationUnit {
@@ -254,7 +251,7 @@ mod tests {
         let unit = unit(tmp.path());
         let state_dir = tmp.path().join("state");
 
-        let failure = Toolchain::with_java(tmp.path().join("no-such-java"))
+        let failure = toolchain(tmp.path().join("no-such-java"))
             .compile(
                 Job {
                     unit: &unit,
@@ -290,7 +287,7 @@ mod tests {
 
     #[test]
     fn the_launch_args_name_the_shim_and_its_spec() {
-        let args = Toolchain::with_java(PathBuf::from("java")).launch_args(Path::new("/p/spec.txt"));
+        let args = toolchain(PathBuf::from("java")).launch_args(Path::new("/p/spec.txt"));
 
         assert_eq!(
             args.first().map(String::as_str),
