@@ -1,7 +1,7 @@
 //! Self-management operations: info, clean, update.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use miette::Result;
 
@@ -30,7 +30,7 @@ pub fn cmd_info(pkg_version: &str) -> Result<()> {
 fn info_lines() -> Vec<String> {
     let mut lines = vec![
         config_line(&config::Global::default_path()),
-        cache_line(&kargo_util::dirs_path().join("cache")),
+        cache_line(&kargo_maven::cache::shared_store()),
     ];
     lines.extend(toolchain_lines(&install::list_installed(), install::get_default()));
     lines.extend(managed_jdk_lines(&sdk::list_installed_jdks()));
@@ -119,23 +119,31 @@ fn xcode_line(xcode: &sdk::XcodeInfo) -> String {
     format!("  Xcode:          {} ({version})", xcode.sdk_path.display())
 }
 
+/// The caches `self clean` removes, each with the label it reports.
+///
+/// The artifact store's path is `kargo_maven`'s to decide, not this module's.
+/// Rebuilding it here from `dirs_path` would agree with
+/// [`cache::shared_store`](kargo_maven::cache::shared_store) only for as long
+/// as nobody moved it, and the day it moved `self clean` would report having
+/// freed a directory artifacts no longer live in.
+fn global_caches() -> Vec<(PathBuf, &'static str)> {
+    vec![
+        (kargo_maven::cache::shared_store(), "dependency cache"),
+        (kargo_util::dirs_path().join("build-cache"), "build cache"),
+    ]
+}
+
 /// `kargo self clean`: remove the global caches and report what that freed.
 pub fn cmd_clean() -> Result<()> {
     let mut total_freed: u64 = 0;
 
-    let cache_dir = kargo_util::dirs_path().join("cache");
-    if cache_dir.is_dir() {
-        let size = dir_size(&cache_dir);
-        fs::remove_dir_all(&cache_dir).map_err(kargo_util::errors::KargoError::Io)?;
-        ui::status("Removed", &format!("dependency cache ({})", format_bytes(size)));
-        total_freed += size;
-    }
-
-    let build_cache = kargo_util::dirs_path().join("build-cache");
-    if build_cache.is_dir() {
-        let size = dir_size(&build_cache);
-        fs::remove_dir_all(&build_cache).map_err(kargo_util::errors::KargoError::Io)?;
-        ui::status("Removed", &format!("build cache ({})", format_bytes(size)));
+    for (dir, label) in global_caches() {
+        if !dir.is_dir() {
+            continue;
+        }
+        let size = dir_size(&dir);
+        fs::remove_dir_all(&dir).map_err(kargo_util::errors::KargoError::Io)?;
+        ui::status("Removed", &format!("{label} ({})", format_bytes(size)));
         total_freed += size;
     }
 
@@ -206,7 +214,6 @@ fn format_bytes(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     #[test]
     fn the_config_line_says_whether_the_file_is_there_yet() {
@@ -235,6 +242,25 @@ mod tests {
         assert!(
             line.contains("KB") || line.contains("2.0"),
             "the size is why a user reads this line: {line}"
+        );
+    }
+
+    /// kargo#189: `self clean` is the only command that empties the
+    /// machine-wide artifact store, so the directory it reaches for has to be
+    /// the one `LocalCache::shared` writes to rather than a second guess at
+    /// it. Asserted on the path, not on the label, because the label is what
+    /// the user reads and the path is what gets deleted.
+    #[test]
+    fn self_clean_targets_the_store_artifacts_are_written_to() {
+        let caches = global_caches();
+
+        assert!(
+            caches.iter().any(|(dir, _)| dir == &kargo_maven::cache::shared_store()),
+            "the artifact store is one of the caches self clean removes: {caches:?}"
+        );
+        assert!(
+            caches.iter().any(|(_, label)| *label == "build cache"),
+            "and the build cache is still removed alongside it: {caches:?}"
         );
     }
 
