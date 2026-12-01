@@ -13,6 +13,67 @@ const MAX_RETRIES: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// Longest `Retry-After` Kargo will sit out before giving up on a repository
+/// and trying the next one. A mirror two lines down is better than a wait
+/// nobody asked for.
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(30);
+
+/// 425 Too Early. `reqwest` has no constant for it.
+const TOO_EARLY: u16 = 425;
+
+/// What a response status means for the request that produced it.
+#[derive(Debug, PartialEq, Eq)]
+enum Verdict {
+    /// Take the body.
+    Take,
+    /// Not in this repository; the caller tries the next one.
+    Missing,
+    /// Temporary. Wait and ask again.
+    Again,
+    /// Asking again will not help.
+    Hopeless,
+}
+
+/// Read a status the way the Maven protocol and Central's own guidance do.
+///
+/// 429 is the one that matters: Central returns it to unauthenticated clients
+/// over its rate limit and documents backing off as the response, so treating
+/// it as terminal turned a transient condition into a hard failure on every
+/// command that touched the network (kargo#183). 408 and 425 are temporary for
+/// the same reason. Every other 4xx says the request itself is wrong.
+fn verdict(status: reqwest::StatusCode) -> Verdict {
+    if status.is_success() {
+        Verdict::Take
+    } else if status == reqwest::StatusCode::NOT_FOUND {
+        Verdict::Missing
+    } else if status.is_server_error()
+        || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+        || status == reqwest::StatusCode::REQUEST_TIMEOUT
+        || status.as_u16() == TOO_EARLY
+    {
+        Verdict::Again
+    } else {
+        Verdict::Hopeless
+    }
+}
+
+/// How long the response asked us to wait, if it asked and the wait is short
+/// enough to be worth honouring.
+///
+/// Only the delay-seconds form: the HTTP-date form is rare in practice, and
+/// guessing wrong about a clock skew is worse than falling back to the backoff.
+fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+    let seconds: u64 = headers
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    let asked = Duration::from_secs(seconds);
+    (asked <= MAX_RETRY_AFTER).then_some(asked)
+}
+
 /// Build a shared reqwest client for Maven downloads.
 pub fn build_client() -> miette::Result<Client> {
     Client::builder()
@@ -27,64 +88,67 @@ pub fn build_client() -> miette::Result<Client> {
         })
 }
 
-/// Download raw bytes from a URL, with authentication and retries.
+/// Send one request to a repository, retrying what is worth retrying.
 ///
-/// Returns `Ok(bytes)` on success, or an error after exhausting retries.
-/// Returns `Ok(None)` for 404 (artifact not found in this repo).
-pub async fn bytes(client: &Client, repo: &Repository, url: &str) -> miette::Result<Option<Vec<u8>>> {
+/// `Ok(None)` is a 404: not in this repository, so the caller moves on to the
+/// next. An exhausted rate limit is reported as such rather than as a
+/// connection problem, because nothing is wrong with the connection.
+async fn send(client: &Client, repo: &Repository, url: &str) -> miette::Result<Option<reqwest::Response>> {
     // Every Maven request Kargo makes -- metadata, POMs, checksums, artifacts
     // -- comes through here, so this is the one place `--offline` has to hold
-    // for none of them to leave the process (kargo#190).
+    // for none of them to leave the process (kargo#190). Collapsing the two
+    // download paths into this one function is what makes that true of the
+    // jar fetch as well, which had its own loop before.
     if kargo_util::net::offline() {
         return Err(kargo_util::net::refuse(url, "the local artifact cache").into());
     }
 
     let mut last_err = String::new();
+    let mut throttled = false;
 
     for attempt in 0..MAX_RETRIES {
-        if attempt > 0 {
-            tokio::time::sleep(RETRY_DELAY * attempt).await;
-        }
-
         let mut req = client.get(url);
         req = auth::apply(req, repo);
 
         match req.send().await {
             Ok(resp) => {
                 let status = resp.status();
-                if status == reqwest::StatusCode::NOT_FOUND {
-                    return Ok(None);
-                }
-                if status.is_server_error() {
-                    last_err = format!("HTTP {status} from {url}");
-                    continue;
-                }
-                if !status.is_success() {
-                    return Err(kargo_util::errors::KargoError::Network {
-                        message: format!("HTTP {status} fetching {url}"),
+                match verdict(status) {
+                    Verdict::Take => return Ok(Some(resp)),
+                    Verdict::Missing => return Ok(None),
+                    Verdict::Again => {
+                        throttled = status == reqwest::StatusCode::TOO_MANY_REQUESTS;
+                        last_err = format!("HTTP {status} from {url}");
+                        let asked = retry_after(resp.headers());
+                        wait_before_retry(attempt, asked).await;
                     }
-                    .into());
+                    Verdict::Hopeless => {
+                        return Err(kargo_util::errors::KargoError::Network {
+                            message: format!("HTTP {status} fetching {url}"),
+                        }
+                        .into())
+                    }
                 }
-
-                let bytes = resp
-                    .bytes()
-                    .await
-                    .map_err(|e| kargo_util::errors::KargoError::Network {
-                        message: format!("Failed to read response from {url}: {e}"),
-                    })?;
-                return Ok(Some(bytes.to_vec()));
             }
             Err(e) if e.is_timeout() || e.is_connect() => {
                 last_err = format!("{e}");
-                continue;
+                wait_before_retry(attempt, None).await;
             }
             Err(e) => {
                 return Err(kargo_util::errors::KargoError::Network {
                     message: format!("Request to {url} failed: {e}"),
                 }
-                .into());
+                .into())
             }
         }
+    }
+
+    if throttled {
+        return Err(kargo_util::errors::KargoError::RateLimited {
+            url: url.to_string(),
+            attempts: MAX_RETRIES,
+        }
+        .into());
     }
 
     Err(kargo_util::errors::KargoError::Network {
@@ -93,24 +157,40 @@ pub async fn bytes(client: &Client, repo: &Repository, url: &str) -> miette::Res
     .into())
 }
 
-/// Download an artifact (JAR, POM, etc.) with a progress bar.
-pub async fn artifact(client: &Client, repo: &Repository, url: &str, label: &str) -> miette::Result<Option<Vec<u8>>> {
-    let mut req = client.get(url);
-    req = auth::apply(req, repo);
+/// Sleep between attempts: as long as the repository asked, else a growing
+/// back-off. Skipped after the last attempt, which nothing follows.
+async fn wait_before_retry(attempt: u32, asked: Option<Duration>) {
+    if attempt + 1 >= MAX_RETRIES {
+        return;
+    }
+    tokio::time::sleep(asked.unwrap_or(RETRY_DELAY * (attempt + 1))).await;
+}
 
-    let resp = req.send().await.map_err(|e| kargo_util::errors::KargoError::Network {
-        message: format!("Request to {url} failed: {e}"),
-    })?;
-
-    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+/// Download raw bytes from a URL, with authentication and retries.
+///
+/// Returns `Ok(None)` for 404 (artifact not found in this repo).
+pub async fn bytes(client: &Client, repo: &Repository, url: &str) -> miette::Result<Option<Vec<u8>>> {
+    let Some(resp) = send(client, repo, url).await? else {
         return Ok(None);
-    }
-    if !resp.status().is_success() {
-        return Err(kargo_util::errors::KargoError::Network {
-            message: format!("HTTP {} fetching {url}", resp.status()),
-        }
-        .into());
-    }
+    };
+
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| kargo_util::errors::KargoError::Network {
+            message: format!("Failed to read response from {url}: {e}"),
+        })?;
+    Ok(Some(bytes.to_vec()))
+}
+
+/// Download an artifact (JAR, POM, etc.) with a progress bar.
+///
+/// Retried on the same terms as everything else: this path had no retry at all,
+/// so a rate limit during a cold fetch failed the jar outright (kargo#183).
+pub async fn artifact(client: &Client, repo: &Repository, url: &str, label: &str) -> miette::Result<Option<Vec<u8>>> {
+    let Some(resp) = send(client, repo, url).await? else {
+        return Ok(None);
+    };
 
     let total = resp.content_length().unwrap_or(0);
     let pb = if total > 100_000 {
@@ -142,5 +222,94 @@ pub async fn text(client: &Client, repo: &Repository, url: &str) -> miette::Resu
     match bytes(client, repo, url).await? {
         Some(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).to_string())),
         None => Ok(None),
+    }
+}
+
+// `verdict` and `retry_after` decide what Kargo does about a response, and
+// neither is reachable from outside the crate.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use reqwest::header::{HeaderMap, HeaderValue, RETRY_AFTER};
+    use reqwest::StatusCode;
+
+    fn status(code: u16) -> StatusCode {
+        StatusCode::from_u16(code).expect("a real status code")
+    }
+
+    fn asked_for(value: &str) -> Option<Duration> {
+        let mut headers = HeaderMap::new();
+        headers.insert(RETRY_AFTER, HeaderValue::from_str(value).expect("a header value"));
+        retry_after(&headers)
+    }
+
+    #[test]
+    fn a_rate_limit_is_temporary() {
+        assert_eq!(
+            verdict(status(429)),
+            Verdict::Again,
+            "Central documents backing off for 429; failing on it turned a \
+             transient condition into a hard one"
+        );
+    }
+
+    #[test]
+    fn the_other_temporary_statuses_are_retried_too() {
+        for code in [408, 425, 500, 502, 503, 504] {
+            assert_eq!(
+                verdict(status(code)),
+                Verdict::Again,
+                "HTTP {code} is worth another ask"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_artifact_sends_the_caller_to_the_next_repository() {
+        assert_eq!(verdict(status(404)), Verdict::Missing);
+    }
+
+    #[test]
+    fn a_request_that_is_simply_wrong_is_not_retried() {
+        for code in [400, 401, 403, 405, 410] {
+            assert_eq!(
+                verdict(status(code)),
+                Verdict::Hopeless,
+                "HTTP {code} will say the same thing next time"
+            );
+        }
+    }
+
+    #[test]
+    fn success_is_taken() {
+        assert_eq!(verdict(status(200)), Verdict::Take);
+    }
+
+    #[test]
+    fn a_retry_after_in_seconds_is_honoured() {
+        assert_eq!(asked_for("5"), Some(Duration::from_secs(5)));
+        assert_eq!(asked_for(" 7 "), Some(Duration::from_secs(7)));
+    }
+
+    #[test]
+    fn a_wait_longer_than_the_cap_is_declined() {
+        assert!(
+            asked_for("3600").is_none(),
+            "an hour is not a wait to sit out; a mirror two lines down is better"
+        );
+    }
+
+    #[test]
+    fn an_http_date_retry_after_falls_back_to_the_backoff() {
+        assert!(
+            asked_for("Wed, 21 Oct 2026 07:28:00 GMT").is_none(),
+            "guessing wrong about clock skew is worse than the backoff"
+        );
+    }
+
+    #[test]
+    fn no_retry_after_header_means_no_asked_delay() {
+        assert!(retry_after(&HeaderMap::new()).is_none());
     }
 }
