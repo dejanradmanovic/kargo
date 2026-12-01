@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::Instant;
 
 use kargo_core::lockfile::Lockfile;
 use kargo_core::manifest::Manifest;
@@ -12,10 +13,51 @@ use kargo_util::ui;
 
 use crate::ops_fetch::resolution_to_lockfile_packages;
 
+/// Hash every resolved artifact whose jar is already cached.
+///
+/// `lock` downloads nothing, so an artifact the cache does not hold is locked
+/// without a checksum rather than fetched for one. Hashing is CPU-bound and
+/// independent per file, so the jars are hashed on a thread each.
+fn cached_checksums(result: &resolver::ResolutionResult, cache: &LocalCache) -> HashMap<String, String> {
+    let jars: Vec<(String, std::path::PathBuf)> = result
+        .artifacts
+        .iter()
+        .filter_map(|artifact| {
+            cache
+                .get_jar(&artifact.group, &artifact.artifact, &artifact.version, None)
+                .map(|jar_path| {
+                    let key = format!("{}:{}:{}", artifact.group, artifact.artifact, artifact.version);
+                    (key, jar_path)
+                })
+        })
+        .collect();
+
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = jars
+            .iter()
+            .map(|(key, jar_path)| {
+                let key = key.clone();
+                let jar_path = jar_path.clone();
+                scope.spawn(move || {
+                    kargo_util::hash::sha256_file_streaming(&jar_path)
+                        .ok()
+                        .map(|hash| (key, hash))
+                })
+            })
+            .collect();
+
+        handles
+            .into_iter()
+            .filter_map(|h| h.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+            .collect()
+    })
+}
+
 /// Force re-resolve all dependencies and regenerate `Kargo.lock`.
 pub async fn lock(project_root: &Path, verbose: bool) -> miette::Result<()> {
     use kargo_util::ui::{spinner, status};
 
+    let started = Instant::now();
     let manifest_path = project_root.join("Kargo.toml");
     let manifest = Manifest::from_path(&manifest_path)?;
     let repos = resolver::build_repos(&manifest);
@@ -40,38 +82,7 @@ pub async fn lock(project_root: &Path, verbose: bool) -> miette::Result<()> {
         ui::diagnostic(result.conflicts.to_string().trim_end());
     }
 
-    let jar_entries: Vec<_> = result
-        .artifacts
-        .iter()
-        .filter_map(|artifact| {
-            cache
-                .get_jar(&artifact.group, &artifact.artifact, &artifact.version, None)
-                .map(|jar_path| {
-                    let key = format!("{}:{}:{}", artifact.group, artifact.artifact, artifact.version);
-                    (key, jar_path)
-                })
-        })
-        .collect();
-
-    let checksums: HashMap<String, String> = std::thread::scope(|s| {
-        let handles: Vec<_> = jar_entries
-            .iter()
-            .map(|(key, jar_path)| {
-                let key = key.clone();
-                let jar_path = jar_path.clone();
-                s.spawn(move || {
-                    kargo_util::hash::sha256_file_streaming(&jar_path)
-                        .ok()
-                        .map(|hash| (key, hash))
-                })
-            })
-            .collect();
-
-        handles
-            .into_iter()
-            .filter_map(|h| h.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
-            .collect()
-    });
+    let checksums = cached_checksums(&result, &cache);
 
     // `kargo lock` fetches nothing, so it learns nothing new about where a jar
     // came from; what the previous lockfile recorded is carried forward and
@@ -82,7 +93,14 @@ pub async fn lock(project_root: &Path, verbose: bool) -> miette::Result<()> {
     let lockfile_path = project_root.join("Kargo.lock");
     lockfile.write_to(&lockfile_path)?;
 
-    status("Resolved", &format!("{} dependencies", result.artifacts.len()));
+    status(
+        "Resolved",
+        &format!(
+            "{} dependencies in {}",
+            result.artifacts.len(),
+            ui::elapsed(started.elapsed())
+        ),
+    );
 
     Ok(())
 }

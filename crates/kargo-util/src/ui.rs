@@ -190,6 +190,15 @@ fn action_style() -> Style {
     Style::new().green().bold().for_stderr()
 }
 
+/// How long a command took, in the form a closing line reports it: `1.23s`.
+///
+/// One place rather than a `{:.2}s` at each site: every command that reports a
+/// duration reports it to the same precision, so a developer comparing two
+/// runs is comparing the same number.
+pub fn elapsed(duration: std::time::Duration) -> String {
+    format!("{:.2}s", duration.as_secs_f64())
+}
+
 /// Print an action status line: `   Compiling my-app v0.1.0`.
 pub fn status(label: &str, message: &str) {
     emit(Level::Normal, "", label, message, &action_style());

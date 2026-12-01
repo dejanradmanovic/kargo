@@ -1,6 +1,7 @@
 //! Operation: scan resolved dependencies for known vulnerabilities via OSV.
 
 use std::path::Path;
+use std::time::Instant;
 
 use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
@@ -122,6 +123,7 @@ const BATCH_SIZE: usize = 1000;
 
 /// Scan all resolved dependencies for known vulnerabilities.
 pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<()> {
+    let started = Instant::now();
     let manifest_path = project_root.join("Kargo.toml");
     let manifest = Manifest::from_path(&manifest_path)?;
     let repos = resolver::build_repos(&manifest);
@@ -148,14 +150,23 @@ pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<(
 
     sp.finish_and_clear();
 
+    let took = ui::elapsed(started.elapsed());
+
     if all_findings.is_empty() {
-        ui::status("Audit", &format!("{dep_count} dependencies — no vulnerabilities found"));
+        ui::status(
+            "Audit",
+            &format!("{dep_count} dependencies — none vulnerable in {took}"),
+        );
         return Ok(());
     }
 
+    // The findings go to stdout for a caller to pipe; the closing line is this
+    // command's own, on stderr, and carries the duration like every other. The
+    // count of findings is in the report, so this line carries the scan's size.
     for line in render_report(&all_findings, dep_count) {
         ui::data(&line);
     }
+    ui::status("Audit", &format!("{dep_count} dependencies scanned in {took}"));
 
     if let Some(ref threshold) = opts.fail_on {
         if exceeds_threshold(&all_findings, threshold) {

@@ -73,6 +73,25 @@ fn every_status_helper_writes_without_panicking() {
 }
 
 #[test]
+fn elapsed_renders_two_decimals_of_seconds() {
+    assert_eq!(
+        ui::elapsed(std::time::Duration::from_millis(1234)),
+        "1.23s",
+        "every closing line reports its duration to the same precision"
+    );
+    assert_eq!(
+        ui::elapsed(std::time::Duration::ZERO),
+        "0.00s",
+        "a command that finished instantly still says so in seconds"
+    );
+    assert_eq!(
+        ui::elapsed(std::time::Duration::from_secs(90)),
+        "90.00s",
+        "seconds rather than minutes, so the number stays comparable between runs"
+    );
+}
+
+#[test]
 fn data_writes_the_line_it_is_given() {
     // The only helper that writes to stdout, which is reserved for output a
     // caller may pipe.

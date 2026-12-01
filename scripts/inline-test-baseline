@@ -44,6 +44,7 @@ crates/kargo-ops/src/ops_completions/mod.rs reinstall
 crates/kargo-ops/src/ops_completions/record.rs mod:record
 crates/kargo-ops/src/ops_completions/shell.rs mod:shell
 crates/kargo-ops/src/ops_fetch/cached.rs is_intact
+crates/kargo-ops/src/ops_fetch/mod.rs Summary
 crates/kargo-ops/src/ops_fetch/prune.rs declares_a_test_framework
 crates/kargo-ops/src/ops_fetch/verify.rs Checkable
 crates/kargo-ops/src/ops_outdated.rs is_major_bump
