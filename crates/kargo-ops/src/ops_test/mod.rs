@@ -84,14 +84,33 @@ pub async fn test(project_dir: &Path, target: Option<&str>, filter: Option<&str>
     };
 
     let unit = compile::assemble_unit(&session, sources);
+    ui::status("Compiling", &format!("{} test source file(s)", unit.sources.len()));
     compile::compile_if_stale(&session, &unit)?;
 
-    ui::status("Running", &format!("{} test(s)", unit.sources.len()));
-    runner::report(&runner::run(&session, &unit)?)
+    // Counts what Kargo knows -- the files it compiled. The number of tests is
+    // the launcher's to report, and it does, in a summary that now arrives as
+    // it is produced; the old line here said `N test(s)` about source files and
+    // was wrong by a factor of six on the Ktor sample (kargo#188).
+    ui::status("Running", &format!("tests from {} file(s)", unit.sources.len()));
+
+    let started = std::time::Instant::now();
+    let status = runner::run(&session, &unit).await?;
+    runner::report(status, started.elapsed())
 }
 
 /// Build the main sources, quietly: this command's own output is the tests'.
+///
+/// Quiet, but not silent -- a spinner runs for the duration. On a cold tree
+/// this is the longer half of a `kargo test`, and it used to pass with nothing
+/// printed at all, which is indistinguishable from a hang (kargo#188).
 async fn build_main(project_dir: &Path, target: Option<&str>, verbose: bool) -> miette::Result<BuildResult> {
+    let spinner = ui::spinner("Building main sources...");
+    let built = build_quietly(project_dir, target, verbose).await;
+    spinner.finish_and_clear();
+    built
+}
+
+async fn build_quietly(project_dir: &Path, target: Option<&str>, verbose: bool) -> miette::Result<BuildResult> {
     let build = ops_build::build(
         project_dir,
         &BuildOptions {

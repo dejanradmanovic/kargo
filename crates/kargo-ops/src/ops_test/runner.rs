@@ -5,7 +5,8 @@
 //! launcher is preferred whenever one is on the test classpath.
 
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::ExitStatus;
+use std::time::Duration;
 
 use kargo_util::errors::KargoError;
 use kargo_util::ui;
@@ -13,29 +14,56 @@ use kargo_util::ui;
 use super::{discovery, Session};
 
 /// Run the tests, whichever way the project supports.
-pub(super) fn run(session: &Session<'_>, unit: &kargo_compiler::unit::CompilationUnit) -> miette::Result<Output> {
+pub(super) async fn run(
+    session: &Session<'_>,
+    unit: &kargo_compiler::unit::CompilationUnit,
+) -> miette::Result<ExitStatus> {
     let classpath = run_classpath(session, unit);
     match launcher_jar(session) {
-        Some(jar) => run_with_junit(session, &jar, &classpath),
-        None => run_each_main(session, unit, &classpath),
+        Some(jar) => run_with_junit(session, &jar, &classpath).await,
+        None => run_each_main(session, unit, &classpath).await,
     }
 }
 
-/// Turn the process result into this command's exit status.
-pub(super) fn report(output: &Output) -> miette::Result<()> {
-    ui::relay_stdout(&String::from_utf8_lossy(&output.stdout));
-    ui::relay_stderr(&String::from_utf8_lossy(&output.stderr));
-
-    if output.status.success() {
-        ui::status("Finished", "test result: ok");
+/// Turn the run's exit status into this command's.
+///
+/// The tests' own output has already been printed by the time this is reached:
+/// the runner writes to Kargo's streams as it goes rather than being drained
+/// into a buffer and relayed at the end (kargo#188).
+pub(super) fn report(status: ExitStatus, elapsed: Duration) -> miette::Result<()> {
+    if status.success() {
+        ui::status("Finished", &format!("test result: ok in {:.2}s", elapsed.as_secs_f64()));
         return Ok(());
     }
 
-    let code = output.status.code().unwrap_or(1);
+    let code = status.code().unwrap_or(1);
     Err(KargoError::TestFailure {
         message: format!("Tests failed (exit code {code})"),
     }
     .into())
+}
+
+/// Start a test process on Kargo's own streams and wait for it.
+///
+/// Inherited rather than captured: the JUnit console launcher prints its tree
+/// as tests complete, and draining it into a buffer withheld every test name
+/// until the run was over -- so a slow or hanging test was indistinguishable
+/// from a hanging Kargo (kargo#188). It also keeps stdout and stderr in the
+/// order they were written, so a stack trace stays with the test that produced
+/// it.
+async fn wait_for(cmd: kargo_util::process::CommandBuilder, program: &str) -> miette::Result<ExitStatus> {
+    let mut child = cmd.spawn().map_err(|e| KargoError::ProcessSpawn {
+        program: program.to_string(),
+        message: e.to_string(),
+    })?;
+
+    child.wait().await.map_err(|e| {
+        KargoError::ProcessSpawn {
+            program: program.to_string(),
+            message: e.to_string(),
+        }
+        .into()
+    })
 }
 
 /// The `-cp` string the test JVM runs with.
@@ -74,7 +102,7 @@ fn launcher_jar(session: &Session<'_>) -> Option<PathBuf> {
         .or_else(|| session.junit_standalone.clone())
 }
 
-fn run_with_junit(session: &Session<'_>, jar: &Path, classpath: &str) -> miette::Result<Output> {
+async fn run_with_junit(session: &Session<'_>, jar: &Path, classpath: &str) -> miette::Result<ExitStatus> {
     let mut cmd = session
         .java()
         .arg("-jar")
@@ -88,21 +116,15 @@ fn run_with_junit(session: &Session<'_>, jar: &Path, classpath: &str) -> miette:
         cmd = cmd.arg("--include-classname").arg(f);
     }
 
-    cmd.exec().map_err(|e| {
-        KargoError::ProcessSpawn {
-            program: "JUnit".to_string(),
-            message: e.to_string(),
-        }
-        .into()
-    })
+    wait_for(cmd, "JUnit").await
 }
 
 /// Run every entry point in turn, reporting the last one's result.
-fn run_each_main(
+async fn run_each_main(
     session: &Session<'_>,
     unit: &kargo_compiler::unit::CompilationUnit,
     classpath: &str,
-) -> miette::Result<Output> {
+) -> miette::Result<ExitStatus> {
     let mains = discovery::detect_test_main_classes(&unit.sources, session.project_dir);
     if mains.is_empty() {
         return Err(KargoError::NoTestsFound {
@@ -120,17 +142,9 @@ fn run_each_main(
             continue;
         }
 
-        let result = session
-            .java()
-            .arg("-cp")
-            .arg(classpath)
-            .arg(main_class)
-            .exec()
-            .map_err(|e| KargoError::ProcessSpawn {
-                program: main_class.to_string(),
-                message: e.to_string(),
-            })?;
-        last = Some(result);
+        ui::status("Running", main_class);
+        let status = wait_for(session.java().arg("-cp").arg(classpath).arg(main_class), main_class).await?;
+        last = Some(status);
     }
 
     last.ok_or_else(|| {
@@ -148,13 +162,14 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn running_without_a_launcher_or_an_entry_point_fails_through_the_dispatch() {
+    #[tokio::test]
+    async fn running_without_a_launcher_or_an_entry_point_fails_through_the_dispatch() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let build = build_result(tmp.path(), vec![]);
         let session = session(tmp.path(), &build);
 
         let err = run(&session, &unit(vec![], vec![]))
+            .await
             .expect_err("with no launcher and no entry point there is nothing to run");
 
         assert!(
@@ -163,8 +178,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_filter_matching_no_entry_point_says_so_rather_than_reporting_success() {
+    #[tokio::test]
+    async fn a_filter_matching_no_entry_point_says_so_rather_than_reporting_success() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let source = tmp.path().join("src").join("test").join("kotlin").join("AppTest.kt");
         if let Some(parent) = source.parent() {
@@ -177,6 +192,7 @@ mod tests {
         session.filter = Some("NoSuchTest");
 
         let err = run_each_main(&session, &unit(vec![], vec![source]), "cp")
+            .await
             .expect_err("a filter that matches nothing has run no tests");
 
         assert!(
@@ -186,8 +202,8 @@ mod tests {
     }
     use crate::ops_test::tests::fixture::{build_result, session};
 
-    #[test]
-    fn a_junit_run_that_cannot_start_java_names_junit_in_the_error() {
+    #[tokio::test]
+    async fn a_junit_run_that_cannot_start_java_names_junit_in_the_error() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let build = build_result(tmp.path(), vec![]);
         let session = session(tmp.path(), &build);
@@ -196,7 +212,9 @@ mod tests {
 
         // The fixture's JDK home holds no `java`, so the spawn fails and the
         // error has to say which tool run was being attempted.
-        let err = run_with_junit(&session, &launcher, "cp").expect_err("there is no java under the temp dir");
+        let err = run_with_junit(&session, &launcher, "cp")
+            .await
+            .expect_err("there is no java under the temp dir");
 
         assert!(
             format!("{err:?}").contains("JUnit"),
@@ -204,8 +222,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_junit_run_passes_the_filter_through_as_a_classname_include() {
+    #[tokio::test]
+    async fn a_junit_run_passes_the_filter_through_as_a_classname_include() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let build = build_result(tmp.path(), vec![]);
         let mut session = session(tmp.path(), &build);
@@ -215,7 +233,9 @@ mod tests {
 
         // Still fails to spawn, but exercising the filter branch is the point:
         // a filter dropped here would silently run the whole suite.
-        let err = run_with_junit(&session, &launcher, "cp").expect_err("there is no java under the temp dir");
+        let err = run_with_junit(&session, &launcher, "cp")
+            .await
+            .expect_err("there is no java under the temp dir");
 
         assert!(format!("{err:?}").contains("JUnit"));
     }
@@ -235,7 +255,7 @@ mod tests {
         }
     }
 
-    fn exited(code: c_int) -> Output {
+    fn exited(code: c_int) -> ExitStatus {
         // `ExitStatus` cannot be constructed directly, so a real process
         // supplies one. `cmd /c exit N` and `sh -c exit N` are the two shells
         // guaranteed to be present on the platforms CI runs.
@@ -248,7 +268,7 @@ mod tests {
                 .args(["-c", &format!("exit {code}")])
                 .output()
         };
-        output.expect("a shell is available to produce an exit status")
+        output.expect("a shell is available to produce an exit status").status
     }
 
     #[test]
@@ -342,12 +362,12 @@ mod tests {
 
     #[test]
     fn a_passing_run_is_reported_as_success() {
-        report(&exited(0)).expect("a zero exit is a passing test run");
+        report(exited(0), Duration::from_millis(1500)).expect("a zero exit is a passing test run");
     }
 
     #[test]
     fn a_failing_run_carries_its_exit_code_into_the_error() {
-        let err = report(&exited(3)).expect_err("a non-zero exit is a test failure");
+        let err = report(exited(3), Duration::ZERO).expect_err("a non-zero exit is a test failure");
 
         assert!(
             format!("{err:?}").contains('3'),
@@ -355,13 +375,14 @@ mod tests {
         );
     }
 
-    #[test]
-    fn running_without_an_entry_point_says_how_to_add_one() {
+    #[tokio::test]
+    async fn running_without_an_entry_point_says_how_to_add_one() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let build = build_result(tmp.path(), vec![]);
         let session = session(tmp.path(), &build);
 
         let err = run_each_main(&session, &unit(vec![], vec![]), "cp")
+            .await
             .expect_err("a project with no tests and no launcher cannot run anything");
 
         assert!(
