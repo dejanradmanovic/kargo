@@ -86,11 +86,6 @@ impl BuildEnv {
             self.vars.insert(env_key, value.clone());
         }
     }
-
-    /// Return the dependencies directory path.
-    pub fn cache_dir(project_root: &Path) -> PathBuf {
-        project_root.join(".kargo").join("dependencies")
-    }
 }
 
 /// What `[package]` contributes: identity, version and the optional metadata.
