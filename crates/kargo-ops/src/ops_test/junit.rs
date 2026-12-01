@@ -34,7 +34,7 @@ pub(super) async fn ensure_junit_platform(
         return Ok(None);
     }
 
-    let cache = LocalCache::new(project_dir);
+    let cache = LocalCache::shared(project_dir);
 
     if let Some(path) = cache.get_jar(
         JUNIT_PLATFORM_GROUP,

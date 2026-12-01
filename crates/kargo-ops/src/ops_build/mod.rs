@@ -125,7 +125,7 @@ pub(crate) async fn prepare(ctx: &crate::BuildContext, opts: &BuildOptions) -> m
         .iter()
         .flat_map(|ss| ss.kotlin_dirs.clone())
         .collect();
-    let cache = kargo_maven::cache::LocalCache::new(&ctx.project_dir);
+    let cache = kargo_maven::cache::LocalCache::shared(&ctx.project_dir);
 
     let prepared = Prepared {
         main_sources: collect_kotlin_files(&kotlin_dirs),

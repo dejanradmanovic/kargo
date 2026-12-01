@@ -261,7 +261,7 @@ pub async fn tree(project_root: &Path, opts: &TreeOptions) -> miette::Result<()>
     let manifest_path = project_root.join("Kargo.toml");
     let manifest = Manifest::from_path(&manifest_path)?;
     let repos = resolver::build_repos(&manifest);
-    let cache = LocalCache::new(project_root);
+    let cache = LocalCache::shared(project_root);
 
     let existing_lock = crate::load_lockfile(project_root);
 

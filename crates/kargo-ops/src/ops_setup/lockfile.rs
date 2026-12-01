@@ -54,7 +54,7 @@ fn needs_resolve(project_dir: &Path, manifest: &Manifest, lockfile_path: &Path) 
     // An accurate lockfile is still not enough: the build compiles against
     // the JARs themselves, so one missing from the cache means resolving
     // again to fetch it.
-    let cache = LocalCache::new(project_dir);
+    let cache = LocalCache::shared(project_dir);
     lockfile.package.iter().any(|pkg| is_missing_from_cache(pkg, &cache))
 }
 
@@ -75,7 +75,7 @@ fn is_missing_from_cache(pkg: &LockedPackage, cache: &LocalCache) -> bool {
 ///
 /// Skips entries without a recorded checksum or without a cached JAR.
 fn verify_cached_checksums(project_dir: &Path, lockfile: &kargo_core::lockfile::Lockfile) -> miette::Result<()> {
-    let cache = kargo_maven::cache::LocalCache::new(project_dir);
+    let cache = kargo_maven::cache::LocalCache::shared(project_dir);
 
     let mut tasks: Vec<(String, std::path::PathBuf, String)> = Vec::new();
 

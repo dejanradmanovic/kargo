@@ -1,4 +1,10 @@
-//! Project-local Maven cache management mirroring repository layout.
+//! Maven artifact cache management, mirroring repository layout.
+//!
+//! One store per machine, with directories that can be searched but not
+//! written to layered over it. A jar fetched for one checkout is then on hand
+//! for the next, which is what `kargo fetch` is worth having for, while a
+//! project that ships its own `.kargo/dependencies` -- the sample projects, a
+//! CI cache restored into the workspace -- is still read from (kargo#189).
 
 use std::collections::HashSet;
 use std::fs;
@@ -21,35 +27,60 @@ pub type Coordinate = (String, String, String);
               both drop that distinction and collide with `config::Cache` where a caller holds both."
 )]
 pub struct LocalCache {
-    root: PathBuf,
+    /// Where artifacts are written, and the first place they are looked for.
+    store: PathBuf,
+    /// Searched after the store, never written to.
+    overlays: Vec<PathBuf>,
 }
 
 impl LocalCache {
-    /// Create a cache rooted at `project_root/.kargo/dependencies/`.
-    pub fn new(project_root: &Path) -> Self {
+    /// The machine-wide store, with a project's own `.kargo/dependencies` laid
+    /// over it for reading.
+    ///
+    /// This is what every command that resolves or builds uses. The project
+    /// directory is an overlay rather than the store so that one download
+    /// serves every checkout on the machine, while a project that already
+    /// carries artifacts keeps working without re-fetching them.
+    pub fn shared(project_root: &Path) -> Self {
         Self {
-            root: project_root.join(".kargo").join("dependencies"),
+            store: shared_store(),
+            overlays: vec![project_dependencies(project_root)],
         }
+    }
+
+    /// Create a cache rooted at `project_root/.kargo/dependencies/`, with no
+    /// overlay and nothing machine-wide behind it.
+    pub fn new(project_root: &Path) -> Self {
+        Self::from_root(project_dependencies(project_root))
     }
 
     /// Create a cache from an already-resolved root path.
     pub fn from_root(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            store: root,
+            overlays: Vec::new(),
+        }
     }
 
-    /// The root directory of this cache.
+    /// The directory this cache writes to.
+    ///
+    /// Not where a given artifact necessarily is: an overlay may hold it. Ask
+    /// [`get_jar`](Self::get_jar) for that.
     pub fn root(&self) -> &Path {
-        &self.root
+        &self.store
     }
 
-    /// Path within the cache for a given Maven coordinate.
+    /// Path within the store for a given Maven coordinate.
     pub fn artifact_dir(&self, group: &str, artifact: &str, version: &str) -> PathBuf {
-        self.root.join(group.replace('.', "/")).join(artifact).join(version)
+        coordinate_dir(&self.store, group, artifact, version)
     }
 
-    /// Path to a specific file in the cache.
-    fn artifact_path(&self, group: &str, artifact: &str, version: &str, filename: &str) -> PathBuf {
-        self.artifact_dir(group, artifact, version).join(filename)
+    /// The first of the store and the overlays holding this file.
+    fn find(&self, group: &str, artifact: &str, version: &str, filename: &str) -> Option<PathBuf> {
+        std::iter::once(&self.store)
+            .chain(&self.overlays)
+            .map(|root| coordinate_dir(root, group, artifact, version).join(filename))
+            .find(|path| path.is_file())
     }
 
     /// Check if a JAR is cached and return its path.
@@ -58,17 +89,12 @@ impl LocalCache {
             Some(c) => format!("{artifact}-{version}-{c}.jar"),
             None => format!("{artifact}-{version}.jar"),
         };
-        let path = self.artifact_path(group, artifact, version, &filename);
-        path.is_file().then_some(path)
+        self.find(group, artifact, version, &filename)
     }
 
     /// Check if a POM is cached and parse it.
     pub fn get_pom(&self, group: &str, artifact: &str, version: &str) -> Option<Pom> {
-        let filename = format!("{artifact}-{version}.pom");
-        let path = self.artifact_path(group, artifact, version, &filename);
-        if !path.is_file() {
-            return None;
-        }
+        let path = self.find(group, artifact, version, &format!("{artifact}-{version}.pom"))?;
         let content = fs::read_to_string(&path).ok()?;
         pom::parse(&content).ok()
     }
@@ -148,17 +174,35 @@ impl LocalCache {
     /// Returns the number of version directories removed.
     pub fn prune(&self, keep: &HashSet<Coordinate>) -> u32 {
         let mut removed = 0u32;
-        if !self.root.is_dir() {
+        if !self.store.is_dir() {
             return removed;
         }
-        collect_version_dirs(&self.root, &self.root, keep, &mut removed);
+        collect_version_dirs(&self.store, &self.store, keep, &mut removed);
         removed
     }
 
     /// Total size of the cache directory in bytes.
     pub fn size(&self) -> u64 {
-        dir_size(&self.root)
+        dir_size(&self.store)
     }
+}
+
+/// The machine-wide artifact store, `~/.kargo/cache`.
+///
+/// Goes through `dirs_path`, so `KARGO_HOME` relocates it along with
+/// everything else Kargo keeps.
+pub fn shared_store() -> PathBuf {
+    kargo_util::dirs_path().join("cache")
+}
+
+/// A project's own artifact directory.
+fn project_dependencies(project_root: &Path) -> PathBuf {
+    project_root.join(".kargo").join("dependencies")
+}
+
+/// `<root>/<group as path>/<artifact>/<version>`, the Maven layout.
+fn coordinate_dir(root: &Path, group: &str, artifact: &str, version: &str) -> PathBuf {
+    root.join(group.replace('.', "/")).join(artifact).join(version)
 }
 
 /// Walk the cache tree, pruning the version directories not in `keep`.

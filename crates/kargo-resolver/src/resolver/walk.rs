@@ -144,11 +144,10 @@ impl<'a> Walk<'a> {
         for (group, artifact, version) in wanted {
             let client = self.repos.client.clone();
             let repos = self.repos.repos.to_vec();
-            let cache_root = self.repos.cache.root().to_path_buf();
+            let cache = self.repos.cache.clone();
             let sem = self.semaphore.clone();
             tasks.spawn(async move {
                 let _permit = sem.acquire().await;
-                let cache = LocalCache::from_root(cache_root);
                 let source = Source::new(&client, &repos, &cache);
                 let pom = source.resolve(&group, &artifact, &version).await;
                 (format!("{group}:{artifact}:{version}"), pom)

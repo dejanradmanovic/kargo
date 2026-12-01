@@ -54,12 +54,11 @@ pub(super) async fn download_all(request: &Request<'_>, verbose: bool) -> miette
         let version = artifact.version.clone();
         let repos = request.repos.to_vec();
         let client = request.client.clone();
-        let cache_root = request.cache.root().to_path_buf();
+        let cache = request.cache.clone();
         let permit = semaphore.clone();
 
         tasks.spawn(async move {
             let _permit = permit.acquire().await;
-            let cache = LocalCache::from_root(cache_root);
             fetch_one(&client, &repos, &cache, (&group, &name, &version))
                 .await
                 .map(|fetched| fetched.map(|fetched| (key, fetched)))

@@ -36,7 +36,7 @@ pub struct Classpath {
 /// only needed during annotation processing which fetches them separately.
 /// The `test_jars` vector contains compile + test JARs.
 pub fn assemble(project_root: &Path, lockfile: &Lockfile) -> Classpath {
-    let cache = LocalCache::new(project_root);
+    let cache = LocalCache::shared(project_root);
     let mut compile_jars = Vec::new();
     let mut test_only_jars = Vec::new();
     let mut ksp_jars = Vec::new();
