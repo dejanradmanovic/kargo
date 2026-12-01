@@ -125,12 +125,6 @@ cancels an in-flight build when a newer change arrives.
       Watching for changes...
 ```
 
-Each cycle is stamped with the local time, so the build on screen is never
-ambiguous between the save you just made and the one before it. The screen is
-cleared for the new cycle by that first line, rather than when the change is
-detected: a cycle that prints nothing leaves the previous one up, and a
-redirected stream is never cleared at all.
-
 ## Why it is fast
 
 Three mechanisms, in order of how often they save you time:
