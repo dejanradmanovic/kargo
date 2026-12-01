@@ -135,6 +135,42 @@ pub fn appears_while_running(child: &mut std::process::Child, log: &Path, needle
     false
 }
 
+/// Ask `child` to stop the way a supervisor would, and wait for it to exit.
+///
+/// Answers whether it exited by itself. A `kargo watch` that is killed instead
+/// never gets to stop the program it started, which is the orphan kargo#187
+/// describes -- and an instrumented binary that is killed never writes its
+/// coverage profile either, which is why the watch tests ask rather than kill.
+///
+/// Falls back to [`kill_tree`] when the ask goes unanswered, so a hung session
+/// still cannot outlive the test. Windows has no SIGTERM, so there the ask is
+/// the fallback.
+pub fn stop_politely(child: &mut std::process::Child) -> bool {
+    #[cfg(unix)]
+    {
+        let _ = std::process::Command::new("kill")
+            .args(["-TERM", &child.id().to_string()])
+            .output();
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while std::time::Instant::now() < deadline {
+            if child.try_wait().expect("query the child").is_some() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+    }
+
+    kill_tree(child);
+    false
+}
+
+/// Whether a TCP port on loopback can be bound, which is how the watch tests
+/// tell a stopped service from an orphaned one.
+pub fn port_is_free(port: u16) -> bool {
+    std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
+
 /// Kill `child` and whatever it started.
 ///
 /// `kargo run` spawns the program as a direct child on Kargo's own streams, so

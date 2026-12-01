@@ -153,6 +153,10 @@ like one still serving.
       Watching for changes...
 ```
 
+Ending the session takes the program with it, including when a supervisor or a
+container sends `SIGTERM` rather than you pressing Ctrl-C. Nothing is left
+holding the port your next run needs.
+
 ## Why it is fast
 
 Three mechanisms, in order of how often they save you time:

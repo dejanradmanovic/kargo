@@ -23,7 +23,7 @@ pub async fn exec(build_only: bool, verbose: bool) -> Result<()> {
 
     let watch_paths = collect_watch_paths(&cwd)?;
 
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if let Ok(event) = res {
             if is_relevant_event(&event) {
@@ -58,11 +58,65 @@ pub async fn exec(build_only: bool, verbose: bool) -> Result<()> {
         }
     }
 
+    let mut signals = ops_watch::Signals {
+        changes: rx,
+        stop: termination_channel(),
+    };
+
     // The watcher has to outlive the cycle: dropping it closes the channel,
     // which is what tells the cycle the session is over.
-    ops_watch::cycle(&cwd, &mut rx, &ops_watch::Options { build_only, verbose }).await;
+    ops_watch::cycle(&cwd, &mut signals, &ops_watch::Options { build_only, verbose }).await;
     drop(watcher);
 
+    Ok(())
+}
+
+/// A channel that carries one message when the operating system asks Kargo to
+/// stop.
+///
+/// Ctrl-C is deliberately not handled: it reaches the whole process group, so
+/// the program dies alongside Kargo and there is nothing left to orphan, and
+/// intercepting it would only delay the exit the user just asked for. A
+/// supervisor's SIGTERM reaches Kargo alone, and that is the one that used to
+/// leave a service running and holding its port.
+///
+/// The sender is held forever when no listener could be registered, because a
+/// closed channel must not read as a stop request.
+fn termination_channel() -> tokio::sync::mpsc::UnboundedReceiver<()> {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+
+    tokio::spawn(async move {
+        match terminated().await {
+            Ok(()) => {
+                let _ = tx.send(());
+            }
+            Err(e) => {
+                kargo_util::ui::status_warn("Warning", &format!("cannot listen for a stop signal: {e}"));
+                std::future::pending::<()>().await;
+            }
+        }
+    });
+
+    rx
+}
+
+/// Resolve when the process is asked to terminate.
+#[cfg(unix)]
+async fn terminated() -> std::io::Result<()> {
+    use tokio::signal::unix::{signal, SignalKind};
+
+    signal(SignalKind::terminate())?.recv().await;
+    Ok(())
+}
+
+/// Resolve when the console Kargo is attached to is closing.
+///
+/// Windows has no SIGTERM; closing the console is the request that arrives
+/// instead, and it comes with a few seconds before the process is killed
+/// regardless.
+#[cfg(windows)]
+async fn terminated() -> std::io::Result<()> {
+    tokio::signal::windows::ctrl_close()?.recv().await;
     Ok(())
 }
 

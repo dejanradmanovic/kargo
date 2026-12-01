@@ -29,17 +29,29 @@ pub struct Options {
     pub verbose: bool,
 }
 
-/// Build and run the project, and keep doing it until `changes` closes.
+/// The two interruptions a cycle waits on.
 ///
-/// Returns when the sending half is dropped, which is the only way a session
-/// ends by itself: the caller's watcher owns it. The program started by the
-/// last cycle is stopped on the way out, by [`Program`]'s own drop.
-pub async fn cycle(project_dir: &Path, changes: &mut Receiver<()>, options: &Options) {
+/// Both are fed by `kargo-cli`, which owns the platform side of each: `notify`
+/// for the file changes, the termination signal for the stop.
+pub struct Signals {
+    /// A file worth rebuilding for changed.
+    pub changes: Receiver<()>,
+    /// The operating system asked Kargo to stop.
+    pub stop: Receiver<()>,
+}
+
+/// Build and run the project, and keep doing it until asked to stop.
+///
+/// A session ends two ways: the stop signal, or the change sender being
+/// dropped, which is the caller's watcher going away. Either way the program
+/// still running is stopped before this returns, which is the difference
+/// between a clean exit and a service left holding its port.
+pub async fn cycle(project_dir: &Path, signals: &mut Signals, options: &Options) {
     let mut program = run_cycle(project_dir, options).await;
 
-    while next_change(changes, &mut program).await {
+    while next_change(signals, &mut program).await {
         tokio::time::sleep(DEBOUNCE).await;
-        while changes.try_recv().is_ok() {}
+        while signals.changes.try_recv().is_ok() {}
 
         // Before the clear, so the line survives in a redirected log and marks
         // where the previous program's output ends.
@@ -52,6 +64,8 @@ pub async fn cycle(project_dir: &Path, changes: &mut Receiver<()>, options: &Opt
         ui::status("Detected", &format!("change at {}, rebuilding...", local_time()));
         program = run_cycle(project_dir, options).await;
     }
+
+    stop(program).await;
 }
 
 /// What a cycle leaves running between changes, and which may end by itself.
@@ -72,20 +86,25 @@ impl Running for Program {
 }
 
 /// Wait for the next change, reporting the program's exit the moment it
-/// happens. False once the sender is gone and no further change can arrive.
+/// happens. False when the session is over and no further change can arrive.
 ///
-/// Racing the two is what makes a crash visible. Waiting on the channel alone
-/// would leave a program that died looking exactly like one still serving,
-/// until some later save happened to reveal it -- and that save is the one
-/// moment the developer is thinking about their edit rather than the program.
-async fn next_change<R: Running>(changes: &mut Receiver<()>, program: &mut Option<R>) -> bool {
+/// Racing the change against the program's end is what makes a crash visible.
+/// Waiting on the channel alone would leave a program that died looking
+/// exactly like one still serving, until some later save happened to reveal it
+/// -- and that save is the one moment the developer is thinking about their
+/// edit rather than the program.
+async fn next_change<R: Running>(signals: &mut Signals, program: &mut Option<R>) -> bool {
     loop {
         let Some(running) = program.as_mut() else {
-            return changes.recv().await.is_some();
+            return tokio::select! {
+                change = signals.changes.recv() => change.is_some(),
+                () = requested(&mut signals.stop) => false,
+            };
         };
 
         tokio::select! {
-            change = changes.recv() => return change.is_some(),
+            change = signals.changes.recv() => return change.is_some(),
+            () = requested(&mut signals.stop) => return false,
             () = running.ended() => {
                 // Nothing left to stop next cycle, and the session continues:
                 // the fix is the next change.
@@ -93,6 +112,16 @@ async fn next_change<R: Running>(changes: &mut Receiver<()>, program: &mut Optio
                 ui::status("Watching", "for changes...");
             }
         }
+    }
+}
+
+/// Resolve only when a stop is actually requested.
+///
+/// A closed stop channel means no request can ever arrive, which must not read
+/// as one: the session outlives whoever was listening for the signal.
+async fn requested(stop: &mut Receiver<()>) {
+    if stop.recv().await.is_none() {
+        std::future::pending::<()>().await;
     }
 }
 
@@ -173,8 +202,25 @@ mod tests {
         tempfile::tempdir().expect("a temp dir is available")
     }
 
-    fn channel() -> (Sender<()>, Receiver<()>) {
-        mpsc::unbounded_channel()
+    /// Senders for a session's two channels, held so that neither reads as
+    /// closed, with the signals for the cycle under test.
+    struct Wired {
+        changes: Sender<()>,
+        stop: Sender<()>,
+        signals: Signals,
+    }
+
+    fn wired() -> Wired {
+        let (changes, changes_rx) = mpsc::unbounded_channel();
+        let (stop, stop_rx) = mpsc::unbounded_channel();
+        Wired {
+            changes,
+            stop,
+            signals: Signals {
+                changes: changes_rx,
+                stop: stop_rx,
+            },
+        }
     }
 
     /// A stand-in for the program, which ends after a given delay. Lets the
@@ -251,46 +297,46 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_closed_sender_ends_the_wait() {
-        let (tx, mut rx) = channel();
-        drop(tx);
+    async fn a_closed_change_sender_ends_the_wait() {
+        let mut w = wired();
+        drop(w.changes);
 
         assert!(
-            !within(next_change(&mut rx, &mut None::<Ends>)).await,
+            !within(next_change(&mut w.signals, &mut None::<Ends>)).await,
             "the watcher is gone, so no change can ever arrive again"
         );
     }
 
     #[tokio::test]
-    async fn a_closed_sender_ends_it_with_the_program_still_running() {
-        let (tx, mut rx) = channel();
-        drop(tx);
+    async fn a_closed_change_sender_ends_it_with_the_program_still_running() {
+        let mut w = wired();
+        drop(w.changes);
 
         assert!(
-            !within(next_change(&mut rx, &mut serving())).await,
+            !within(next_change(&mut w.signals, &mut serving())).await,
             "a session whose watcher is gone is over, running program or not"
         );
     }
 
     #[tokio::test]
     async fn a_change_while_nothing_runs_starts_another_cycle() {
-        let (tx, mut rx) = channel();
-        tx.send(()).expect("the receiver is alive");
+        let mut w = wired();
+        w.changes.send(()).expect("the receiver is alive");
 
         assert!(
-            within(next_change(&mut rx, &mut None::<Ends>)).await,
+            within(next_change(&mut w.signals, &mut None::<Ends>)).await,
             "a save with no program running still has to rebuild"
         );
     }
 
     #[tokio::test]
     async fn a_change_wins_over_the_program_that_is_still_running() {
-        let (tx, mut rx) = channel();
+        let mut w = wired();
         let mut program = serving();
-        tx.send(()).expect("the receiver is alive");
+        w.changes.send(()).expect("the receiver is alive");
 
         assert!(
-            within(next_change(&mut rx, &mut program)).await,
+            within(next_change(&mut w.signals, &mut program)).await,
             "a save during a run is a rebuild"
         );
         assert!(
@@ -299,16 +345,16 @@ mod tests {
         );
     }
 
-    /// The point of racing the two: the program's end is noticed and reported
-    /// without a file change, and the session goes on waiting for one.
+    /// The point of racing the change against the program: its end is noticed
+    /// and reported without a file change, and the session waits on for one.
     #[tokio::test]
     async fn a_program_that_ended_is_reported_without_waiting_for_a_change() {
-        let (_tx, mut rx) = channel();
+        let mut w = wired();
         let mut program = Some(Ends(Duration::ZERO));
 
-        // The sender is held open and silent, so nothing can end this wait:
+        // Both senders are held open and silent, so nothing can end this wait:
         // the timeout expiring is the assertion that the session continues.
-        let settled = tokio::time::timeout(Duration::from_secs(1), next_change(&mut rx, &mut program)).await;
+        let settled = tokio::time::timeout(Duration::from_secs(1), next_change(&mut w.signals, &mut program)).await;
 
         assert!(
             settled.is_err(),
@@ -321,14 +367,79 @@ mod tests {
         );
     }
 
+    /// A stop request has to reach the cycle, because the cycle is what holds
+    /// the program. Killing Kargo instead leaves the service it started
+    /// running, still holding the port the next run needs.
+    #[tokio::test]
+    async fn a_stop_request_ends_the_session_with_the_program_running() {
+        let mut w = wired();
+        let mut program = serving();
+        w.stop.send(()).expect("the receiver is alive");
+
+        assert!(
+            !within(next_change(&mut w.signals, &mut program)).await,
+            "a termination signal ends the session rather than starting a cycle"
+        );
+        assert!(
+            program.is_some(),
+            "the program is handed back for the cycle to stop on its way out"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stop_request_ends_the_session_with_nothing_running() {
+        let mut w = wired();
+        w.stop.send(()).expect("the receiver is alive");
+
+        assert!(
+            !within(next_change(&mut w.signals, &mut None::<Ends>)).await,
+            "a termination signal between programs still ends the session"
+        );
+    }
+
+    /// A stop channel nobody can send on must not read as a stop: a signal
+    /// listener that failed to register would otherwise end the session at
+    /// once, every time.
+    #[tokio::test]
+    async fn a_closed_stop_sender_is_not_a_stop_request() {
+        let mut w = wired();
+        drop(w.stop);
+        let mut program = serving();
+
+        let settled = tokio::time::timeout(Duration::from_secs(1), next_change(&mut w.signals, &mut program)).await;
+
+        assert!(
+            settled.is_err(),
+            "no stop can ever arrive on a closed channel, which is not the same \
+             as one having arrived"
+        );
+    }
+
     #[tokio::test]
     async fn a_session_runs_a_cycle_per_change_and_ends_with_its_watcher() {
         let project = unbuildable();
-        let (tx, mut rx) = channel();
-        tx.send(()).expect("the receiver is alive");
-        drop(tx);
+        let Wired {
+            changes,
+            stop: _stop,
+            mut signals,
+        } = wired();
+        changes.send(()).expect("the receiver is alive");
+        drop(changes);
 
-        within(cycle(project.path(), &mut rx, &Options::default())).await;
+        within(cycle(project.path(), &mut signals, &Options::default())).await;
+    }
+
+    #[tokio::test]
+    async fn a_session_asked_to_stop_ends_and_stops_what_it_started() {
+        let project = unbuildable();
+        let Wired {
+            changes: _changes,
+            stop,
+            mut signals,
+        } = wired();
+        stop.send(()).expect("the receiver is alive");
+
+        within(cycle(project.path(), &mut signals, &Options::default())).await;
     }
 
     #[test]

@@ -20,13 +20,17 @@ mod support;
 
 use support::{
     appears_while_running, copy_sample, generated, jar_entries, jar_entry_text, kargo_ok, kargo_spawn, kill_tree,
-    lockfile_text, read, samples_dir, variant_dir, walk, write,
+    lockfile_text, port_is_free, read, samples_dir, stop_politely, variant_dir, walk, write,
 };
 
 /// Every sample under `tests/projects/`. The lockfile check covers all of
 /// them; the build checks pick the ones that are not already built by
 /// `e2e_annotation_processing`.
 const SAMPLES: [&str; 4] = ["jvm-sample", "ksp-sample", "kapt-sample", "mixed-ap-sample"];
+
+/// The port the watched service is told to bind. Named because the orphan
+/// check asks whether it was released once the session stopped.
+const WATCH_PORT: u16 = 18088;
 
 #[test]
 fn jvm_sample_builds_runs_and_tests() {
@@ -247,7 +251,8 @@ fn watch_restarts_the_server_it_is_running() {
         .join("example")
         .join("SelfCheck.kt");
     let original = read(&source);
-    let mut watch = kargo_spawn(dir, &["watch"], &[("HOST", "127.0.0.1"), ("PORT", "18088")], &log);
+    let port = WATCH_PORT.to_string();
+    let mut watch = kargo_spawn(dir, &["watch"], &[("HOST", "127.0.0.1"), ("PORT", &port)], &log);
 
     let serving = appears_while_running(&mut watch, &log, "Responding at", 1);
 
@@ -264,8 +269,10 @@ fn watch_restarts_the_server_it_is_running() {
     write(&source, &original);
     let recovered = appears_while_running(&mut watch, &log, "Responding at", 3);
 
+    // Asked to stop rather than killed, which is what a supervisor does and
+    // what gives the session a chance to take the service down with it.
+    let stopped_itself = stop_politely(&mut watch);
     let written = read(&log);
-    kill_tree(&mut watch);
 
     assert!(serving, "the service never started under watch:\n{written}");
     assert!(
@@ -275,10 +282,24 @@ fn watch_restarts_the_server_it_is_running() {
     );
     assert!(survived, "a broken build was not reported:\n{written}");
     assert!(recovered, "the session did not recover from a broken build:\n{written}");
+    // Once for the restart, once on the way out. A restart the user cannot see
+    // reads as a hang, so each has to name what it stopped.
+    assert_eq!(
+        written.matches("Stopping com.example.ApplicationKt").count(),
+        2,
+        "expected a Stopping line for the restart and one for the session's exit:\n{written}"
+    );
+
+    // The orphan half of kargo#187: a session that is asked to stop has to
+    // take the service with it. A JVM still holding the port would fail the
+    // next run with an address-in-use that has no visible cause.
+    if cfg!(unix) {
+        assert!(stopped_itself, "the session did not exit on a stop signal:\n{written}");
+    }
     assert!(
-        written.contains("Stopping com.example.ApplicationKt"),
-        "a restart the user cannot see reads as a hang, so the cycle has to name \
-         what it stopped:\n{written}"
+        port_is_free(WATCH_PORT),
+        "port {WATCH_PORT} is still held, so the service outlived the session \
+         that started it:\n{written}"
     );
 }
 
@@ -309,8 +330,8 @@ fn watch_reports_a_program_that_died_with_no_change_to_reveal_it() {
     let mut watch = kargo_spawn(dir, &["watch"], &[("HOST", "127.0.0.1"), ("PORT", &port)], &log);
     let reported = appears_while_running(&mut watch, &log, "Exited", 1);
 
+    stop_politely(&mut watch);
     let written = read(&log);
-    kill_tree(&mut watch);
 
     assert!(
         reported,
