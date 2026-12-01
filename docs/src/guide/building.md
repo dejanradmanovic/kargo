@@ -83,6 +83,15 @@ kargo run --release           # run the optimized build
 kargo run --target jvm        # pick a target explicitly
 ```
 
+Your program gets the terminal Kargo was started on. Its output appears as it
+is written rather than when it exits, it reads the real stdin, and Ctrl-C stops
+it — so a server logs the port it bound while it is serving, and a program that
+prompts for input can be answered.
+
+Stopping Kargo stops your program with it, including when a supervisor or a
+container sends `SIGTERM` rather than you pressing Ctrl-C. Nothing is left
+holding the port your next run needs.
+
 ## Type-checking
 
 ```bash
@@ -119,11 +128,37 @@ Watches your source directories and `Kargo.toml`, debounces bursts of saves, and
 cancels an in-flight build when a newer change arrives.
 
 ```text
-    Detected  change at 14:03:12, rebuilding...
+      Detected change at 14:03:12, rebuilding...
      Compiling my-service v1.2.0 (jvm dev)
       Finished 14 source file(s) [jvm dev] in 7.86s
       Watching for changes...
 ```
+
+A program that is still running is stopped before the rebuild and started again
+after it, which is what makes watching a server work: the watcher stays live
+while the program serves, and each change restarts it.
+
+```text
+      Stopping com.example.ApplicationKt
+      Detected change at 14:03:12, rebuilding...
+     Compiling my-service v1.2.0 (jvm dev)
+      Finished 14 source file(s) [jvm dev] in 7.86s
+      Watching for changes...
+       Running com.example.ApplicationKt
+```
+
+A program that ends by itself is reported the moment it does, not at your next
+save. Nothing else would tell you: `watch` keeps going rather than exiting with
+the program's status, so a service that crashed would otherwise look exactly
+like one still serving.
+
+```text
+!       Exited com.example.ApplicationKt: exit code: 1
+      Watching for changes...
+```
+
+Ending the session takes the running program with it, the same way
+[`kargo run`](#running) does.
 
 ## Why it is fast
 

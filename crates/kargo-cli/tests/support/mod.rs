@@ -90,6 +90,109 @@ pub fn kargo_in(dir: &Path) -> Command {
     cmd
 }
 
+/// Start `kargo <args>` in `dir` with both its streams redirected to `log`,
+/// and return the handle without waiting for it.
+///
+/// `kargo_ok` and friends run a command to completion, which cannot answer
+/// what a program has printed *while it is still running* -- the question
+/// kargo#187 is about. One file for both streams is the shell redirection from
+/// the issue's reproduction, `kargo run > run.log 2>&1`, and it keeps the two
+/// streams in the order the program wrote them.
+pub fn kargo_spawn(dir: &Path, args: &[&str], env: &[(&str, &str)], log: &Path) -> std::process::Child {
+    let out = fs::File::create(log).unwrap_or_else(|e| panic!("create {}: {e}", log.display()));
+    let err = out.try_clone().expect("a second handle onto the log file");
+
+    std::process::Command::new(assert_cmd::cargo::cargo_bin("kargo"))
+        .args(args)
+        .envs(env.iter().copied())
+        .current_dir(dir)
+        .stdout(std::process::Stdio::from(out))
+        .stderr(std::process::Stdio::from(err))
+        .spawn()
+        .expect("spawn kargo")
+}
+
+/// Poll `log` until `needle` has appeared `times` times, and answer whether it
+/// got there while `child` was still running.
+///
+/// `times` counts cumulatively from the start of the log, so a watch session's
+/// second startup is `times = 2`. A child that exits before the count is
+/// reached answers false immediately rather than waiting out the deadline.
+pub fn appears_while_running(child: &mut std::process::Child, log: &Path, needle: &str, times: usize) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
+
+    while std::time::Instant::now() < deadline {
+        let running = child.try_wait().expect("query the child").is_none();
+        if fs::read_to_string(log).unwrap_or_default().matches(needle).count() >= times {
+            return running;
+        }
+        if !running {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+
+    false
+}
+
+/// Ask `child` to stop the way a supervisor would, and wait for it to exit.
+///
+/// Answers whether it exited by itself. A `kargo watch` that is killed instead
+/// never gets to stop the program it started, which is the orphan kargo#187
+/// describes -- and an instrumented binary that is killed never writes its
+/// coverage profile either, which is why the watch tests ask rather than kill.
+///
+/// Falls back to [`kill_tree`] when the ask goes unanswered, so a hung session
+/// still cannot outlive the test. Windows has no SIGTERM, so there the ask is
+/// the fallback.
+pub fn stop_politely(child: &mut std::process::Child) -> bool {
+    #[cfg(unix)]
+    {
+        let _ = std::process::Command::new("kill")
+            .args(["-TERM", &child.id().to_string()])
+            .output();
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while std::time::Instant::now() < deadline {
+            if child.try_wait().expect("query the child").is_some() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+    }
+
+    kill_tree(child);
+    false
+}
+
+/// Whether a TCP port on loopback can be bound, which is how the watch tests
+/// tell a stopped service from an orphaned one.
+pub fn port_is_free(port: u16) -> bool {
+    std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
+
+/// Kill `child` and whatever it started.
+///
+/// `kargo run` spawns the program as a direct child on Kargo's own streams, so
+/// killing Kargo alone would leave a server behind still holding its port.
+pub fn kill_tree(child: &mut std::process::Child) {
+    let pid = child.id().to_string();
+
+    #[cfg(windows)]
+    let mut reaper = std::process::Command::new("taskkill");
+    #[cfg(windows)]
+    reaper.args(["/T", "/F", "/PID", &pid]);
+
+    #[cfg(unix)]
+    let mut reaper = std::process::Command::new("pkill");
+    #[cfg(unix)]
+    reaper.args(["-9", "-P", &pid]);
+
+    let _ = reaper.output();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// What one `kargo` invocation produced.
 pub struct Run {
     pub stdout: String,

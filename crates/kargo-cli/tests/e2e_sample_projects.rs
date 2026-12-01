@@ -19,14 +19,20 @@
 mod support;
 
 use support::{
-    copy_sample, generated, jar_entries, jar_entry_text, kargo_ok, lockfile_text, read, samples_dir, variant_dir, walk,
-    write,
+    appears_while_running, copy_sample, generated, jar_entries, jar_entry_text, kargo_ok, kargo_spawn, lockfile_text,
+    port_is_free, read, samples_dir, stop_politely, variant_dir, walk, write,
 };
 
 /// Every sample under `tests/projects/`. The lockfile check covers all of
 /// them; the build checks pick the ones that are not already built by
 /// `e2e_annotation_processing`.
 const SAMPLES: [&str; 4] = ["jvm-sample", "ksp-sample", "kapt-sample", "mixed-ap-sample"];
+
+/// The ports the sample service is told to bind, one per test so a session
+/// that outlives its test cannot be mistaken for the next one's. Named because
+/// the orphan checks ask whether they were released once Kargo stopped.
+const RUN_PORT: u16 = 18087;
+const WATCH_PORT: u16 = 18088;
 
 #[test]
 fn jvm_sample_builds_runs_and_tests() {
@@ -192,6 +198,172 @@ fn ksp_sample_builds_runs_and_tests_against_the_generated_module() {
     assert!(
         output.contains("3 tests successful"),
         "the sample's three tests did not all run:\n{output}"
+    );
+}
+
+/// kargo#187: a program that does not exit on its own used to print nothing.
+///
+/// `run` captured both of the child's pipes and relayed them once it had
+/// exited, so a server's log accumulated in Kargo's memory for as long as the
+/// server was up and was lost with it. The service is asked for a port nobody
+/// else is likely to hold, and the whole tree is killed afterwards: a sample
+/// that keeps serving would outlive the test that started it.
+#[test]
+fn ktor_sample_streams_a_servers_log_while_it_is_up() {
+    require_e2e!("ktor_sample_streams_a_servers_log_while_it_is_up");
+    let project = copy_sample("ktor-sample");
+    let dir = project.path();
+
+    // Built first, so what the assertion waits on is the service starting
+    // rather than a cold compile.
+    kargo_ok(dir, &["build"]);
+
+    let log = dir.join("run.log");
+    let port = RUN_PORT.to_string();
+    let mut server = kargo_spawn(dir, &["run"], &[("HOST", "127.0.0.1"), ("PORT", &port)], &log);
+    let streamed = appears_while_running(&mut server, &log, "Responding at", 1);
+
+    // Asked to stop rather than killed, which is what a supervisor does.
+    let stopped_itself = stop_politely(&mut server);
+    let written = read(&log);
+
+    assert!(
+        streamed,
+        "the service never said it was listening while it was up, which is the whole \
+         symptom: a server under `kargo run` looks hung. The log held:\n{written}"
+    );
+
+    // The orphan half: `kargo run` holds the program, so a Kargo that is asked
+    // to stop has to take it down. Otherwise the JVM keeps the port and the
+    // next run fails with an address-in-use that has no visible cause.
+    if cfg!(unix) {
+        assert!(stopped_itself, "`kargo run` did not exit on a stop signal:\n{written}");
+        assert!(
+            written.contains("Stopping com.example.ApplicationKt"),
+            "a stop has to name the program it ended:\n{written}"
+        );
+    }
+    assert!(
+        port_is_free(RUN_PORT),
+        "port {RUN_PORT} is still held, so the service outlived the `kargo run` \
+         that started it:\n{written}"
+    );
+}
+
+/// The `kargo watch` half of kargo#187. `run_cycle` awaited the program, so a
+/// server blocked the watcher on its first cycle and no rebuild ever fired.
+///
+/// One session covers the three things a developer does to it: save a working
+/// change, save a broken one, and fix it again.
+#[test]
+fn watch_restarts_the_server_it_is_running() {
+    require_e2e!("watch_restarts_the_server_it_is_running");
+    let project = copy_sample("ktor-sample");
+    let dir = project.path();
+
+    kargo_ok(dir, &["build"]);
+
+    let log = dir.join("watch.log");
+    let source = dir
+        .join("src")
+        .join("main")
+        .join("kotlin")
+        .join("com")
+        .join("example")
+        .join("SelfCheck.kt");
+    let original = read(&source);
+    let port = WATCH_PORT.to_string();
+    let mut watch = kargo_spawn(dir, &["watch"], &[("HOST", "127.0.0.1"), ("PORT", &port)], &log);
+
+    let serving = appears_while_running(&mut watch, &log, "Responding at", 1);
+
+    // A save while the server is up. The watcher was dead to this.
+    write(&source, &format!("{original}\n// touched\n"));
+    let restarted = appears_while_running(&mut watch, &log, "Responding at", 2);
+
+    // A broken save: the session has to survive it, with no program left to
+    // stop on the cycle after.
+    write(&source, &format!("{original}\nthis is not kotlin\n"));
+    let survived = appears_while_running(&mut watch, &log, "Compilation failed", 1);
+
+    // And the fix starts the service again.
+    write(&source, &original);
+    let recovered = appears_while_running(&mut watch, &log, "Responding at", 3);
+
+    // Asked to stop rather than killed, which is what a supervisor does and
+    // what gives the session a chance to take the service down with it.
+    let stopped_itself = stop_politely(&mut watch);
+    let written = read(&log);
+
+    assert!(serving, "the service never started under watch:\n{written}");
+    assert!(
+        restarted,
+        "a save did not restart the service, which is the symptom: the watcher \
+         was blocked on the program and never saw the change:\n{written}"
+    );
+    assert!(survived, "a broken build was not reported:\n{written}");
+    assert!(recovered, "the session did not recover from a broken build:\n{written}");
+    // Three cycles stop a running service: the restart, the broken save --
+    // which stops it before it finds out the build fails -- and the session's
+    // own exit. A stop the user cannot see reads as a hang, so each has to name
+    // what it ended.
+    assert_eq!(
+        written.matches("Stopping com.example.ApplicationKt").count(),
+        3,
+        "expected a Stopping line for the restart, the broken save and the exit:\n{written}"
+    );
+
+    // The orphan half of kargo#187: a session that is asked to stop has to
+    // take the service with it. A JVM still holding the port would fail the
+    // next run with an address-in-use that has no visible cause.
+    if cfg!(unix) {
+        assert!(stopped_itself, "the session did not exit on a stop signal:\n{written}");
+    }
+    assert!(
+        port_is_free(WATCH_PORT),
+        "port {WATCH_PORT} is still held, so the service outlived the session \
+         that started it:\n{written}"
+    );
+}
+
+/// A program that dies has to be reported when it dies.
+///
+/// `watch` never mirrors the program's exit status onto its own, so a crashed
+/// service would otherwise be indistinguishable from a serving one until some
+/// later save happened to reveal it -- and that save is the one moment the
+/// developer is thinking about their edit rather than about the program.
+#[test]
+fn watch_reports_a_program_that_died_with_no_change_to_reveal_it() {
+    require_e2e!("watch_reports_a_program_that_died_with_no_change_to_reveal_it");
+    let project = copy_sample("ktor-sample");
+    let dir = project.path();
+
+    kargo_ok(dir, &["build"]);
+
+    // Hold the port the service is told to bind. Netty then fails on startup,
+    // a second into a run that nothing else is going to report.
+    let occupied = std::net::TcpListener::bind("127.0.0.1:0").expect("a free local port");
+    let port = occupied
+        .local_addr()
+        .expect("the listener has an address")
+        .port()
+        .to_string();
+
+    let log = dir.join("watch.log");
+    let mut watch = kargo_spawn(dir, &["watch"], &[("HOST", "127.0.0.1"), ("PORT", &port)], &log);
+    let reported = appears_while_running(&mut watch, &log, "Exited", 1);
+
+    stop_politely(&mut watch);
+    let written = read(&log);
+
+    assert!(
+        reported,
+        "nothing changed on disk, so the watcher noticing the exit is the only \
+         thing that could tell the developer the service is gone:\n{written}"
+    );
+    assert!(
+        written.contains("com.example.ApplicationKt"),
+        "the line has to name the program that ended:\n{written}"
     );
 }
 

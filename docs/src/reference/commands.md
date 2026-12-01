@@ -136,6 +136,10 @@ your program.
 kargo run -- --port 8080
 ```
 
+The program runs on Kargo's own streams: its output reaches the terminal while
+it runs, and it can read stdin. Stopping Kargo stops the program, on `SIGTERM`
+as well as Ctrl-C.
+
 ## kargo test
 
 > 🟡 Partial — `--target` and `--filter` work; the rest are accepted but not implemented.
@@ -185,7 +189,10 @@ removes only that directory — for example `--variant jvm/dev`.
 kargo watch [--build-only]
 ```
 
-Rebuilds — and by default re-runs — on source or manifest changes.
+Rebuilds — and by default re-runs — on source or manifest changes. A program
+still running from the previous cycle is stopped first, so watching a server
+restarts it on each change rather than waiting for it to exit. Ending the
+session stops the program too, on `SIGTERM` as well as Ctrl-C.
 
 ## kargo add
 

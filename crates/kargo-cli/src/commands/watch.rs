@@ -4,20 +4,18 @@
 //! Pass `--build-only` to only build without running.
 //!
 //! Uses `notify` to watch source directories, `Kargo.toml`, and resource
-//! directories. Events are debounced so rapid saves (e.g. from an IDE)
-//! trigger a single cycle.
+//! directories. What happens on each change is `kargo_ops::ops_watch`; this
+//! module decides only which paths to watch and which events are worth a
+//! cycle.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use miette::Result;
 use notify::{RecursiveMode, Watcher};
 
 use kargo_core::manifest::Manifest;
-use kargo_ops::ops_build::{self, BuildOptions};
+use kargo_ops::ops_watch;
 use kargo_util::errors::KargoError;
-
-const DEBOUNCE_MS: u64 = 300;
 
 pub async fn exec(build_only: bool, verbose: bool) -> Result<()> {
     let cwd = std::env::current_dir().map_err(KargoError::Io)?;
@@ -25,7 +23,7 @@ pub async fn exec(build_only: bool, verbose: bool) -> Result<()> {
 
     let watch_paths = collect_watch_paths(&cwd)?;
 
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if let Ok(event) = res {
             if is_relevant_event(&event) {
@@ -60,63 +58,17 @@ pub async fn exec(build_only: bool, verbose: bool) -> Result<()> {
         }
     }
 
-    run_cycle(&cwd, build_only, verbose).await;
+    let mut signals = ops_watch::Signals {
+        changes: rx,
+        stop: crate::signals::termination(),
+    };
 
-    loop {
-        match rx.recv().await {
-            Some(()) => {}
-            None => break,
-        }
-
-        // Debounce: drain additional events within the window
-        tokio::time::sleep(Duration::from_millis(DEBOUNCE_MS)).await;
-        while rx.try_recv().is_ok() {}
-
-        // Deferred, so the cycle that is being replaced stays on screen until
-        // there is a line to replace it with, and a redirected stream keeps its
-        // history instead of taking an escape sequence.
-        kargo_util::ui::clear_before_next_line();
-        kargo_util::ui::status("Detected", &format!("change at {}, rebuilding...", local_time()));
-        run_cycle(&cwd, build_only, verbose).await;
-    }
+    // The watcher has to outlive the cycle: dropping it closes the channel,
+    // which is what tells the cycle the session is over.
+    ops_watch::cycle(&cwd, &mut signals, &ops_watch::Options { build_only, verbose }).await;
+    drop(watcher);
 
     Ok(())
-}
-
-/// The local time, to the second.
-///
-/// Every cycle is stamped with it: a watch session clears the screen on each
-/// change, so without the time there is nothing to say whether the build on
-/// screen is the one the last save triggered or the one before it.
-fn local_time() -> String {
-    chrono::Local::now().format("%H:%M:%S").to_string()
-}
-
-async fn run_cycle(cwd: &Path, build_only: bool, verbose: bool) {
-    let build_result = ops_build::build(
-        cwd,
-        &BuildOptions {
-            verbose,
-            ..Default::default()
-        },
-    )
-    .await;
-
-    match build_result {
-        Ok(result) if result.success && !build_only => {
-            if let Err(e) = kargo_ops::ops_run::run(cwd, None, &[], verbose).await {
-                kargo_util::ui::status_warn("Error", &format!("{e}"));
-            }
-            kargo_util::ui::status("Watching", "for changes...");
-        }
-        Ok(_) => {
-            kargo_util::ui::status("Watching", "for changes...");
-        }
-        Err(e) => {
-            kargo_util::ui::status_warn("Error", &format!("{e}"));
-            kargo_util::ui::status("Watching", "for changes...");
-        }
-    }
 }
 
 /// Collect all paths that should be watched for changes.
@@ -224,20 +176,6 @@ mod tests {
             std::fs::create_dir_all(tmp.path().join(dir)).expect("the temp dir is writable");
         }
         tmp
-    }
-
-    #[test]
-    fn a_cycle_is_stamped_with_a_wall_clock_time() {
-        let stamp = local_time();
-
-        let fields: Vec<&str> = stamp.split(':').collect();
-        assert_eq!(fields.len(), 3, "hours, minutes and seconds, got {stamp:?}");
-        assert!(
-            fields
-                .iter()
-                .all(|f| f.len() == 2 && f.chars().all(|c| c.is_ascii_digit())),
-            "a zero-padded time is what makes two cycles comparable at a glance, got {stamp:?}"
-        );
     }
 
     #[test]
