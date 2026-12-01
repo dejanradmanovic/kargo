@@ -88,10 +88,10 @@ pub fn outcome_summary(checked: &Checked<'_>) -> String {
     };
 
     format!(
-        "{what} [{} {}] in {:.2}s",
+        "{what} [{} {}] in {}",
         checked.target,
         checked.profile,
-        checked.elapsed.as_secs_f64()
+        ui::elapsed(checked.elapsed)
     )
 }
 

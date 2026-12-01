@@ -12,6 +12,7 @@ mod verify;
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use kargo_core::lockfile::{Lockfile, ResolvedPackageInfo};
 use kargo_core::manifest::Manifest;
@@ -25,6 +26,7 @@ pub use verify::verify_checksums;
 /// Fetch all dependencies: resolve, download artifacts to the project cache,
 /// and update the lockfile.
 pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
+    let started = Instant::now();
     let manifest = Manifest::from_path(&project_root.join("Kargo.toml"))?;
     let repos = resolver::build_repos(&manifest);
     let cache = LocalCache::shared(project_root);
@@ -87,6 +89,7 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
             downloaded: download_count,
             up_to_date: verified.up_to_date,
             pruned,
+            elapsed: started.elapsed(),
         },
         verbose,
     );
@@ -99,23 +102,39 @@ struct Summary {
     downloaded: u32,
     up_to_date: u32,
     pruned: u32,
+    /// How long the whole fetch took, which is the part a cold cache makes
+    /// worth knowing (kargo#226).
+    elapsed: Duration,
+}
+
+impl Summary {
+    /// The closing line's message, counts first and duration last, the way
+    /// `build`, `check` and `test` close theirs.
+    fn line(&self, verbose: bool) -> Option<String> {
+        let Summary {
+            total,
+            downloaded,
+            up_to_date,
+            pruned,
+            elapsed,
+        } = *self;
+        let took = ui::elapsed(elapsed);
+
+        if downloaded > 0 || pruned > 0 || verbose {
+            return Some(format!(
+                "{total} dependencies, {downloaded} downloaded, {up_to_date} up-to-date, {pruned} pruned in {took}"
+            ));
+        }
+        if total > 0 {
+            return Some(format!("all {total} dependencies up-to-date in {took}"));
+        }
+        None
+    }
 }
 
 fn report(summary: &Summary, verbose: bool) {
-    let Summary {
-        total,
-        downloaded,
-        up_to_date,
-        pruned,
-    } = *summary;
-
-    if downloaded > 0 || pruned > 0 || verbose {
-        ui::status(
-            "Fetched",
-            &format!("{total} dependencies, {downloaded} downloaded, {up_to_date} up-to-date, {pruned} pruned"),
-        );
-    } else if total > 0 {
-        ui::status("Fetched", &format!("all {total} dependencies up-to-date"));
+    if let Some(line) = summary.line(verbose) {
+        ui::status("Fetched", &line);
     }
 }
 
@@ -214,4 +233,68 @@ pub(crate) fn previous_sources(existing: Option<&Lockfile>) -> HashMap<String, S
                 .collect()
         })
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn summary(downloaded: u32, pruned: u32, total: usize) -> Summary {
+        Summary {
+            total,
+            downloaded,
+            up_to_date: total as u32 - downloaded,
+            pruned,
+            elapsed: Duration::from_millis(1500),
+        }
+    }
+
+    #[test]
+    fn a_fetch_that_downloaded_something_reports_the_counts_and_the_duration() {
+        let line = summary(2, 0, 5).line(false).expect("a download is always reported");
+
+        assert_eq!(
+            line, "5 dependencies, 2 downloaded, 3 up-to-date, 0 pruned in 1.50s",
+            "the duration closes the line, as it does on build, check and test"
+        );
+    }
+
+    #[test]
+    fn a_fetch_that_only_pruned_is_still_reported() {
+        assert!(
+            summary(0, 1, 5)
+                .line(false)
+                .is_some_and(|line| line.ends_with("in 1.50s")),
+            "deleting from the cache is work the user asked about, so it gets a line"
+        );
+    }
+
+    #[test]
+    fn a_warm_cache_reports_the_duration_on_the_up_to_date_line() {
+        let line = summary(0, 0, 5)
+            .line(false)
+            .expect("a warm fetch still says what it found");
+
+        assert_eq!(
+            line, "all 5 dependencies up-to-date in 1.50s",
+            "the short line is the one a warm cache prints, so it needs the duration too"
+        );
+    }
+
+    #[test]
+    fn a_project_with_no_dependencies_prints_nothing() {
+        assert!(
+            summary(0, 0, 0).line(false).is_none(),
+            "there is no elapsed time worth reporting for a fetch that had nothing to do"
+        );
+    }
+
+    #[test]
+    fn verbose_reports_the_full_counts_even_when_nothing_happened() {
+        assert_eq!(
+            summary(0, 0, 5).line(true),
+            Some("5 dependencies, 0 downloaded, 5 up-to-date, 0 pruned in 1.50s".to_string()),
+            "-v asks for the breakdown, which the short line does not carry"
+        );
+    }
 }

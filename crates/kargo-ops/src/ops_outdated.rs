@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
 use reqwest::Client;
 use tokio::sync::Semaphore;
@@ -63,6 +64,7 @@ impl Declared {
 
 /// Check direct dependencies for available updates and print a report.
 pub async fn outdated(project_root: &Path, opts: &OutdatedOptions) -> miette::Result<()> {
+    let started = Instant::now();
     let manifest = Manifest::from_path(&project_root.join("Kargo.toml"))?;
     let sp = ui::spinner("Checking for outdated dependencies...");
 
@@ -70,13 +72,26 @@ pub async fn outdated(project_root: &Path, opts: &OutdatedOptions) -> miette::Re
     sp.finish_and_clear();
 
     if entries.is_empty() {
-        ui::status("Outdated", "all dependencies are up to date");
+        ui::status(
+            "Outdated",
+            &format!("all dependencies are up to date in {}", ui::elapsed(started.elapsed())),
+        );
         return Ok(());
     }
 
+    // The table goes to stdout for a caller to pipe; the closing line is this
+    // command's own, on stderr, and carries the duration like every other.
     for line in render_report(&entries, opts.major) {
         ui::data(&line);
     }
+    ui::status(
+        "Outdated",
+        &format!(
+            "{} newer version(s) found in {}",
+            entries.len(),
+            ui::elapsed(started.elapsed())
+        ),
+    );
     Ok(())
 }
 

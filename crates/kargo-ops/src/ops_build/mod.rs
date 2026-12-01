@@ -233,7 +233,7 @@ fn report_outcome(
 
     if phase.opts.timings {
         ui::note("timing breakdown:");
-        ui::note(&format!("  total: {:.2}s", elapsed.as_secs_f64()));
+        ui::note(&format!("  total: {}", ui::elapsed(elapsed)));
     }
 }
 
@@ -249,10 +249,10 @@ fn outcome_summary(phase: Phase<'_>, compilation: &compile::CompilationOutput, e
     };
 
     format!(
-        "{what} [{} {}] in {:.2}s",
+        "{what} [{} {}] in {}",
         phase.ctx.target,
         phase.ctx.profile_name,
-        elapsed.as_secs_f64()
+        ui::elapsed(elapsed)
     )
 }
 

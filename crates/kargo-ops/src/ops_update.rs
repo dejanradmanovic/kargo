@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -117,6 +118,7 @@ struct Candidate {
 
 /// Update dependencies in `Kargo.toml` to their latest versions, then re-resolve.
 pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result<()> {
+    let started = Instant::now();
     let manifest_path = project_root.join("Kargo.toml");
     let manifest = Manifest::from_path(&manifest_path)?;
 
@@ -125,7 +127,13 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
     spinner.finish_and_clear();
 
     if updates.is_empty() {
-        ui::status("Updated", "all dependencies at latest compatible version");
+        ui::status(
+            "Updated",
+            &format!(
+                "all dependencies at latest compatible version in {}",
+                ui::elapsed(started.elapsed())
+            ),
+        );
         return Ok(());
     }
 
@@ -141,7 +149,10 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
     ui::status("Resolving", "dependencies");
     crate::ops_fetch::fetch(project_root, false).await?;
 
-    ui::status_success("Updated", &format!("{} dependencies", updates.len()));
+    ui::status_success(
+        "Updated",
+        &format!("{} dependencies in {}", updates.len(), ui::elapsed(started.elapsed())),
+    );
     Ok(())
 }
 

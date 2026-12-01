@@ -32,7 +32,7 @@ pub(super) async fn run(
 /// into a buffer and relayed at the end (kargo#188).
 pub(super) fn report(status: ExitStatus, elapsed: Duration) -> miette::Result<()> {
     if status.success() {
-        ui::status("Finished", &format!("test result: ok in {:.2}s", elapsed.as_secs_f64()));
+        ui::status("Finished", &format!("test result: ok in {}", ui::elapsed(elapsed)));
         return Ok(());
     }
 
