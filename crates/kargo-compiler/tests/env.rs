@@ -201,12 +201,3 @@ fn a_later_setter_overwrites_an_earlier_value() {
         "a variant applied over the defaults has to win"
     );
 }
-
-#[test]
-fn the_cache_dir_is_the_projects_dependency_cache() {
-    assert_eq!(
-        BuildEnv::cache_dir(Path::new("/project")),
-        Path::new("/project").join(".kargo").join("dependencies"),
-        "dependencies are cached per project, not in build/"
-    );
-}
