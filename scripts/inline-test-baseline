@@ -17,6 +17,11 @@ crates/kargo-cli/src/commands/audit.rs load_audit_ignore
 crates/kargo-cli/src/commands/fetch.rs scope
 crates/kargo-cli/src/commands/watch.rs is_relevant_event
 crates/kargo-compiler/src/build_cache.rs parse_size
+crates/kargo-compiler/src/buildtools/mod.rs backend_error
+crates/kargo-compiler/src/buildtools/provision.rs distribution_libraries
+crates/kargo-compiler/src/buildtools/shim.rs key
+crates/kargo-compiler/src/buildtools/spec.rs mod:spec
+crates/kargo-compiler/src/buildtools/state.rs staleness
 crates/kargo-compiler/src/diagnostics.rs Record
 crates/kargo-compiler/src/kotlinc.rs parse_diagnostic_line
 crates/kargo-compiler/src/plugins/kapt/diagnose.rs processor_error_summary
@@ -25,6 +30,7 @@ crates/kargo-compiler/src/plugins/ksp/mod.rs KspPaths
 crates/kargo-compiler/src/plugins/ksp/plugin.rs plugin_option
 crates/kargo-compiler/src/plugins/ksp/provision.rs cached
 crates/kargo-compiler/src/plugins/ksp/standalone.rs Run
+crates/kargo-core/src/config.rs resolve_backend
 crates/kargo-maven/src/checksum.rs extract_hash
 crates/kargo-maven/src/download.rs verdict
 crates/kargo-maven/src/pom/effective.rs imports

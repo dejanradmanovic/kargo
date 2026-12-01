@@ -144,7 +144,12 @@ pub fn build_args(unit: &CompilationUnit, sources: &[PathBuf], java_target: &str
     args
 }
 
-fn parse_diagnostics(stdout: &str, stderr: &str) -> Vec<Diagnostic> {
+/// The diagnostics in a compiler's output.
+///
+/// `pub(crate)` for the [build-tools backend](crate::buildtools), whose shim
+/// prints in this same format so that there is one parser rather than two that
+/// could disagree.
+pub(crate) fn parse_diagnostics(stdout: &str, stderr: &str) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     let combined = format!("{stdout}\n{stderr}");
 

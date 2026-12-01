@@ -721,6 +721,7 @@ name = \"demo\"
                 main_sources: &self.sources,
                 cache: &self.cache,
                 opts: &self.opts,
+                buildtools: None,
             }
         }
     }

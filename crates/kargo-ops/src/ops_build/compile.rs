@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use kargo_compiler::buildtools;
 use kargo_compiler::diagnostics;
 use kargo_compiler::dispatch;
 use kargo_compiler::fingerprint;
@@ -100,6 +101,10 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
     let build_cache = crate::build_cache(&ctx.config);
     if build_cache.restore(&fingerprint, &ctx.classes_dir)? {
         ui::detail("main: restored from cache");
+        // The restored classes are not the ones the incremental state
+        // describes, and nothing in that state can notice: the next build
+        // would compile a delta on top of another build's output.
+        buildtools::state::discard(&state_dir(ctx, unit))?;
         incremental::mark_complete(&fp_dir, "main", &fingerprint, unit, &kotlin_version)?;
         // No record is written: nothing compiled, so there are no diagnostics
         // to keep. `diagnostics::load` checks the fingerprint it was saved
@@ -123,16 +128,20 @@ fn invoke_compiler(
     unit: &CompilationUnit,
 ) -> miette::Result<kargo_compiler::unit::CompilationOutput> {
     let ctx = phase.ctx;
-    let compiler = dispatch::resolve(
-        ctx.target,
-        ctx.preflight.toolchain.clone(),
-        ctx.preflight.jdk.home.clone(),
-        ctx.preflight.java_target.clone(),
-    );
-
-    let output = progress::during(phase, &progress_message("Compiling", unit), || {
-        compiler.compile(unit, &ctx.env)
-    })?;
+    let output = match compile_incrementally(phase, unit)? {
+        Some(output) => output,
+        None => {
+            let compiler = dispatch::resolve(
+                ctx.target,
+                ctx.preflight.toolchain.clone(),
+                ctx.preflight.jdk.home.clone(),
+                ctx.preflight.java_target.clone(),
+            );
+            progress::during(phase, &progress_message("Compiling", unit), || {
+                compiler.compile(unit, &ctx.env)
+            })?
+        }
+    };
 
     if !output.success {
         print_diagnostics(&output.diagnostics);
@@ -148,6 +157,57 @@ fn invoke_compiler(
 
     compile_generated_java(phase, unit)?;
     Ok(output)
+}
+
+/// Compile through the build-tools backend, if this build has one.
+///
+/// `None` means the caller compiles by spawning `kotlinc` -- either because
+/// this build was never a candidate for the backend, or because the one it was
+/// given could not run. The second case is a warning rather than an error for
+/// the reason [`backend`](super::backend) provisions optimistically: being the
+/// default, the backend must never be the thing that fails a build.
+fn compile_incrementally(
+    phase: Phase<'_>,
+    unit: &CompilationUnit,
+) -> miette::Result<Option<kargo_compiler::unit::CompilationOutput>> {
+    let ctx = phase.ctx;
+    let Some(toolchain) = phase.buildtools else {
+        return Ok(None);
+    };
+
+    let sources = unit.all_sources();
+    let kotlin_version = ctx.preflight.toolchain.version.to_string();
+    let settings = fingerprint::settings_hash(unit, &kotlin_version);
+    let state_dir = state_dir(ctx, unit);
+
+    let job = buildtools::Job {
+        unit,
+        sources: &sources,
+        java_target: &ctx.preflight.java_target,
+        project_dir: &ctx.project_dir,
+        state_dir: &state_dir,
+        settings: &settings,
+    };
+
+    let outcome = progress::during(phase, &progress_message("Compiling", unit), || {
+        toolchain.compile(job, &ctx.env)
+    })?;
+
+    match outcome {
+        buildtools::Outcome::Compiled(output) => Ok(Some(output)),
+        buildtools::Outcome::Unavailable(why) => {
+            ui::status_warn(
+                "Warning",
+                &format!("the build-tools backend could not compile, falling back to kotlinc: {why}"),
+            );
+            Ok(None)
+        }
+    }
+}
+
+/// Where this unit's incremental state lives.
+fn state_dir(ctx: &crate::BuildContext, unit: &CompilationUnit) -> std::path::PathBuf {
+    buildtools::state::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name, &unit.name)
 }
 
 /// Compile anything KAPT generated, which javac has to see after kotlinc.

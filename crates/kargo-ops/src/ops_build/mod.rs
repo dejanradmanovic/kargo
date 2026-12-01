@@ -9,6 +9,7 @@
 
 mod annotation_processing;
 mod ap_cache;
+mod backend;
 mod buildconfig;
 mod compile;
 mod package;
@@ -87,6 +88,9 @@ pub(super) struct Phase<'a> {
     pub(super) main_sources: &'a [PathBuf],
     pub(super) cache: &'a kargo_maven::cache::LocalCache,
     pub(super) opts: &'a BuildOptions,
+    /// The build-tools backend, when the build is using one. `None` compiles
+    /// by spawning `kotlinc`, which is what every phase did before kargo#215.
+    pub(super) buildtools: Option<&'a kargo_compiler::buildtools::Toolchain>,
 }
 
 /// What [`prepare`] found and put in place, owning what a [`Phase`] borrows.
@@ -98,6 +102,12 @@ pub(crate) struct Prepared {
 }
 
 impl Prepared {
+    /// The artifact cache this preparation built, for a step that runs
+    /// between it and the first phase.
+    pub(crate) fn cache(&self) -> &kargo_maven::cache::LocalCache {
+        &self.cache
+    }
+
     /// Borrow this preparation as the argument every phase takes.
     pub(crate) fn phase<'a>(&'a self, ctx: &'a crate::BuildContext, opts: &'a BuildOptions) -> Phase<'a> {
         Phase {
@@ -106,6 +116,7 @@ impl Prepared {
             main_sources: &self.main_sources,
             cache: &self.cache,
             opts,
+            buildtools: None,
         }
     }
 }
@@ -187,7 +198,11 @@ pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<Bu
         return Ok(result_of(ctx, None));
     }
 
-    let phase = prepared.phase(&ctx, opts);
+    let buildtools = backend::provision(&ctx, prepared.cache()).await;
+    let phase = Phase {
+        buildtools: buildtools.as_ref(),
+        ..prepared.phase(&ctx, opts)
+    };
     let compilation = compile::run_main_compilation(phase)?;
     let output_jar = package::package_output(phase, compilation.compiled)?;
 
@@ -242,11 +257,17 @@ fn report_outcome(
 ///
 /// A build that compiled nothing says `up-to-date` rather than `0 source
 /// file(s)`, so a no-op build does not read as one that found no sources.
+///
+/// The count is the unit's size, which under the default backend is also what
+/// was recompiled. The build-tools backend recompiles a subset it decides on
+/// itself, so the line says `incremental` rather than letting the count be
+/// read as the work done (kargo#215).
 fn outcome_summary(phase: Phase<'_>, compilation: &compile::CompilationOutput, elapsed: Duration) -> String {
-    let what = match compilation.compiled {
-        true => format!("{} source file(s)", compilation.main_unit.sources.len()),
-        false => "up-to-date".to_string(),
-    };
+    let what = work_done(
+        compilation.compiled,
+        compilation.main_unit.sources.len(),
+        phase.buildtools.is_some(),
+    );
 
     format!(
         "{what} [{} {}] in {}",
@@ -254,6 +275,17 @@ fn outcome_summary(phase: Phase<'_>, compilation: &compile::CompilationOutput, e
         phase.ctx.profile_name,
         ui::elapsed(elapsed)
     )
+}
+
+/// The first phrase of the `Finished` line.
+fn work_done(compiled: bool, sources: usize, incremental: bool) -> String {
+    if !compiled {
+        return "up-to-date".to_string();
+    }
+    if incremental {
+        return format!("{sources} source file(s), incremental");
+    }
+    format!("{sources} source file(s)")
 }
 
 #[cfg(test)]
@@ -301,6 +333,7 @@ mod tests {
                 main_sources: &[],
                 cache,
                 opts,
+                buildtools: None,
             }
         }
 
@@ -491,6 +524,25 @@ mod tests {
             "a build that compiled nothing must not read as one that found no sources"
         );
         report_outcome(phase, &compilation(false, 0), None, Duration::from_millis(5));
+    }
+
+    #[test]
+    fn an_incremental_build_does_not_let_its_count_read_as_the_work() {
+        assert_eq!(
+            work_done(true, 400, true),
+            "400 source file(s), incremental",
+            "the backend recompiles a subset it chooses, so the count is the unit's size and              the line has to say so"
+        );
+        assert_eq!(
+            work_done(true, 400, false),
+            "400 source file(s)",
+            "under the default backend the count is the work, and qualifying it would be noise"
+        );
+        assert_eq!(
+            work_done(false, 400, true),
+            "up-to-date",
+            "a build that compiled nothing compiled nothing incrementally either"
+        );
     }
 
     #[test]
