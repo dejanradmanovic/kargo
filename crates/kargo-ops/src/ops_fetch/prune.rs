@@ -5,6 +5,11 @@
 //! launcher and annotation processing provisions a KSP toolchain, neither of
 //! which appears in any lockfile. Deleting those would make the next build
 //! download them again, so they are named here explicitly.
+//!
+//! None of it applies to a store the machine shares. The keep set is one
+//! project's, and a fetch that honoured it there would delete the dependencies
+//! of every other checkout -- re-downloading what this crate's own rule says
+//! is never re-fetched once verified (kargo#189).
 
 use std::collections::HashSet;
 
@@ -16,9 +21,21 @@ use kargo_resolver::resolver::ResolutionResult;
 /// One cached artifact, as the cache identifies it.
 type Coord = (String, String, String);
 
+/// Drop what this resolution no longer needs, and report how many version
+/// directories went.
+///
+/// Nothing is dropped from a machine-wide store, and the keep set is not even
+/// computed for one: the artifacts outside it belong to other checkouts.
+pub(super) fn stale_artifacts(cache: &LocalCache, manifest: &Manifest, result: &ResolutionResult) -> u32 {
+    if cache.is_machine_wide() {
+        return 0;
+    }
+    cache.prune(&keep_set(manifest, result, cache))
+}
+
 /// Everything that must survive a prune: the resolution's own artifacts plus
 /// whatever is provisioned outside it.
-pub(super) fn keep_set(manifest: &Manifest, result: &ResolutionResult, cache: &LocalCache) -> HashSet<Coord> {
+fn keep_set(manifest: &Manifest, result: &ResolutionResult, cache: &LocalCache) -> HashSet<Coord> {
     let mut keep: HashSet<Coord> = result
         .artifacts
         .iter()
@@ -62,6 +79,60 @@ mod tests {
             "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n{body}"
         ))
         .expect("the fixture parses")
+    }
+
+    /// A resolution that needs nothing, so a prune that runs deletes whatever
+    /// it is pointed at.
+    fn resolves_to_nothing() -> ResolutionResult {
+        ResolutionResult {
+            graph: kargo_resolver::graph::Graph::new(),
+            conflicts: kargo_resolver::conflict::Report::default(),
+            artifacts: Vec::new(),
+            version_requests: std::collections::HashMap::new(),
+        }
+    }
+
+    /// Put a jar in a cache's own store, the way a fetch would have.
+    fn store_a_jar(cache: &LocalCache) {
+        cache
+            .put_jar("io.ktor", "ktor-server-netty-jvm", "3.6.2", None, b"netty")
+            .expect("the cache is writable");
+    }
+
+    /// kargo#189: the keep set is this project's, and on a store every
+    /// checkout shares, everything outside it is another project's dependency
+    /// graph. A fetch in one checkout used to empty the store for all of them.
+    ///
+    /// Asserted through `is_machine_wide` rather than by relocating
+    /// `KARGO_HOME`: the variable belongs to the process, and the rest of this
+    /// binary's tests read it. That a machine-wide prune deletes nothing is
+    /// pinned where a store can be relocated safely, in `cache_sharing.rs`.
+    #[test]
+    fn a_machine_wide_store_is_never_pruned_by_a_fetch() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let shared = LocalCache::shared(tmp.path());
+
+        assert!(shared.is_machine_wide(), "LocalCache::shared is the machine-wide one");
+        assert_eq!(
+            stale_artifacts(&shared, &manifest(""), &resolves_to_nothing()),
+            0,
+            "a fetch may not delete from a store the other checkouts are reading"
+        );
+    }
+
+    /// The other half: a cache that owns its store still gets thinned out, so
+    /// the guard above is a guard and not the end of pruning.
+    #[test]
+    fn a_cache_that_owns_its_store_still_prunes() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let own = LocalCache::new(tmp.path());
+        store_a_jar(&own);
+
+        assert_eq!(
+            stale_artifacts(&own, &manifest(""), &resolves_to_nothing()),
+            1,
+            "the one version directory nothing resolves to goes"
+        );
     }
 
     #[test]

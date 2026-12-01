@@ -323,6 +323,11 @@ A project's own `.kargo/dependencies/` is still read if it is there, which is
 how a CI cache restored into the workspace keeps working. Nothing is written
 there any more.
 
+Because the store is shared, no single project thins it out: a `kargo fetch`
+that no longer needs an artifact leaves it where it is, since it is some other
+checkout's dependency. `kargo self clean` empties it when you want the space
+back.
+
 ## Security
 
 ```bash

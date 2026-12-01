@@ -77,7 +77,7 @@ pub async fn fetch(project_root: &Path, verbose: bool) -> miette::Result<()> {
         checksums.insert(key, fetched.checksum);
     }
 
-    let pruned = cache.prune(&prune::keep_set(&manifest, &result, &cache));
+    let pruned = prune::stale_artifacts(&cache, &manifest, &result);
     let lockfile = Lockfile::generate(resolution_to_lockfile_packages(&result, &checksums, &sources));
     lockfile.write_to(&lock_path)?;
 

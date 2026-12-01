@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use kargo_util::fs::dir_size;
 
@@ -31,6 +32,8 @@ pub struct LocalCache {
     store: PathBuf,
     /// Searched after the store, never written to.
     overlays: Vec<PathBuf>,
+    /// Whether the store is the one every checkout on the machine shares.
+    machine_wide: bool,
 }
 
 impl LocalCache {
@@ -45,6 +48,7 @@ impl LocalCache {
         Self {
             store: shared_store(),
             overlays: vec![project_dependencies(project_root)],
+            machine_wide: true,
         }
     }
 
@@ -59,7 +63,18 @@ impl LocalCache {
         Self {
             store: root,
             overlays: Vec::new(),
+            machine_wide: false,
         }
+    }
+
+    /// Whether this cache writes to the store every checkout on the machine
+    /// shares.
+    ///
+    /// The one thing a caller has to know before deleting from it: what this
+    /// project no longer needs is still another project's dependency, so a
+    /// machine-wide store is never thinned out on one project's say-so.
+    pub fn is_machine_wide(&self) -> bool {
+        self.machine_wide
     }
 
     /// The directory this cache writes to.
@@ -121,6 +136,10 @@ impl LocalCache {
     }
 
     /// Store artifact data in the cache, creating directories as needed.
+    ///
+    /// Lands through a temporary file and a rename. Since kargo#189 the store
+    /// is machine-wide, so two checkouts can be building at the same moment
+    /// and a reader of this path must never see a prefix of a jar.
     pub fn put(
         &self,
         group: &str,
@@ -132,7 +151,7 @@ impl LocalCache {
         let dir = self.artifact_dir(group, artifact, version);
         fs::create_dir_all(&dir).map_err(kargo_util::errors::KargoError::Io)?;
         let path = dir.join(filename);
-        fs::write(&path, data).map_err(kargo_util::errors::KargoError::Io)?;
+        write_whole_or_not_at_all(&path, data)?;
         Ok(path)
     }
 
@@ -193,8 +212,19 @@ impl LocalCache {
     /// `keep` contains `(group, artifact, version)` tuples of artifacts
     /// that should be retained. Everything else gets deleted.
     /// Returns the number of version directories removed.
+    ///
+    /// A machine-wide store is left alone and `0` returned: `keep` comes from
+    /// one project's resolution, and everything outside it is some other
+    /// checkout's dependency graph (kargo#189). Reclaiming that store is
+    /// `kargo self clean`'s job, which empties it whole and because the user
+    /// asked. Pruning to a keep set stays available for a cache that owns its
+    /// store -- [`new`](Self::new) or [`from_root`](Self::from_root).
     pub fn prune(&self, keep: &HashSet<Coordinate>) -> u32 {
         let mut removed = 0u32;
+        if self.machine_wide {
+            tracing::debug!("not pruning the machine-wide store at {}", self.store.display());
+            return removed;
+        }
         if !self.store.is_dir() {
             return removed;
         }
@@ -205,6 +235,41 @@ impl LocalCache {
     /// Total size of the cache directory in bytes.
     pub fn size(&self) -> u64 {
         dir_size(&self.store)
+    }
+}
+
+/// Write `data` to `path` via a temporary file in the same directory.
+///
+/// The rename is the point: a concurrent reader sees either the file that was
+/// already there or the whole of the new one. Same directory, so the rename
+/// stays within one filesystem; a name carrying the process id and a counter,
+/// so two processes storing the same artifact cannot share a temporary.
+///
+/// Windows refuses to rename over a file another process holds open. The
+/// destination already being a file of this length is that case rather than a
+/// failure: a coordinate names one immutable artifact, so whoever won the race
+/// wrote these same bytes.
+fn write_whole_or_not_at_all(path: &Path, data: &[u8]) -> Result<(), kargo_util::errors::KargoError> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    let tmp = path.with_extension(format!(
+        "tmp-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::write(&tmp, data).map_err(kargo_util::errors::KargoError::Io)?;
+
+    match fs::rename(&tmp, path) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            let already_there = fs::metadata(path).is_ok_and(|m| m.len() == data.len() as u64);
+            if already_there {
+                tracing::debug!("{} was written by another process", path.display());
+                return Ok(());
+            }
+            Err(kargo_util::errors::KargoError::Io(e))
+        }
     }
 }
 
