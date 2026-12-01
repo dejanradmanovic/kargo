@@ -1,16 +1,46 @@
 //! `kargo self` end to end: info, `update --check` and clean.
+//!
+//! Every command here reads the global data directory and `clean` empties it,
+//! so each runs against a temporary `KARGO_HOME`. Without that, the one test
+//! of `self clean` deleted the artifact and build caches of whoever ran
+//! `cargo test` -- silently, since the suite passes and the loss only shows up
+//! in an unrelated build later (kargo#236).
+
+use std::path::Path;
 
 use assert_cmd::Command;
 use predicates::prelude::*;
+use tempfile::TempDir;
 
+/// A `kargo` whose global directory is `home`.
+///
+/// `KARGO_HOME` relocates everything Kargo keeps globally, which is what makes
+/// a destructive command safe to run here.
 #[allow(deprecated)]
-fn kargo() -> Command {
-    Command::cargo_bin("kargo").unwrap()
+fn kargo(home: &Path) -> Command {
+    let mut cmd = Command::cargo_bin("kargo").expect("the binary is built by the test harness");
+    cmd.env("KARGO_HOME", home);
+    cmd
+}
+
+fn home() -> TempDir {
+    tempfile::tempdir().expect("a temp dir is available")
+}
+
+/// A cache holding one file, as the caches `self clean` reclaims do.
+fn populate(home: &Path, name: &str) -> std::path::PathBuf {
+    let dir = home.join(name).join("com").join("example");
+    std::fs::create_dir_all(&dir).expect("the temp dir is writable");
+    let file = dir.join("artifact.jar");
+    std::fs::write(&file, b"cached").expect("the temp file is writable");
+    file
 }
 
 #[test]
 fn self_info_shows_version() {
-    kargo()
+    let home = home();
+
+    kargo(home.path())
         .args(["self", "info"])
         .assert()
         .success()
@@ -19,7 +49,9 @@ fn self_info_shows_version() {
 
 #[test]
 fn self_update_check_prints_current_version() {
-    let assert = kargo().args(["self", "update", "--check"]).assert();
+    let home = home();
+
+    let assert = kargo(home.path()).args(["self", "update", "--check"]).assert();
 
     // May succeed ("up to date") or fail ("no releases") depending on
     // whether the GitHub repo has published releases.  Either way it
@@ -29,6 +61,28 @@ fn self_update_check_prints_current_version() {
 }
 
 #[test]
-fn self_clean_runs_without_error() {
-    kargo().args(["self", "clean"]).assert().success();
+fn self_clean_empties_the_caches_it_reclaims() {
+    let home = home();
+    let artifact = populate(home.path(), "cache");
+    let compiled = populate(home.path(), "build-cache");
+
+    kargo(home.path()).args(["self", "clean"]).assert().success();
+
+    assert!(
+        !artifact.exists(),
+        "the artifact cache is what `self clean` is for: {}",
+        artifact.display()
+    );
+    assert!(
+        !compiled.exists(),
+        "the build cache goes with it: {}",
+        compiled.display()
+    );
+}
+
+#[test]
+fn self_clean_on_an_empty_home_succeeds() {
+    let home = home();
+
+    kargo(home.path()).args(["self", "clean"]).assert().success();
 }
