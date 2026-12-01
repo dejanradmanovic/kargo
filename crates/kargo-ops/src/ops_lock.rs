@@ -73,7 +73,11 @@ pub async fn lock(project_root: &Path, verbose: bool) -> miette::Result<()> {
             .collect()
     });
 
-    let lock_packages = resolution_to_lockfile_packages(&result, &checksums);
+    // `kargo lock` fetches nothing, so it learns nothing new about where a jar
+    // came from; what the previous lockfile recorded is carried forward and
+    // anything else is left unsaid rather than guessed at (kargo#185).
+    let sources = crate::ops_fetch::previous_sources(crate::load_lockfile(project_root).as_ref());
+    let lock_packages = resolution_to_lockfile_packages(&result, &checksums, &sources);
     let lockfile = Lockfile::generate(lock_packages);
     let lockfile_path = project_root.join("Kargo.lock");
     lockfile.write_to(&lockfile_path)?;
