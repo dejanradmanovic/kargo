@@ -121,7 +121,9 @@ async fn a_cached_jar_is_returned_without_a_download() {
     let cache = cache(tmp.path());
     let seeded = seed_jar(&cache, "com.example", "lib", "1.0.0");
 
-    let found = ensure_maven_jar(&cache, "com.example", "lib", "1.0.0")
+    // No repositories: a cache hit must not need one, and an empty list is
+    // the strongest way to say nothing reached for the network.
+    let found = ensure_maven_jar(&cache, &[], ("com.example", "lib", "1.0.0"))
         .await
         .expect("a cached JAR needs no network");
 
@@ -168,7 +170,7 @@ async fn a_cached_ksp1_toolchain_resolves_to_its_two_jars() {
     let cmdline = seed_jar(&cache, KSP_GROUP, "symbol-processing-cmdline", KSP1_VERSION);
     let api = seed_jar(&cache, KSP_GROUP, "symbol-processing-api", KSP1_VERSION);
 
-    let toolchain = ensure_ksp_toolchain(&cache, KSP1_VERSION)
+    let toolchain = ensure_ksp_toolchain(&cache, &[], KSP1_VERSION)
         .await
         .expect("both JARs are cached, so nothing is downloaded")
         .expect("a complete KSP1 toolchain");
@@ -194,7 +196,7 @@ async fn ksp1_arguments_name_the_plugin_and_the_processor() {
     seed_jar(&cache, KSP_GROUP, "symbol-processing-api", KSP1_VERSION);
     let processor_jar = seed_jar(&cache, "com.example", "codegen-ksp", "1.0.0");
 
-    let toolchain = ensure_ksp_toolchain(&cache, KSP1_VERSION)
+    let toolchain = ensure_ksp_toolchain(&cache, &[], KSP1_VERSION)
         .await
         .expect("cached")
         .expect("a complete toolchain");
