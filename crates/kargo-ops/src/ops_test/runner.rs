@@ -52,18 +52,25 @@ pub(super) fn report(status: ExitStatus, elapsed: Duration) -> miette::Result<()
 /// order they were written, so a stack trace stays with the test that produced
 /// it.
 async fn wait_for(cmd: kargo_util::process::CommandBuilder, program: &str) -> miette::Result<ExitStatus> {
-    let mut child = cmd.spawn().map_err(|e| KargoError::ProcessSpawn {
-        program: program.to_string(),
-        message: e.to_string(),
-    })?;
+    let mut child = cmd.spawn().map_err(|e| could_not_run(program, &e))?;
+    child.wait().await.map_err(|e| could_not_run(program, &e).into())
+}
 
-    child.wait().await.map_err(|e| {
-        KargoError::ProcessSpawn {
-            program: program.to_string(),
-            message: e.to_string(),
-        }
-        .into()
-    })
+/// The error for a test process that could not be run to completion.
+///
+/// One constructor for the spawn and the wait. They mean the same thing to a
+/// reader -- this program did not run -- and the second copy was a second
+/// thing to keep in step, which nothing exercised: a `wait` that fails after a
+/// successful spawn is not a state a test can reach.
+///
+/// Generic over the cause because the two failures do not share a type:
+/// `CommandBuilder::spawn` already returns a `KargoError`, while `wait`
+/// returns an `io::Error`. Only the message is wanted from either.
+fn could_not_run(program: &str, cause: &impl std::fmt::Display) -> KargoError {
+    KargoError::ProcessSpawn {
+        program: program.to_string(),
+        message: cause.to_string(),
+    }
 }
 
 /// The `-cp` string the test JVM runs with.
@@ -238,6 +245,87 @@ mod tests {
             .expect_err("there is no java under the temp dir");
 
         assert!(format!("{err:?}").contains("JUnit"));
+    }
+
+    /// A command that runs and exits cleanly, whichever shell the platform
+    /// guarantees. The same pair `exited` relies on.
+    fn shell_exiting(code: c_int) -> kargo_util::process::CommandBuilder {
+        if cfg!(windows) {
+            kargo_util::process::CommandBuilder::new("cmd")
+                .arg("/c")
+                .arg(format!("exit {code}"))
+        } else {
+            kargo_util::process::CommandBuilder::new("sh")
+                .arg("-c")
+                .arg(format!("exit {code}"))
+        }
+    }
+
+    /// The success path through `wait_for`. Every other test here fails at the
+    /// spawn, so without this the wait and its error mapping were never run at
+    /// all -- and a `wait_for` that dropped the child's status would look just
+    /// as green.
+    #[tokio::test]
+    async fn waiting_on_a_process_that_exits_returns_its_status() {
+        let status = wait_for(shell_exiting(0), "shell")
+            .await
+            .expect("a shell that exits 0 is not a spawn failure");
+
+        assert!(status.success(), "exit 0 is a passing run");
+    }
+
+    /// And the status is reported rather than turned into an error: a failing
+    /// test process is a failing *suite*, which `report` decides, not a
+    /// Kargo-level failure to run anything.
+    #[tokio::test]
+    async fn waiting_on_a_process_that_fails_still_returns_a_status() {
+        let status = wait_for(shell_exiting(3), "shell")
+            .await
+            .expect("a non-zero exit is the suite's verdict, not a spawn failure");
+
+        assert!(!status.success());
+        assert_eq!(status.code(), Some(3), "the child's own code has to survive");
+    }
+
+    #[test]
+    fn the_error_for_a_process_that_would_not_run_names_the_program() {
+        let err = could_not_run("JUnit", &std::io::Error::other("no such file"));
+
+        let rendered = format!("{err:?}");
+        assert!(
+            rendered.contains("JUnit") && rendered.contains("no such file"),
+            "the program and the reason are both the point: {rendered}"
+        );
+    }
+
+    /// kargo#188: the entry-point path announces each class before running it,
+    /// because that output is all a user has while a test hangs. Reaching the
+    /// loop body at all is what this pins -- the spawn then fails, since the
+    /// fixture's JDK home holds no `java`.
+    #[tokio::test]
+    async fn each_entry_point_is_announced_before_it_runs() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let source = tmp.path().join("src").join("test").join("kotlin").join("AppTest.kt");
+        if let Some(parent) = source.parent() {
+            std::fs::create_dir_all(parent).expect("the temp dir is writable");
+        }
+        std::fs::write(&source, "package com.example\n\nfun main() {}\n").expect("the temp dir is writable");
+
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+
+        let err = run_each_main(&session, &unit(vec![], vec![source]), "cp")
+            .await
+            .expect_err("there is no java under the temp dir");
+
+        assert!(
+            !format!("{err:?}").contains("No runnable tests"),
+            "a detected entry point must reach the run rather than the empty-set guard: {err:?}"
+        );
+        assert!(
+            !format!("{err:?}").contains("filter"),
+            "and with no filter set it must not fall through to the filter guard: {err:?}"
+        );
     }
 
     fn unit(classpath: Vec<PathBuf>, sources: Vec<PathBuf>) -> kargo_compiler::unit::CompilationUnit {
