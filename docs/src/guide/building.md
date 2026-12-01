@@ -106,11 +106,6 @@ It checks the same sources a build compiles, which means it generates
 cached, and so is the type-check itself: a second `kargo check` over an
 unchanged tree reports `check up-to-date` without starting the compiler.
 
-One consequence worth knowing. A skipped check prints no diagnostics, so
-warnings the previous run reported are not repeated — a skipped build behaves
-the same way. Edit a source to see them again, or `kargo clean` to drop the
-record of the last check.
-
 ## Cleaning
 
 ```bash
