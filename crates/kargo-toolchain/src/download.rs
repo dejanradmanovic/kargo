@@ -30,6 +30,13 @@ pub fn checksum_url(version: &KotlinVersion, mirror: Option<&str>) -> String {
 /// Download a file from `url` to `dest`, showing a progress bar.
 /// Returns the path written.
 pub async fn file(url: &str, dest: &Path) -> miette::Result<PathBuf> {
+    // The toolchain is the largest thing Kargo fetches, and a build that was
+    // told to stay offline must not start a hundred megabytes of it
+    // (kargo#190).
+    if kargo_util::net::offline() {
+        return Err(kargo_util::net::refuse(url, "~/.kargo/toolchains").into());
+    }
+
     tracing::info!("Downloading {}", url);
 
     let client = reqwest::Client::builder().user_agent("kargo").build().map_err(|e| {

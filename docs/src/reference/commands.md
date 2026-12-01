@@ -239,11 +239,12 @@ without writing.
 > 🟢 Implemented.
 
 ```bash
-kargo fetch [--verify]
+kargo fetch [--verify] [--offline]
 ```
 
 Downloads everything in the lockfile without building. `--verify` re-checks the
-checksums of already-cached artifacts.
+checksums of already-cached artifacts. `--offline` reaches no repository, so it
+reports what the cache is missing instead of filling it.
 
 ## kargo lock
 

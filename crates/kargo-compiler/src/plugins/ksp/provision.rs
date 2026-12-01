@@ -160,6 +160,10 @@ fn cached(cache: &LocalCache, ksp_version: &str) -> Option<Jars> {
 /// Download the release archive, or `None` when there is no such release.
 async fn download(ksp_version: &str) -> miette::Result<Option<Vec<u8>>> {
     let url = format!("https://github.com/google/ksp/releases/download/{ksp_version}/artifacts.zip");
+    if kargo_util::net::offline() {
+        return Err(kargo_util::net::refuse(&format!("KSP {ksp_version}"), "the KSP jar cache").into());
+    }
+
     let client = kargo_maven::download::build_client()?;
     let resp = client.get(&url).send().await.map_err(|e| KargoError::Network {
         message: format!("failed to download KSP artifacts: {e}"),

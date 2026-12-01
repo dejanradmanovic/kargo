@@ -90,6 +90,17 @@ async fn fetch_one(
     coord: (&str, &str, &str),
 ) -> miette::Result<Option<String>> {
     let (group, name, version) = coord;
+
+    // Said here rather than at the download, because this is the layer that
+    // knows which coordinate is missing and which cache it is missing from.
+    if kargo_util::net::offline() && !cache.has_artifact(group, name, version) {
+        return Err(kargo_util::net::refuse(
+            &format!("{group}:{name}:{version}"),
+            &cache.root().display().to_string(),
+        )
+        .into());
+    }
+
     for repo in repos {
         let url = repo.jar_url(group, name, version, None);
         match download::artifact(client, repo, &url, &format!("{name}:{version}")).await {

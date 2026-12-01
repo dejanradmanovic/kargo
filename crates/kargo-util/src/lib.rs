@@ -2,7 +2,8 @@
 //!
 //! This crate provides cross-cutting concerns used by all other Kargo crates:
 //! error types, filesystem helpers, cryptographic hashing, process spawning,
-//! terminal output, and progress indicators.
+//! terminal output, progress indicators, and whether this invocation may use
+//! the network.
 #![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic_in_result_fn)]
 // thiserror's Display impl for `Manifest { message }` triggers a
 // false-positive `unused_assignments` lint in generated code.
@@ -11,6 +12,7 @@
 pub mod errors;
 pub mod fs;
 pub mod hash;
+pub mod net;
 pub mod process;
 pub mod ui;
 
