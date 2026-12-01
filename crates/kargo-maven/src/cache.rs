@@ -70,6 +70,27 @@ impl LocalCache {
         &self.store
     }
 
+    /// Every directory a lookup consults, store first.
+    ///
+    /// What `--offline` has to report. "Not in the cache" is only actionable
+    /// if the reader knows which directories were consulted, and since
+    /// kargo#189 that is more than one -- naming only [`root`](Self::root)
+    /// would omit the project's own `.kargo/dependencies`.
+    pub fn search_roots(&self) -> Vec<&Path> {
+        std::iter::once(self.store.as_path())
+            .chain(self.overlays.iter().map(PathBuf::as_path))
+            .collect()
+    }
+
+    /// The directories a lookup consults, for a message to a user.
+    pub fn searched(&self) -> String {
+        self.search_roots()
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
     /// Path within the store for a given Maven coordinate.
     pub fn artifact_dir(&self, group: &str, artifact: &str, version: &str) -> PathBuf {
         coordinate_dir(&self.store, group, artifact, version)

@@ -381,6 +381,13 @@ fn the_test_project_never_resolves_against_the_real_maven_central() {
 /// tells them apart.
 #[tokio::test]
 async fn the_lockfile_names_the_repository_that_served_the_jar() {
+    // Needed since kargo#189, and this test predates it: without the guard it
+    // fetches `com.example:lib:1.0.0` into whichever store `KARGO_HOME` points
+    // at *now*, which is another test's isolated directory. That made
+    // `a_repository_that_is_down_fails_the_fetch` pass its fetch from a cache
+    // it was supposed to find empty, and the failure landed on whichever test
+    // lost the race rather than on this one.
+    let (_store, _home) = isolated_store().await;
     let empty = MockServer::start().await;
     serve_rest_as_missing(&empty).await;
 

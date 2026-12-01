@@ -102,11 +102,11 @@ async fn fetch_one(
     // Said here rather than at the download, because this is the layer that
     // knows which coordinate is missing and which cache it is missing from.
     if kargo_util::net::offline() && !cache.has_artifact(group, name, version) {
-        return Err(kargo_util::net::refuse(
-            &format!("{group}:{name}:{version}"),
-            &cache.root().display().to_string(),
-        )
-        .into());
+        // Every directory, not just the store: since the cache became
+        // machine-wide a lookup consults the shared store *and* the project's
+        // own `.kargo/dependencies`, and naming one of two would send the
+        // reader to populate a directory that was already searched.
+        return Err(kargo_util::net::refuse(&format!("{group}:{name}:{version}"), &cache.searched()).into());
     }
 
     for repo in repos {

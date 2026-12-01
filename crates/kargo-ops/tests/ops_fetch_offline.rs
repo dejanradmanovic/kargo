@@ -34,9 +34,16 @@ async fn an_empty_cache_offline_names_what_is_missing() {
         rendered.contains("logback-classic:1.5.38"),
         "the coordinate is the whole question when the cache is short: {rendered}"
     );
+    // Both halves of the search, not just one. The store moved out of the
+    // project in kargo#189, so asserting on `dependencies` alone would have
+    // passed while the message named a directory the user cannot act on.
+    assert!(
+        rendered.contains(&kargo_maven::cache::shared_store().display().to_string()),
+        "the machine-wide store is where a fetch would have written it: {rendered}"
+    );
     assert!(
         rendered.contains("dependencies"),
-        "and the directory it was looked for in: {rendered}"
+        "and the project's own directory is still searched, so it is still named: {rendered}"
     );
     assert!(
         !rendered.contains("proxy settings"),
