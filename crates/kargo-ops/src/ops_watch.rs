@@ -54,6 +54,23 @@ pub async fn cycle(project_dir: &Path, changes: &mut Receiver<()>, options: &Opt
     }
 }
 
+/// What a cycle leaves running between changes, and which may end by itself.
+///
+/// The cycle does not care what it is racing the file watcher against, only
+/// that the thing it started will end one day and will say so when it does.
+/// [`Program`] is the only one in production; a test substitutes a bare future
+/// and exercises the race without starting a process.
+trait Running {
+    /// Resolve once it has ended, having reported how.
+    fn ended(&mut self) -> impl std::future::Future<Output = ()>;
+}
+
+impl Running for Program {
+    fn ended(&mut self) -> impl std::future::Future<Output = ()> {
+        self.exited()
+    }
+}
+
 /// Wait for the next change, reporting the program's exit the moment it
 /// happens. False once the sender is gone and no further change can arrive.
 ///
@@ -61,7 +78,7 @@ pub async fn cycle(project_dir: &Path, changes: &mut Receiver<()>, options: &Opt
 /// would leave a program that died looking exactly like one still serving,
 /// until some later save happened to reveal it -- and that save is the one
 /// moment the developer is thinking about their edit rather than the program.
-async fn next_change(changes: &mut Receiver<()>, program: &mut Option<Program>) -> bool {
+async fn next_change<R: Running>(changes: &mut Receiver<()>, program: &mut Option<R>) -> bool {
     loop {
         let Some(running) = program.as_mut() else {
             return changes.recv().await.is_some();
@@ -69,7 +86,7 @@ async fn next_change(changes: &mut Receiver<()>, program: &mut Option<Program>) 
 
         tokio::select! {
             change = changes.recv() => return change.is_some(),
-            () = running.exited() => {
+            () = running.ended() => {
                 // Nothing left to stop next cycle, and the session continues:
                 // the fix is the next change.
                 *program = None;
@@ -160,6 +177,22 @@ mod tests {
         mpsc::unbounded_channel()
     }
 
+    /// A stand-in for the program, which ends after a given delay. Lets the
+    /// race be exercised at channel speed instead of process speed;
+    /// `Program::exited` itself is covered in `ops_run`.
+    struct Ends(Duration);
+
+    impl Running for Ends {
+        fn ended(&mut self) -> impl std::future::Future<Output = ()> {
+            tokio::time::sleep(self.0)
+        }
+    }
+
+    /// Still running when the test is over.
+    fn serving() -> Option<Ends> {
+        Some(Ends(Duration::from_secs(60)))
+    }
+
     /// Fail the test rather than hang it: every wait here is supposed to be
     /// settled by a dropped sender or a killed child within moments.
     async fn within<F: std::future::Future>(future: F) -> F::Output {
@@ -223,8 +256,19 @@ mod tests {
         drop(tx);
 
         assert!(
-            !within(next_change(&mut rx, &mut None)).await,
+            !within(next_change(&mut rx, &mut None::<Ends>)).await,
             "the watcher is gone, so no change can ever arrive again"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_closed_sender_ends_it_with_the_program_still_running() {
+        let (tx, mut rx) = channel();
+        drop(tx);
+
+        assert!(
+            !within(next_change(&mut rx, &mut serving())).await,
+            "a session whose watcher is gone is over, running program or not"
         );
     }
 
@@ -234,7 +278,7 @@ mod tests {
         tx.send(()).expect("the receiver is alive");
 
         assert!(
-            within(next_change(&mut rx, &mut None)).await,
+            within(next_change(&mut rx, &mut None::<Ends>)).await,
             "a save with no program running still has to rebuild"
         );
     }
@@ -242,7 +286,7 @@ mod tests {
     #[tokio::test]
     async fn a_change_wins_over_the_program_that_is_still_running() {
         let (tx, mut rx) = channel();
-        let mut program = Some(Program::sleeping("demo.ServerKt"));
+        let mut program = serving();
         tx.send(()).expect("the receiver is alive");
 
         assert!(
@@ -253,7 +297,6 @@ mod tests {
             program.is_some(),
             "the program is still up, and the cycle has to be handed it to stop"
         );
-        stop(program).await;
     }
 
     /// The point of racing the two: the program's end is noticed and reported
@@ -261,7 +304,7 @@ mod tests {
     #[tokio::test]
     async fn a_program_that_ended_is_reported_without_waiting_for_a_change() {
         let (_tx, mut rx) = channel();
-        let mut program = Some(Program::ended("demo.MainKt").await);
+        let mut program = Some(Ends(Duration::ZERO));
 
         // The sender is held open and silent, so nothing can end this wait:
         // the timeout expiring is the assertion that the session continues.
