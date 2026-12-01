@@ -199,18 +199,26 @@ session stops the program too, on `SIGTERM` as well as Ctrl-C.
 > 🟢 Implemented.
 
 ```bash
-kargo add <group:artifact:version> [--dev] [--target <name>] [--flavor <name>]
+kargo add <group:artifact[:version]> [--version <v>] [--rename <key>]
+          [--dev] [--target <name>] [--flavor <name>]
 ```
 
-Verifies the artifact exists, then updates `Kargo.toml` and `Kargo.lock`. The
-manifest key is the artifact id. Existing formatting and comments are preserved.
+Verifies the artifact exists, then updates `Kargo.toml` and `Kargo.lock`.
+Existing formatting and comments are preserved, and the entry is inserted in
+alphabetical order.
 
-| Flag | Writes to |
+Omit the version and Kargo takes the current release from the first repository
+that lists the artifact, reporting it as `(latest)`. Snapshots are never
+chosen. With `--offline` an omitted version is an error rather than a guess.
+
+| Flag | Effect |
 |---|---|
-| none | `[dependencies]` |
-| `--dev` | `[dev-dependencies]` |
-| `--target jvm` | `[target.jvm.dependencies]` |
-| `--flavor free` | `[flavor.free.dependencies]` |
+| `--version <v>` | The version, instead of naming it in the coordinate. Giving it both ways is an error. |
+| `--rename <key>` | The manifest key to file it under. Defaults to the artifact id. |
+| none | Writes to `[dependencies]` |
+| `--dev` | Writes to `[dev-dependencies]` |
+| `--target jvm` | Writes to `[target.jvm.dependencies]` |
+| `--flavor free` | Writes to `[flavor.free.dependencies]` |
 
 ## kargo remove
 

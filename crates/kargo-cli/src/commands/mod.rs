@@ -98,12 +98,7 @@ async fn compile(cli: &Cli) -> Option<Result<()>> {
 /// Everything about what the project depends on.
 async fn dependencies(cli: &Cli) -> Option<Result<()>> {
     let result = match &cli.command {
-        Command::Add {
-            dep,
-            dev,
-            target,
-            flavor,
-        } => add::exec(dep, *dev, target.as_deref(), flavor.as_deref()).await,
+        Command::Add(args) => add::exec(args).await,
         Command::Remove {
             dep,
             dev,

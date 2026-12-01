@@ -9,7 +9,9 @@ use kargo_util::ui::{ColorChoice, Verbosity};
 
 mod action;
 
-pub use action::{CacheAction, FlavorAction, PluginAction, SelfAction, TargetAction, ToolchainAction, VariantAction};
+pub use action::{
+    AddArgs, CacheAction, FlavorAction, PluginAction, SelfAction, TargetAction, ToolchainAction, VariantAction,
+};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -171,19 +173,7 @@ pub enum Command {
     },
 
     /// Add a dependency
-    Add {
-        /// Dependency coordinate (group:artifact:version)
-        dep: String,
-        /// Add as dev dependency
-        #[arg(long)]
-        dev: bool,
-        /// Add to a specific target
-        #[arg(long)]
-        target: Option<String>,
-        /// Add to a specific flavor
-        #[arg(long)]
-        flavor: Option<String>,
-    },
+    Add(AddArgs),
 
     /// Remove a dependency
     #[command(alias = "rm")]
@@ -711,16 +701,47 @@ mod tests {
         ])
         .command
         {
-            Command::Add {
-                dep,
-                dev,
-                target,
-                flavor,
-            } => {
-                assert_eq!(dep, "com.example:lib:1.0");
-                assert!(dev);
-                assert_eq!(target.as_deref(), Some("jvm"));
-                assert_eq!(flavor.as_deref(), Some("paid"));
+            Command::Add(args) => {
+                assert_eq!(args.dep, "com.example:lib:1.0");
+                assert!(args.dev);
+                assert_eq!(args.target.as_deref(), Some("jvm"));
+                assert_eq!(args.flavor.as_deref(), Some("paid"));
+            }
+            other => panic!("expected Add, got {other:?}"),
+        }
+    }
+
+    /// kargo#186: a coordinate may now omit the version, and `--version` is
+    /// the explicit spelling. Both have to reach the handler.
+    #[test]
+    fn add_accepts_a_versionless_coordinate_with_a_version_flag_and_a_rename() {
+        match parse_args(&[
+            "add",
+            "io.ktor:ktor-server-core-jvm",
+            "--version",
+            "3.6.2",
+            "--rename",
+            "ktor-server",
+        ])
+        .command
+        {
+            Command::Add(args) => {
+                assert_eq!(args.dep, "io.ktor:ktor-server-core-jvm");
+                assert_eq!(args.version.as_deref(), Some("3.6.2"));
+                assert_eq!(args.rename.as_deref(), Some("ktor-server"));
+            }
+            other => panic!("expected Add, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn add_leaves_the_version_unset_when_the_coordinate_omits_it() {
+        match parse_args(&["add", "io.ktor:ktor-server-core-jvm"]).command {
+            Command::Add(args) => {
+                assert!(
+                    args.version.is_none() && args.rename.is_none(),
+                    "an absent flag is what sends `add` to the repositories for a version"
+                );
             }
             other => panic!("expected Add, got {other:?}"),
         }

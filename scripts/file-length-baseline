@@ -4,6 +4,5 @@
 # gate. Phase 3 empties this file one split at a time.
 #
 #   <production lines> <path>
-403 crates/kargo-cli/src/cli.rs
 482 crates/kargo-toolchain/src/sdk/jdk.rs
 450 crates/kargo-ops/src/ops_self_update.rs
