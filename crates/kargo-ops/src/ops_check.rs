@@ -8,11 +8,17 @@
 //! [`ops_build::assemble_unit`] describes what the compiler is handed. A check
 //! that assembled its own reported unresolved references to code the build
 //! compiles (kargo#180).
+//!
+//! It is also gated: [`Gate`] keeps a fingerprint of the unit it last checked
+//! successfully, under its own key so the build's marker and this one cannot
+//! satisfy each other (kargo#198).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use kargo_compiler::dispatch;
+use kargo_compiler::fingerprint::{self, Fingerprint};
+use kargo_compiler::incremental::{self, Decision};
 use kargo_compiler::unit::{CompilationOutput, CompilationUnit, Diagnostic, DiagnosticSeverity};
 use kargo_core::target::KotlinTarget;
 use kargo_util::errors::KargoError;
@@ -20,6 +26,22 @@ use kargo_util::ui;
 
 use crate::ops_build::{self, BuildOptions};
 use crate::ops_setup;
+use crate::BuildContext;
+
+/// The name the check unit is fingerprinted under.
+///
+/// Must not be `main`. The markers for every unit share one directory and are
+/// keyed by this name, so a check that recorded `main` would make the next
+/// `build` skip compiling and leave `classes/` empty.
+const CHECK_UNIT: &str = "check";
+
+/// Whether the compiler ran, or the fingerprint already had the answer.
+pub enum Verdict {
+    /// The type-check ran, over the sources [`Checked::sources`] counts.
+    Passed,
+    /// Nothing the last successful check reads had changed since it ran.
+    UpToDate,
+}
 
 /// What the closing line reports: how much was checked, what it was checked
 /// for, and how long it took.
@@ -35,6 +57,8 @@ pub struct Checked<'a> {
     pub profile: &'a str,
     /// Wall time of the whole command.
     pub elapsed: Duration,
+    /// Whether that time was spent type-checking or answering from the marker.
+    pub verdict: Verdict,
 }
 
 /// Render one diagnostic in the `file:line: severity: message` shape editors
@@ -57,9 +81,13 @@ pub fn format_diagnostic(diagnostic: &Diagnostic) -> String {
 /// What the `Finished` line says: the verdict, how much was checked, for which
 /// target and profile, and how long it took.
 pub fn outcome_summary(checked: &Checked<'_>) -> String {
+    let what = match checked.verdict {
+        Verdict::Passed => format!("check passed: {} source file(s)", checked.sources),
+        Verdict::UpToDate => "check up-to-date".to_string(),
+    };
+
     format!(
-        "check passed: {} source file(s) [{} {}] in {:.2}s",
-        checked.sources,
+        "{what} [{} {}] in {:.2}s",
         checked.target,
         checked.profile,
         checked.elapsed.as_secs_f64()
@@ -116,23 +144,75 @@ pub async fn check(project_dir: &Path, verbose: bool) -> miette::Result<()> {
 
     let phase = prepared.phase(&ctx, &opts);
     let unit = CompilationUnit {
-        name: "check".into(),
+        name: CHECK_UNIT.into(),
         // The build's `output_dir` travels with the unit and is never written:
         // `check_only` compiles into a temporary directory it discards, which
         // is what makes this a check rather than a build.
         ..ops_build::assemble_unit(phase)
     };
-    let output = type_check(phase, &unit)?;
 
-    report(
-        &output,
-        &Checked {
-            sources: unit.sources.len(),
-            target: ctx.target,
-            profile: &ctx.profile_name,
-            elapsed: start.elapsed(),
-        },
-    )
+    run_gated(phase, &unit, start)
+}
+
+/// The fingerprint markers for this project's check unit.
+///
+/// A struct rather than three arguments threaded through: the directory and the
+/// Kotlin version have to be the same ones on the way in and on the way out, or
+/// a check would consult one marker and record another.
+struct Gate {
+    dir: PathBuf,
+    kotlin_version: String,
+}
+
+impl Gate {
+    fn new(ctx: &BuildContext) -> Self {
+        Self {
+            dir: fingerprint::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name),
+            kotlin_version: ctx.preflight.toolchain.version.to_string(),
+        }
+    }
+
+    fn decide(&self, unit: &CompilationUnit) -> Decision {
+        incremental::check_without_output(unit, &self.dir, &self.kotlin_version)
+    }
+
+    fn mark(&self, unit: &CompilationUnit, fp: &Fingerprint) -> miette::Result<()> {
+        incremental::mark_complete(&self.dir, &unit.name, fp, unit, &self.kotlin_version)
+    }
+}
+
+/// Type-check the unit unless the last successful check still stands, and
+/// report either way.
+///
+/// `check` is the command meant to be run on every save, so a repeat run over
+/// an unchanged tree is the common case and the one worth not paying for
+/// (kargo#198). The marker is written only once the compiler has returned
+/// success: a check that recorded a failing run would report `up-to-date` over
+/// code that does not compile.
+fn run_gated(phase: ops_build::Phase<'_>, unit: &CompilationUnit, start: Instant) -> miette::Result<()> {
+    let ctx = phase.ctx;
+    let summary = |verdict| Checked {
+        sources: unit.sources.len(),
+        target: ctx.target,
+        profile: &ctx.profile_name,
+        elapsed: start.elapsed(),
+        verdict,
+    };
+
+    let gate = Gate::new(ctx);
+    let pending = match gate.decide(unit) {
+        Decision::UpToDate => {
+            ui::status("Finished", &outcome_summary(&summary(Verdict::UpToDate)));
+            return Ok(());
+        }
+        Decision::NeedsRebuild(fp) => fp,
+    };
+
+    let output = type_check(phase, unit)?;
+    if output.success {
+        gate.mark(unit, &pending)?;
+    }
+    report(&output, &summary(Verdict::Passed))
 }
 
 /// Run the target's compiler in check-only mode, with a spinner while it works.

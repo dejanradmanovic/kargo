@@ -16,7 +16,7 @@
 #[macro_use]
 mod support;
 
-use support::{copy_sample, kargo_err, kargo_ok, variant_dir};
+use support::{copy_sample, kargo_err, kargo_ok, read, variant_dir};
 
 #[test]
 fn check_type_checks_without_producing_a_jar() {
@@ -538,5 +538,96 @@ fn run_accepts_trailing_arguments_for_the_program() {
         run.combined().contains("Hello, jvm-sample!"),
         "the sample's own output has to reach the terminal, arguments or not:\n{}",
         run.combined()
+    );
+}
+
+/// kargo#198: `check` had no staleness gate, so the command meant to run on
+/// every save paid the full type-check every time. Asserted on the closing
+/// line rather than on wall time, which is the only signal that is stable on
+/// a shared runner.
+#[test]
+fn a_second_check_over_an_unchanged_tree_does_not_reach_the_compiler() {
+    require_e2e!("a_second_check_over_an_unchanged_tree_does_not_reach_the_compiler");
+
+    let project = copy_sample("jvm-sample");
+
+    let first = kargo_ok(project.path(), &["check"]).combined();
+    assert!(
+        first.contains("check passed"),
+        "the first check over a fresh tree has to type-check:\n{first}"
+    );
+
+    let second = kargo_ok(project.path(), &["check"]).combined();
+    assert!(
+        second.contains("check up-to-date"),
+        "nothing changed between the two runs, so the second has nothing to do:\n{second}"
+    );
+    assert!(
+        !second.contains("source file(s)"),
+        "a skipped check must not claim a file count: it read none of them:\n{second}"
+    );
+}
+
+/// The gate has to let a real edit through, or it hides the error it exists to
+/// surface.
+#[test]
+fn a_check_after_an_edit_type_checks_again() {
+    require_e2e!("a_check_after_an_edit_type_checks_again");
+
+    let project = copy_sample("jvm-sample");
+    kargo_ok(project.path(), &["check"]);
+
+    let source = project
+        .path()
+        .join("src")
+        .join("main")
+        .join("kotlin")
+        .join("com")
+        .join("example")
+        .join("Main.kt");
+    let edited = format!("{}\nfun added(): Int = 1\n", read(&source));
+    std::fs::write(&source, edited).expect("the copied sample is writable");
+
+    let after = kargo_ok(project.path(), &["check"]).combined();
+    assert!(
+        after.contains("check passed") && after.contains("source file(s)"),
+        "an edited source has to be type-checked, not answered from the marker:\n{after}"
+    );
+}
+
+/// The marker is written only after a successful check. A check that recorded
+/// a failing run would report `up-to-date` over code that does not compile --
+/// the one outcome where a stale pass is actively harmful.
+#[test]
+fn a_failing_check_reports_the_error_again_on_the_second_run() {
+    require_e2e!("a_failing_check_reports_the_error_again_on_the_second_run");
+
+    let project = copy_sample("jvm-sample");
+    let source = project
+        .path()
+        .join("src")
+        .join("main")
+        .join("kotlin")
+        .join("com")
+        .join("example")
+        .join("Main.kt");
+    let broken = format!("{}\nval wrong: Int = \"not an int\"\n", read(&source));
+    std::fs::write(&source, broken).expect("the copied sample is writable");
+
+    let first = kargo_err(project.path(), &["check"]).combined();
+    assert!(
+        first.contains("error:"),
+        "the broken source has to fail the first check:\n{first}"
+    );
+
+    let second = kargo_err(project.path(), &["check"]).combined();
+    assert!(
+        second.contains("error:"),
+        "a failed check leaves no marker, so the second run reports the error again \
+         instead of reporting up-to-date:\n{second}"
+    );
+    assert!(
+        !second.contains("up-to-date"),
+        "code that does not compile is never up-to-date:\n{second}"
     );
 }

@@ -102,8 +102,9 @@ Runs the compiler front end — resolution, type checking, diagnostics — witho
 writing artifacts. Use it in editors, pre-commit hooks, and the fast lane of CI.
 
 It checks the same sources a build compiles, which means it generates
-`BuildConfig.kt` and runs the `[ksp]` and `[kapt]` processors first. Both are
-cached, so only the first `check` on a clean tree pays for them.
+`BuildConfig.kt` and runs the `[ksp]` and `[kapt]` processors first. Those are
+cached, and so is the type-check itself: a second `kargo check` over an
+unchanged tree reports `check up-to-date` without starting the compiler.
 
 ## Cleaning
 

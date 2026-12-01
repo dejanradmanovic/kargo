@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use kargo_compiler::unit::{CompilationOutput, Diagnostic, DiagnosticSeverity};
 use kargo_core::target::KotlinTarget;
-use kargo_ops::ops_check::{format_diagnostic, outcome_summary, report, Checked};
+use kargo_ops::ops_check::{format_diagnostic, outcome_summary, report, Checked, Verdict};
 
 fn diagnostic(severity: DiagnosticSeverity, message: &str, file: Option<&str>, line: Option<u32>) -> Diagnostic {
     Diagnostic {
@@ -33,6 +33,7 @@ fn checked() -> Checked<'static> {
         target: KotlinTarget::Jvm,
         profile: "dev",
         elapsed: Duration::from_millis(1500),
+        verdict: Verdict::Passed,
     }
 }
 
@@ -173,7 +174,42 @@ fn the_outcome_reports_the_variant_it_was_given() {
         target: KotlinTarget::Js,
         profile: "release",
         elapsed: Duration::from_millis(8300),
+        verdict: Verdict::Passed,
     });
 
     assert_eq!(summary, "check passed: 14 source file(s) [js release] in 8.30s");
+}
+
+/// kargo#198: `check` is the command run on every save, so a repeat run over
+/// an unchanged tree reports from the marker instead of spending six seconds
+/// in `kotlinc`. The line drops the file count because nothing was read --
+/// claiming "3 source file(s)" for work that did not happen would be a lie
+/// about what was verified.
+#[test]
+fn an_up_to_date_check_says_so_instead_of_counting_files_it_did_not_read() {
+    let summary = outcome_summary(&Checked {
+        verdict: Verdict::UpToDate,
+        ..checked()
+    });
+
+    assert_eq!(
+        summary, "check up-to-date [jvm dev] in 1.50s",
+        "shaped like the build's `up-to-date` line, so the two commands read the same way"
+    );
+}
+
+#[test]
+fn the_up_to_date_line_still_names_the_variant_and_the_time() {
+    let summary = outcome_summary(&Checked {
+        sources: 14,
+        target: KotlinTarget::Js,
+        profile: "release",
+        elapsed: Duration::from_millis(50),
+        verdict: Verdict::UpToDate,
+    });
+
+    assert_eq!(
+        summary, "check up-to-date [js release] in 0.05s",
+        "a project with more than one target has more than one answer, skipped or not"
+    );
 }
