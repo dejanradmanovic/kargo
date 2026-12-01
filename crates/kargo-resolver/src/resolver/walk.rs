@@ -36,6 +36,37 @@ struct QueueEntry {
     exclusions: HashSet<String>,
 }
 
+/// One dependency request, as the POM asked for it and as resolution answered.
+#[derive(Debug, Clone)]
+struct Request {
+    group: String,
+    artifact: String,
+    /// The version the POM asked for, before the lockfile had a say.
+    declared: String,
+    /// The version that will actually be visited.
+    resolved: String,
+}
+
+impl Request {
+    fn key(&self) -> String {
+        format!("{}:{}", self.group, self.artifact)
+    }
+
+    /// Whether the lockfile answered with something other than what was asked.
+    fn was_pinned(&self) -> bool {
+        self.declared != self.resolved
+    }
+}
+
+/// What one POM adds to the walk.
+#[derive(Default)]
+struct Contribution {
+    /// The dependencies to visit.
+    entries: Vec<QueueEntry>,
+    /// The requests the lockfile overrode, which are worth reporting.
+    pinned: Vec<Request>,
+}
+
 impl QueueEntry {
     /// `group:artifact`, which is what "the same dependency" means here --
     /// version is what the walk is deciding.
@@ -205,11 +236,47 @@ impl<'a> Walk<'a> {
         });
         self.link(&entry, node);
 
-        if let Some(pom) = self.poms.get(&entry.coord_key()) {
-            for child in self.children(&entry, pom, &key) {
+        // Computed while the POM borrow is alive, recorded after it ends.
+        let contribution = self
+            .poms
+            .get(&entry.coord_key())
+            .map(|pom| self.children(&entry, pom, &key));
+
+        if let Some(contribution) = contribution {
+            for pinned in contribution.pinned {
+                self.record_pin(&pinned);
+            }
+            for child in contribution.entries {
                 self.queue.push_back(child);
             }
         }
+    }
+
+    /// Note that the lockfile answered a request with a different version.
+    ///
+    /// Deferring to the lockfile is what keeps a build reproducible, but it
+    /// also erased the disagreement `kargo tree --conflicts` exists to print:
+    /// every request for a locked coordinate reached `visit` already rewritten
+    /// to the pin, so there was never anything left to compare (kargo#182).
+    fn record_pin(&mut self, pinned: &Request) {
+        // Several POMs can ask for the same version of the same coordinate,
+        // and the report should say so once.
+        if !self
+            .version_requests
+            .entry(pinned.key())
+            .or_default()
+            .insert(pinned.declared.clone())
+        {
+            return;
+        }
+
+        self.conflicts.add(Conflict {
+            group: pinned.group.clone(),
+            artifact: pinned.artifact.clone(),
+            requested: pinned.declared.clone(),
+            resolved: pinned.resolved.clone(),
+            reason: "pinned by Kargo.lock".to_string(),
+        });
     }
 
     /// Whether a shallower or equal declaration already decided this
@@ -252,31 +319,37 @@ impl<'a> Walk<'a> {
     }
 
     /// The dependencies a POM contributes, with this entry's exclusions and
-    /// scope carried down.
-    fn children(&self, entry: &QueueEntry, pom: &Pom, key: &str) -> Vec<QueueEntry> {
-        let mut children = Vec::new();
+    /// scope carried down, and the requests the lockfile answered differently.
+    fn children(&self, entry: &QueueEntry, pom: &Pom, key: &str) -> Contribution {
+        let mut contribution = Contribution::default();
+
         for dep in &pom.dependencies {
             let scope = scope_for(dep, pom);
             if dep.optional || matches!(scope.as_str(), "test" | "provided" | "system") || excluded(entry, dep) {
                 continue;
             }
 
-            let Some(version) = self.version_for(dep, pom) else {
+            let Some(request) = self.version_for(dep, pom) else {
                 warn_dropped(entry, dep);
                 continue;
             };
 
-            children.push(QueueEntry {
+            if request.was_pinned() {
+                contribution.pinned.push(request.clone());
+            }
+
+            contribution.entries.push(QueueEntry {
                 group: dep.group_id.clone(),
                 artifact: dep.artifact_id.clone(),
-                version,
+                version: request.resolved,
                 scope: propagate_scope(&entry.scope, &scope),
                 depth: entry.depth + 1,
                 parent_key: Some(key.to_string()),
                 exclusions: inherited_exclusions(entry, dep),
             });
         }
-        children
+
+        contribution
     }
 
     /// The version to resolve a POM dependency at.
@@ -286,7 +359,7 @@ impl<'a> Walk<'a> {
     /// manage and what its imported BOMs do. A transitive dependency then
     /// defers to the lockfile so a build stays reproducible; one the manifest
     /// declares does not, because the manifest is newer.
-    fn version_for(&self, dep: &Dependency, pom: &Pom) -> Option<String> {
+    fn version_for(&self, dep: &Dependency, pom: &Pom) -> Option<Request> {
         let declared = dep.version.clone().or_else(|| {
             pom.managed_version(&dep.group_id, &dep.artifact_id)
                 .map(ToString::to_string)
@@ -296,10 +369,18 @@ impl<'a> Walk<'a> {
         }
 
         let dep_key = format!("{}:{}", dep.group_id, dep.artifact_id);
-        if self.direct_keys.contains(&dep_key) {
-            return Some(declared);
-        }
-        Some(self.locked.get(&dep_key).cloned().unwrap_or(declared))
+        let resolved = if self.direct_keys.contains(&dep_key) {
+            declared.clone()
+        } else {
+            self.locked.get(&dep_key).cloned().unwrap_or_else(|| declared.clone())
+        };
+
+        Some(Request {
+            group: dep.group_id.clone(),
+            artifact: dep.artifact_id.clone(),
+            declared,
+            resolved,
+        })
     }
 }
 
