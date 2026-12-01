@@ -16,6 +16,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use kargo_compiler::diagnostics;
 use kargo_compiler::dispatch;
 use kargo_compiler::fingerprint::{self, Fingerprint};
 use kargo_compiler::incremental::{self, Decision};
@@ -179,6 +180,16 @@ impl Gate {
     fn mark(&self, unit: &CompilationUnit, fp: &Fingerprint) -> miette::Result<()> {
         incremental::mark_complete(&self.dir, &unit.name, fp, unit, &self.kotlin_version)
     }
+
+    /// Keep what this check reported, so a skipped one can say it again.
+    fn remember(&self, unit: &CompilationUnit, fp: &Fingerprint, output: &CompilationOutput) -> miette::Result<()> {
+        diagnostics::save(&self.dir, &unit.name, fp, &output.diagnostics)
+    }
+
+    /// What the last successful check reported, if it is still readable.
+    fn recall(&self, unit: &CompilationUnit) -> Vec<Diagnostic> {
+        diagnostics::load(&self.dir, &unit.name).unwrap_or_default()
+    }
 }
 
 /// Type-check the unit unless the last successful check still stands, and
@@ -202,6 +213,13 @@ fn run_gated(phase: ops_build::Phase<'_>, unit: &CompilationUnit, start: Instant
     let gate = Gate::new(ctx);
     let pending = match gate.decide(unit) {
         Decision::UpToDate => {
+            // Reprinted verbatim, not annotated: an editor matches on
+            // `file:line: severity:` and a cached warning is about the same
+            // line as a fresh one. The `up-to-date` summary below is what says
+            // no compiler ran (kargo#209).
+            for diagnostic in gate.recall(unit) {
+                ui::diagnostic(&format_diagnostic(&diagnostic));
+            }
             ui::status("Finished", &outcome_summary(&summary(Verdict::UpToDate)));
             return Ok(());
         }
@@ -211,6 +229,7 @@ fn run_gated(phase: ops_build::Phase<'_>, unit: &CompilationUnit, start: Instant
     let output = type_check(phase, unit)?;
     if output.success {
         gate.mark(unit, &pending)?;
+        gate.remember(unit, &pending, &output)?;
     }
     report(&output, &summary(Verdict::Passed))
 }
