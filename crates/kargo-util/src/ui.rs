@@ -9,6 +9,7 @@
 //! another program: dependency trees, cache sizes, version listings.
 
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 use console::{Emoji, Style};
@@ -66,6 +67,10 @@ enum Level {
 
 static VERBOSITY: OnceLock<Verbosity> = OnceLock::new();
 
+/// Whether a caller has asked for the screen to be cleared before the next
+/// line. See [`clear_before_next_line`].
+static PENDING_CLEAR: AtomicBool = AtomicBool::new(false);
+
 /// Apply the invocation's verbosity and colour choices process-wide.
 ///
 /// Called once from `main`. A second call is ignored rather than honoured:
@@ -91,6 +96,48 @@ fn set_colors(on: bool) {
 /// The verbosity set by [`init`], or [`Verbosity::Normal`] if unset.
 pub fn verbosity() -> Verbosity {
     VERBOSITY.get().copied().unwrap_or_default()
+}
+
+/// Clear the terminal before the next line Kargo writes, instead of now.
+///
+/// `kargo watch` wipes the screen on each cycle so a rebuild reads from the
+/// top. Clearing the moment a change is detected takes the previous cycle's
+/// diagnostics with it and then leaves an empty screen for as long as the
+/// build takes, so the request waits for the line that replaces them
+/// (kargo#191). Nothing printed means nothing cleared.
+///
+/// The clear is dropped rather than performed when stderr is not a terminal,
+/// which is what keeps the escape sequence out of a piped log.
+pub fn clear_before_next_line() {
+    PENDING_CLEAR.store(true, Ordering::Relaxed);
+}
+
+/// Perform a deferred clear, if one is pending and the stream can take it.
+///
+/// Called by every path that writes to stderr, past the point where it has
+/// decided it is going to write: a line suppressed by `-q` must leave the
+/// request standing for the next line that is not.
+fn clear_if_pending() {
+    let stderr = console::Term::stderr();
+    if clears_screen(take(&PENDING_CLEAR), stderr.is_term()) {
+        let _ = stderr.clear_screen();
+    }
+}
+
+/// Whether a pending clear reaches the stream. `console` writes the escape
+/// sequence to whatever stderr is, so a redirected stream has to be excluded
+/// here or every cycle leaves `\x1b[2J` in the log.
+fn clears_screen(pending: bool, is_term: bool) -> bool {
+    pending && is_term
+}
+
+/// Take a flag, leaving it unset. Taken as an argument rather than read from
+/// the static, so the consume-once rule is testable without the global.
+///
+/// A request is taken even when it cannot be performed: one that outlived its
+/// cycle would fire at an unrelated moment later.
+fn take(flag: &AtomicBool) -> bool {
+    flag.swap(false, Ordering::Relaxed)
 }
 
 fn visible(level: Level, verbosity: Verbosity) -> bool {
@@ -135,6 +182,7 @@ fn emit(level: Level, glyph: &str, label: &str, message: &str, style: &Style) {
     if !visible(level, verbosity()) {
         return;
     }
+    clear_if_pending();
     let _ = writeln!(std::io::stderr(), "{}", render(glyph, label, message, style));
 }
 
@@ -192,6 +240,7 @@ fn continuation(level: Level, message: &str) {
     if !visible(level, verbosity()) {
         return;
     }
+    clear_if_pending();
     let _ = writeln!(
         std::io::stderr(),
         "{:indent$}{}",
@@ -211,6 +260,7 @@ pub fn blank() {
     if !visible(Level::Normal, verbosity()) {
         return;
     }
+    clear_if_pending();
     let _ = writeln!(std::io::stderr());
 }
 
@@ -233,6 +283,7 @@ pub fn data(line: &str) {
 /// editors and CI annotators parse and the label column would break. Shown
 /// even when quiet: a diagnostic is the reason the command was run.
 pub fn diagnostic(line: &str) {
+    clear_if_pending();
     let _ = writeln!(std::io::stderr(), "{line}");
 }
 
@@ -247,6 +298,7 @@ pub fn relay_stdout(text: &str) {
 
 /// Relay a child process's captured stderr verbatim. See [`relay_stdout`].
 pub fn relay_stderr(text: &str) {
+    clear_if_pending();
     let _ = write!(std::io::stderr(), "{text}");
 }
 
@@ -272,6 +324,7 @@ pub fn spinner(message: &str) -> ProgressBar {
         return ProgressBar::hidden();
     }
 
+    clear_if_pending();
     let pb = ProgressBar::new_spinner();
     pb.set_style(progress_style("{spinner:.green} {msg}"));
     pb.set_message(message.to_string());
@@ -305,6 +358,7 @@ pub fn progress_bar(len: u64, message: &str) -> ProgressBar {
         return ProgressBar::hidden();
     }
 
+    clear_if_pending();
     let pb = ProgressBar::new(len);
     pb.set_style(progress_style("{msg} [{bar:40.cyan/blue}] {pos}/{len} ({eta})").progress_chars("=> "));
     pb.set_message(message.to_string());
@@ -331,6 +385,41 @@ mod tests {
             "the outcome has to pass through untouched: the caller applies `?` to it, and the \
              spinner is cleared first precisely so the error report is not written under a \
              ticking bar"
+        );
+    }
+
+    #[test]
+    fn a_deferred_clear_is_taken_once() {
+        let pending = AtomicBool::new(true);
+
+        assert!(take(&pending), "the first line after the request clears the screen");
+        assert!(
+            !take(&pending),
+            "and every line after it does not: `kargo watch` asks once per cycle, and a clear \
+             that repeated would wipe the build output it was waiting for"
+        );
+    }
+
+    #[test]
+    fn a_clear_reaches_the_stream_only_when_it_is_a_terminal() {
+        assert!(clears_screen(true, true));
+        assert!(
+            !clears_screen(true, false),
+            "the escape sequence would land in the log instead, which is what `kargo watch` \
+             wrote once per cycle into piped output (kargo#191)"
+        );
+        assert!(!clears_screen(false, true), "nothing was asked for");
+    }
+
+    #[test]
+    fn a_clear_asked_for_with_no_terminal_is_dropped_and_not_left_standing() {
+        clear_before_next_line();
+
+        clear_if_pending();
+
+        assert!(
+            !PENDING_CLEAR.load(Ordering::Relaxed),
+            "the test runner's stderr is not a terminal, so the request is taken and discarded:              one left standing would clear the screen at an unrelated moment later"
         );
     }
 

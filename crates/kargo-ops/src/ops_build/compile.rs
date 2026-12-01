@@ -14,6 +14,7 @@ use kargo_util::errors::KargoError;
 use kargo_util::ui;
 
 use super::annotation_processing;
+use super::progress;
 use super::Phase;
 
 /// Output from the compilation phase.
@@ -106,8 +107,7 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
 /// Run the target's compiler, then javac over anything KAPT generated.
 ///
 /// The compile is the longest stretch of a build with nothing on the stream, so
-/// a spinner runs while it does — except under `--quiet`, where `run` and `test`
-/// have taken the stream for the program's own output.
+/// [`progress`] names it while it runs.
 fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<()> {
     let ctx = phase.ctx;
     let compiler = dispatch::resolve(
@@ -117,11 +117,9 @@ fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<(
         ctx.preflight.java_target.clone(),
     );
 
-    let compile = || compiler.compile(unit, &ctx.env);
-    let output = match phase.opts.quiet {
-        true => compile()?,
-        false => ui::while_spinning(&progress_message("Compiling", unit), compile)?,
-    };
+    let output = progress::during(phase, &progress_message("Compiling", unit), || {
+        compiler.compile(unit, &ctx.env)
+    })?;
 
     if !output.success {
         print_diagnostics(&output.diagnostics);
@@ -252,20 +250,15 @@ pub(super) fn collect_generated_sources(generated_dir: &Path) -> (Vec<PathBuf>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ops_build::tests::fixture;
 
     #[test]
     fn a_unit_already_marked_complete_is_not_recompiled() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
         let cache = kargo_maven::cache::LocalCache::new(tmp.path());
         let opts = crate::ops_build::BuildOptions::default();
-        let phase = Phase {
-            ctx: &ctx,
-            processors: &[],
-            main_sources: &[],
-            cache: &cache,
-            opts: &opts,
-        };
+        let phase = fixture::phase(&ctx, &cache, &opts);
         let unit = assemble_unit(phase);
 
         let fp_dir = fingerprint::storage_dir(&ctx.project_dir, "jvm", "dev");
@@ -288,18 +281,15 @@ mod tests {
     #[test]
     fn the_unit_names_the_main_source_set_and_its_output() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
         let source = tmp.path().join("src").join("Main.kt");
         write(&source, "fun main() {}");
         let sources = vec![source.clone()];
         let cache = kargo_maven::cache::LocalCache::new(tmp.path());
         let opts = crate::ops_build::BuildOptions::default();
         let phase = Phase {
-            ctx: &ctx,
-            processors: &[],
             main_sources: &sources,
-            cache: &cache,
-            opts: &opts,
+            ..fixture::phase(&ctx, &cache, &opts)
         };
 
         let unit = assemble_unit(phase);
@@ -316,18 +306,12 @@ mod tests {
     #[test]
     fn the_unit_compiles_the_generated_sources_alongside_the_written_ones() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
         let generated = ctx.generated_dir.join("BuildConfig.kt");
         write(&generated, "object BuildConfig");
         let cache = kargo_maven::cache::LocalCache::new(tmp.path());
         let opts = crate::ops_build::BuildOptions::default();
-        let phase = Phase {
-            ctx: &ctx,
-            processors: &[],
-            main_sources: &[],
-            cache: &cache,
-            opts: &opts,
-        };
+        let phase = fixture::phase(&ctx, &cache, &opts);
 
         let unit = assemble_unit(phase);
 
@@ -394,16 +378,13 @@ mod tests {
     #[test]
     fn the_progress_message_carries_the_verb_and_the_scale_of_the_wait() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
         let sources = vec![tmp.path().join("A.kt"), tmp.path().join("B.kt")];
         let cache = kargo_maven::cache::LocalCache::new(tmp.path());
         let opts = crate::ops_build::BuildOptions::default();
         let phase = Phase {
-            ctx: &ctx,
-            processors: &[],
             main_sources: &sources,
-            cache: &cache,
-            opts: &opts,
+            ..fixture::phase(&ctx, &cache, &opts)
         };
 
         let unit = assemble_unit(phase);

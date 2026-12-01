@@ -6,7 +6,13 @@ use std::path::{Path, PathBuf};
 use kargo_util::errors::KargoError;
 use kargo_util::ui;
 
-pub(super) fn package_output(ctx: &crate::BuildContext, compiled: bool) -> miette::Result<Option<PathBuf>> {
+use super::progress;
+use super::Phase;
+
+/// Stage the resources and, when there is fresh output to package, build the
+/// jar. A build that compiled nothing keeps the jar it already has.
+pub(super) fn package_output(phase: Phase<'_>, compiled: bool) -> miette::Result<Option<PathBuf>> {
+    let ctx = phase.ctx;
     let resource_dirs: Vec<PathBuf> = ctx
         .discovered
         .main_sources
@@ -15,11 +21,20 @@ pub(super) fn package_output(ctx: &crate::BuildContext, compiled: bool) -> miett
         .collect();
     copy_resources(&resource_dirs, &ctx.resources_dir);
 
-    if compiled {
-        let output_dir = ctx.build_dir.join("output");
-        std::fs::create_dir_all(&output_dir).map_err(KargoError::Io)?;
-        let jar_name = format!("{}-{}.jar", ctx.manifest.package.name, ctx.manifest.package.version);
-        let jar_path = output_dir.join(&jar_name);
+    // One name for both exits below: a build that compiled nothing reports the
+    // jar a compiling one would have written.
+    let jar = format!("{}-{}.jar", ctx.manifest.package.name, ctx.manifest.package.version);
+    let output_dir = ctx.build_dir.join("output");
+    let jar_path = output_dir.join(&jar);
+
+    if !compiled {
+        return Ok(jar_path.is_file().then_some(jar_path));
+    }
+
+    std::fs::create_dir_all(&output_dir).map_err(KargoError::Io)?;
+    // `jar` is a JVM launch over every class the compile produced, which is
+    // long enough to be worth attributing (kargo#191).
+    progress::during(phase, &format!("Packaging {jar}..."), || {
         package_jar(&Jar {
             jdk_home: &ctx.preflight.jdk.home,
             classes_dir: &ctx.classes_dir,
@@ -27,15 +42,7 @@ pub(super) fn package_output(ctx: &crate::BuildContext, compiled: bool) -> miett
             jar_path: &jar_path,
             main_class: ctx.manifest.package.main_class.as_deref(),
         })
-    } else {
-        let jar_name = format!("{}-{}.jar", ctx.manifest.package.name, ctx.manifest.package.version);
-        let jar_path = ctx.build_dir.join("output").join(&jar_name);
-        if jar_path.is_file() {
-            Ok(Some(jar_path))
-        } else {
-            Ok(None)
-        }
-    }
+    })
 }
 
 pub(super) fn copy_resources(resource_dirs: &[PathBuf], target: &Path) {
@@ -140,14 +147,18 @@ pub(super) fn package_jar(jar: &Jar<'_>) -> miette::Result<Option<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ops_build::tests::fixture;
 
     #[test]
     fn packaging_a_compiled_build_declines_without_the_jdks_jar_tool() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
         write(&ctx.classes_dir.join("Main.class"), "");
 
-        let jar = package_output(&ctx, true).expect("a missing jar tool is reported as `no jar`, not an error");
+        let jar = package_output(fixture::phase(&ctx, &cache, &opts), true)
+            .expect("a missing jar tool is reported as `no jar`, not an error");
 
         assert!(
             jar.is_none(),
@@ -162,12 +173,14 @@ mod tests {
     #[test]
     fn packaging_names_the_jar_after_the_package_and_version() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
         let expected = ctx.build_dir.join("output").join("demo-0.1.0.jar");
         write(&expected, "jar");
 
         assert_eq!(
-            package_output(&ctx, false).expect("nothing to package is not a failure"),
+            package_output(fixture::phase(&ctx, &cache, &opts), false).expect("nothing to package is not a failure"),
             Some(expected),
             "the name is what `kargo run` looks for, so it has to follow the manifest"
         );
@@ -176,9 +189,12 @@ mod tests {
     #[test]
     fn packaging_an_uncompiled_build_reports_no_jar_rather_than_failing() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
 
-        let jar = package_output(&ctx, false).expect("nothing to package is not a failure");
+        let jar =
+            package_output(fixture::phase(&ctx, &cache, &opts), false).expect("nothing to package is not a failure");
 
         assert!(
             jar.is_none(),
@@ -189,11 +205,14 @@ mod tests {
     #[test]
     fn packaging_an_uncompiled_build_finds_the_jar_a_previous_build_left() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
         let existing = ctx.build_dir.join("output").join("demo-0.1.0.jar");
         write(&existing, "jar");
 
-        let jar = package_output(&ctx, false).expect("nothing to package is not a failure");
+        let jar =
+            package_output(fixture::phase(&ctx, &cache, &opts), false).expect("nothing to package is not a failure");
 
         assert_eq!(
             jar,
@@ -205,8 +224,9 @@ mod tests {
     #[test]
     fn packaging_copies_the_resources_beside_the_classes() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let mut ctx =
-            crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        let mut ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
         let resource_root = tmp.path().join("src").join("main").join("resources");
         write(&resource_root.join("app.properties"), "k=v");
         ctx.discovered.main_sources = vec![kargo_core::source_set::SourceSet {
@@ -216,7 +236,7 @@ mod tests {
             depends_on: std::collections::BTreeSet::new(),
         }];
 
-        package_output(&ctx, false).expect("nothing to package is not a failure");
+        package_output(fixture::phase(&ctx, &cache, &opts), false).expect("nothing to package is not a failure");
 
         assert!(
             ctx.resources_dir.join("app.properties").is_file(),

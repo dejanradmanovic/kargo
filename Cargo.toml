@@ -92,6 +92,11 @@ dialoguer = "0.11"
 # File watching
 notify = "9"
 
+# Wall-clock time. `kargo watch` stamps each rebuild with the local time, which
+# needs the platform's timezone lookup: `time`'s `now_local` refuses to answer
+# in a multi-threaded process, and every Kargo command runs on tokio.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
 # Glob patterns
 globset = "0.4"
 

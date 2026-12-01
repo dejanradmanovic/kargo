@@ -72,13 +72,24 @@ pub async fn exec(build_only: bool, verbose: bool) -> Result<()> {
         tokio::time::sleep(Duration::from_millis(DEBOUNCE_MS)).await;
         while rx.try_recv().is_ok() {}
 
-        // A no-op when stderr is not a terminal, so piped logs keep their history.
-        let _ = console::Term::stderr().clear_screen();
-        kargo_util::ui::status("Detected", "change, rebuilding...");
+        // Deferred, so the cycle that is being replaced stays on screen until
+        // there is a line to replace it with, and a redirected stream keeps its
+        // history instead of taking an escape sequence.
+        kargo_util::ui::clear_before_next_line();
+        kargo_util::ui::status("Detected", &format!("change at {}, rebuilding...", local_time()));
         run_cycle(&cwd, build_only, verbose).await;
     }
 
     Ok(())
+}
+
+/// The local time, to the second.
+///
+/// Every cycle is stamped with it: a watch session clears the screen on each
+/// change, so without the time there is nothing to say whether the build on
+/// screen is the one the last save triggered or the one before it.
+fn local_time() -> String {
+    chrono::Local::now().format("%H:%M:%S").to_string()
 }
 
 async fn run_cycle(cwd: &Path, build_only: bool, verbose: bool) {
@@ -213,6 +224,20 @@ mod tests {
             std::fs::create_dir_all(tmp.path().join(dir)).expect("the temp dir is writable");
         }
         tmp
+    }
+
+    #[test]
+    fn a_cycle_is_stamped_with_a_wall_clock_time() {
+        let stamp = local_time();
+
+        let fields: Vec<&str> = stamp.split(':').collect();
+        assert_eq!(fields.len(), 3, "hours, minutes and seconds, got {stamp:?}");
+        assert!(
+            fields
+                .iter()
+                .all(|f| f.len() == 2 && f.chars().all(|c| c.is_ascii_digit())),
+            "a zero-padded time is what makes two cycles comparable at a glance, got {stamp:?}"
+        );
     }
 
     #[test]

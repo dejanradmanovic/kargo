@@ -118,6 +118,13 @@ kargo watch --build-only    # rebuild only
 Watches your source directories and `Kargo.toml`, debounces bursts of saves, and
 cancels an in-flight build when a newer change arrives.
 
+```text
+    Detected  change at 14:03:12, rebuilding...
+     Compiling my-service v1.2.0 (jvm dev)
+      Finished 14 source file(s) [jvm dev] in 7.86s
+      Watching for changes...
+```
+
 ## Why it is fast
 
 Three mechanisms, in order of how often they save you time:
