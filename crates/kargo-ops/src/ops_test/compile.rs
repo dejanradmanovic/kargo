@@ -196,6 +196,41 @@ mod tests {
         // No compiler exists under the temp dir, so reaching one would fail.
         compile_if_stale(&session, &unit).expect("an up-to-date unit is not recompiled");
     }
+
+    #[test]
+    fn recompiling_main_makes_the_test_unit_stale() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+        let unit = assemble_unit(&session, vec![]);
+        let fp_dir = kargo_compiler::fingerprint::storage_dir(tmp.path(), "jvm", "dev");
+        let kotlin_version = build.preflight.toolchain.version.to_string();
+
+        let main_class = build.classes_dir.join("GreeterKt.class");
+        std::fs::create_dir_all(&build.classes_dir).expect("the temp dir is writable");
+        std::fs::write(&main_class, "greet(String)").expect("the temp dir is writable");
+        std::fs::create_dir_all(&session.test_classes_dir).expect("the temp dir is writable");
+        std::fs::write(session.test_classes_dir.join("GreeterTest.class"), "").expect("the temp dir is writable");
+        let decision = kargo_compiler::incremental::check(&unit, &fp_dir, &kotlin_version);
+        let kargo_compiler::incremental::Decision::NeedsRebuild(fp) = decision else {
+            panic!("a unit with no markers yet has to be built");
+        };
+        kargo_compiler::incremental::mark_complete(&fp_dir, "test", &fp, &unit, &kotlin_version)
+            .expect("the fingerprint directory is writable");
+
+        // Only main's output changes: no test source is touched, which is the
+        // shape of the normal edit-main-and-rerun loop (kargo#216).
+        std::fs::write(&main_class, "greet(String, Boolean)").expect("the temp dir is writable");
+
+        assert!(
+            matches!(
+                kargo_compiler::incremental::check(&unit, &fp_dir, &kotlin_version),
+                kargo_compiler::incremental::Decision::NeedsRebuild(_)
+            ),
+            "the test classes are compiled against main's output, so a changed main has to \
+             recompile them rather than run them against it"
+        );
+    }
     use crate::ops_test::tests::fixture::{build_result, session};
 
     #[test]

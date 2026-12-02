@@ -63,8 +63,10 @@ fn compare(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> Decis
     // number of source files hasn't changed. And `max_mtime` looks only at
     // sources — not Kargo.toml, not the toolchain — so a change to the
     // settings (compiler args, Kotlin version) leaves every mtime where it was.
-    // Comparing the settings hash is what stops that being read as up-to-date;
-    // it reads no files, so the fast path stays fast.
+    // Comparing the settings hash is what stops that being read as up-to-date.
+    // It is also the only tier that notices a change to compiled output the
+    // unit sits on top of: the test unit's own sources and mtimes say nothing
+    // about the main classes it compiles against (kargo#216).
     let current_mtime = fingerprint::max_mtime(unit);
     let current_count = unit.sources.len();
     let current_settings = fingerprint::settings_hash(unit, kotlin_version);

@@ -152,6 +152,23 @@ fn compute_hashes_classpath_file_names_not_full_paths() {
 }
 
 #[test]
+fn compute_tracks_the_contents_of_a_classpath_directory() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let classes = tmp.path().join("build").join("jvm").join("dev").join("classes");
+    write(&classes.join("GreeterKt.class"), "greet(String)");
+
+    let before = fingerprint_of(tmp.path(), |u| u.classpath = vec![classes.clone()]);
+    write(&classes.join("GreeterKt.class"), "greet(String, Boolean)");
+    let after = fingerprint_of(tmp.path(), |u| u.classpath = vec![classes.clone()]);
+
+    assert_ne!(
+        before, after,
+        "the directory's name is the constant `classes`, so hashing the name alone \
+         made a recompiled main invisible to the test unit"
+    );
+}
+
+#[test]
 fn compute_skips_sources_it_cannot_read() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     let mut u = unit("main", tmp.path().join("out"));
@@ -459,7 +476,7 @@ fn the_settings_hash_ignores_source_contents() {
 }
 
 #[test]
-fn the_settings_hash_reads_no_files() {
+fn the_settings_hash_reads_nothing_it_is_only_named() {
     // Every path on the unit is fictional, so a hash still coming back proves
     // nothing was opened.
     let mut u = unit("main", PathBuf::from("/nowhere/out"));
@@ -468,6 +485,76 @@ fn the_settings_hash_reads_no_files() {
     u.processor_jars = vec![PathBuf::from("/nowhere/proc.jar")];
 
     assert_eq!(fingerprint::settings_hash(&u, "2.3.0").len(), 64);
+}
+
+#[test]
+fn the_settings_hash_tracks_the_contents_of_a_classpath_directory() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    // What `kargo test` puts first on the test unit's classpath: the directory
+    // the main build just wrote (kargo#216).
+    let classes = tmp.path().join("build").join("jvm").join("dev").join("classes");
+    write(&classes.join("GreeterKt.class"), "greet(String)");
+
+    let before = settings_of(tmp.path(), "2.3.0", |u| u.classpath = vec![classes.clone()]);
+    write(&classes.join("GreeterKt.class"), "greet(String, Boolean)");
+    let after = settings_of(tmp.path(), "2.3.0", |u| u.classpath = vec![classes.clone()]);
+
+    assert_ne!(
+        before, after,
+        "the settings hash is the only tier that can see main's output, so a main \
+         recompile unnoticed here runs stale test classes against new main classes"
+    );
+}
+
+#[test]
+fn a_classpath_directory_is_hashed_at_any_depth() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let classes = tmp.path().join("classes");
+    let nested = classes.join("com").join("demo").join("Greeter.class");
+    write(&nested, "greet(String)");
+
+    let before = settings_of(tmp.path(), "2.3.0", |u| u.classpath = vec![classes.clone()]);
+    write(&nested, "greet(String, Boolean)");
+    let after = settings_of(tmp.path(), "2.3.0", |u| u.classpath = vec![classes.clone()]);
+
+    assert_ne!(
+        before, after,
+        "a package puts every class file in a subdirectory, so a shallow walk would \
+         see nothing at all"
+    );
+}
+
+#[test]
+fn a_classpath_directory_hashes_by_contents_not_by_where_it_sits() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let one = tmp.path().join("a").join("classes");
+    let other = tmp.path().join("b").join("classes");
+    write(&one.join("com").join("Greeter.class"), "greet(String)");
+    write(&other.join("com").join("Greeter.class"), "greet(String)");
+
+    assert_eq!(
+        settings_of(tmp.path(), "2.3.0", |u| u.classpath = vec![one]),
+        settings_of(tmp.path(), "2.3.0", |u| u.classpath = vec![other]),
+        "the same output tree checked out elsewhere is not a change, so files are \
+         named relative to the directory"
+    );
+}
+
+#[test]
+fn a_jar_on_the_classpath_is_still_hashed_by_name_alone() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let jar = tmp.path().join("lib-1.0.jar");
+    write(&jar, "jar bytes");
+
+    let before = settings_of(tmp.path(), "2.3.0", |u| u.classpath = vec![jar.clone()]);
+    write(&jar, "rewritten jar bytes");
+    let after = settings_of(tmp.path(), "2.3.0", |u| u.classpath = vec![jar.clone()]);
+
+    assert_eq!(
+        before, after,
+        "a resolved dependency's version is in its file name, so opening every JAR on \
+         the classpath would cost more than the staleness it caught"
+    );
 }
 
 #[test]
