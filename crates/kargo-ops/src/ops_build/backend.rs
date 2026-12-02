@@ -3,7 +3,7 @@
 //! The default spawns `kotlinc`, which has no incremental compilation: every
 //! build that compiles at all compiles the whole source set. `[build]
 //! compiler-backend = "build-tools"` selects the Build Tools API instead,
-//! which recompiles only what a change reached (kargo#215).
+//! which recompiles only what a change reached.
 //!
 //! Provisioning it needs the network and a JDK, so it happens here, before the
 //! compile phase, and a failure is a warning rather than an error: the build

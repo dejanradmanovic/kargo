@@ -19,7 +19,7 @@ pub struct Lockfile {
 ///
 /// No POM ever says `tool`: the entry is there so that a jar nothing declared
 /// — the JUnit console launcher `kargo test` runs tests with — still gets the
-/// checksum and the provenance every other jar in the file has (kargo#232).
+/// checksum and the provenance every other jar in the file has.
 ///
 /// Everything that reads the file has to tell it apart from a dependency,
 /// which is what [`LockedPackage::is_tool`] is for: it belongs on no

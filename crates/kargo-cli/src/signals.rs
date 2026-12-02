@@ -14,7 +14,7 @@ use kargo_ops::ops_run::Stop;
 /// intercepting it would only delay the exit the user just asked for -- by a
 /// whole compile, if a build happens to be in flight. A supervisor's SIGTERM
 /// reaches Kargo alone, and that is the one that used to leave a program
-/// running and holding its port (kargo#187).
+/// running and holding its port.
 pub fn termination() -> Stop {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
 

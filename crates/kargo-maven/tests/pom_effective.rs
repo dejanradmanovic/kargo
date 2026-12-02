@@ -3,9 +3,9 @@
 //!
 //! The POMs are real XML files under `tests/fixtures/mock-repo`, served over
 //! HTTP in Maven layout, rather than hand-built `Pom` values. The defect this
-//! covers (kargo#179) was not in the merge -- `apply_parent` and `bom_imports`
-//! were already correct and tested -- but in nothing fetching the POMs to
-//! merge, and a test that assembles its own inputs cannot see that.
+//! covers was not in the merge -- `apply_parent` and `bom_imports` were
+//! already correct and tested -- but in nothing fetching the POMs to merge,
+//! and a test that assembles its own inputs cannot see that.
 //!
 //! `com.example:app:1.0.0` is the fixture graph's entry point: a module POM
 //! whose four dependencies all take their version from somewhere else. Each

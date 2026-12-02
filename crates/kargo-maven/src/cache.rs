@@ -4,7 +4,7 @@
 //! written to layered over it. A jar fetched for one checkout is then on hand
 //! for the next, which is what `kargo fetch` is worth having for, while a
 //! project that ships its own `.kargo/dependencies` -- the sample projects, a
-//! CI cache restored into the workspace -- is still read from (kargo#189).
+//! CI cache restored into the workspace -- is still read from.
 
 use std::collections::HashSet;
 use std::fs;
@@ -88,9 +88,9 @@ impl LocalCache {
     /// Every directory a lookup consults, store first.
     ///
     /// What `--offline` has to report. "Not in the cache" is only actionable
-    /// if the reader knows which directories were consulted, and since
-    /// kargo#189 that is more than one -- naming only [`root`](Self::root)
-    /// would omit the project's own `.kargo/dependencies`.
+    /// if the reader knows which directories were consulted, and that is
+    /// more than one -- naming only [`root`](Self::root) would omit the
+    /// project's own `.kargo/dependencies`.
     pub fn search_roots(&self) -> Vec<&Path> {
         std::iter::once(self.store.as_path())
             .chain(self.overlays.iter().map(PathBuf::as_path))
@@ -137,9 +137,9 @@ impl LocalCache {
 
     /// Store artifact data in the cache, creating directories as needed.
     ///
-    /// Lands through a temporary file and a rename. Since kargo#189 the store
-    /// is machine-wide, so two checkouts can be building at the same moment
-    /// and a reader of this path must never see a prefix of a jar.
+    /// Lands through a temporary file and a rename. The store is machine-wide,
+    /// so two checkouts can be building at the same moment and a reader of
+    /// this path must never see a prefix of a jar.
     pub fn put(
         &self,
         group: &str,
@@ -215,10 +215,10 @@ impl LocalCache {
     ///
     /// A machine-wide store is left alone and `0` returned: `keep` comes from
     /// one project's resolution, and everything outside it is some other
-    /// checkout's dependency graph (kargo#189). Reclaiming that store is
-    /// `kargo self clean`'s job, which empties it whole and because the user
-    /// asked. Pruning to a keep set stays available for a cache that owns its
-    /// store -- [`new`](Self::new) or [`from_root`](Self::from_root).
+    /// checkout's dependency graph. Reclaiming that store is the job of
+    /// `kargo self clean`, which empties it whole and because the user asked.
+    /// Pruning to a keep set stays available for a cache that owns its store
+    /// -- [`new`](Self::new) or [`from_root`](Self::from_root).
     pub fn prune(&self, keep: &HashSet<Coordinate>) -> u32 {
         let mut removed = 0u32;
         if self.machine_wide {

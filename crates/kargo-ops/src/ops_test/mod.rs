@@ -46,7 +46,7 @@ struct Session<'a> {
     config: kargo_core::config::Global,
     /// The daemon the test unit compiles in. `kargo test` compiles twice --
     /// the main sources and then the tests -- so without this it paid
-    /// compiler startup twice in one command (kargo#219).
+    /// compiler startup twice in one command.
     daemon: Option<kargo_compiler::daemon::Daemon>,
 }
 
@@ -80,7 +80,7 @@ pub async fn test(project_dir: &Path, target: Option<&str>, filter: Option<&str>
     );
 
     // The classpath the build assembled skips whatever the cache was missing,
-    // and a build does not fetch dev-dependencies (kargo#225), so anything
+    // and a build does not fetch dev-dependencies, so anything
     // this fetch brings in has to be assembled in.
     if ensure_dev_dependencies(project_dir, &build).await? {
         build.classpath = kargo_compiler::classpath::assemble(project_dir, &build.lockfile);
@@ -115,7 +115,7 @@ pub async fn test(project_dir: &Path, target: Option<&str>, filter: Option<&str>
     // Counts what Kargo knows -- the files it compiled. The number of tests is
     // the launcher's to report, and it does, in a summary that now arrives as
     // it is produced; the old line here said `N test(s)` about source files and
-    // was wrong by a factor of six on the Ktor sample (kargo#188).
+    // was wrong by a factor of six on the Ktor sample.
     ui::status("Running", &format!("tests from {} file(s)", unit.sources.len()));
 
     let started = std::time::Instant::now();
@@ -127,7 +127,7 @@ pub async fn test(project_dir: &Path, target: Option<&str>, filter: Option<&str>
 ///
 /// Spun rather than silent for the same reason the main build is: on a cache
 /// that dropped them this is a network wait, and a wait with nothing on the
-/// stream is indistinguishable from a hang (kargo#188).
+/// stream is indistinguishable from a hang.
 async fn ensure_dev_dependencies(project_dir: &Path, build: &BuildResult) -> miette::Result<bool> {
     let spinner = ui::spinner("Fetching test dependencies...");
     let fetched = jars::ensure_dev_dependencies(project_dir, &build.manifest, &build.lockfile).await;
@@ -139,7 +139,7 @@ async fn ensure_dev_dependencies(project_dir: &Path, build: &BuildResult) -> mie
 ///
 /// Quiet, but not silent -- a spinner runs for the duration. On a cold tree
 /// this is the longer half of a `kargo test`, and it used to pass with nothing
-/// printed at all, which is indistinguishable from a hang (kargo#188).
+/// printed at all, which is indistinguishable from a hang.
 async fn build_main(project_dir: &Path, target: Option<&str>, verbose: bool) -> miette::Result<BuildResult> {
     let spinner = ui::spinner("Building main sources...");
     let built = build_quietly(project_dir, target, verbose).await;

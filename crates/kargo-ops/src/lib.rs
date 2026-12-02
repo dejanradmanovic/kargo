@@ -212,9 +212,9 @@ pub fn classpath_string_with_stdlib(jars: &[PathBuf], kotlin_home: &Path) -> Str
 
 /// The build cache the global config asks for.
 ///
-/// Every construction goes through here, because `[cache] dir` and
-/// `max-size` reached none of them before kargo#221 and three call sites
-/// re-deriving them is how that comes back.
+/// Every construction goes through here, because `[cache] dir` and `max-size`
+/// once reached none of them, and three call sites re-deriving them is how
+/// that comes back.
 pub fn build_cache(config: &config::Global) -> BuildCache {
     BuildCache::new(config.cache.dir_path(), config.cache.max_size.as_deref())
         .writing(config.cache.write.unwrap_or(true))

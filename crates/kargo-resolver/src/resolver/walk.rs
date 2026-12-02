@@ -35,7 +35,7 @@ const MAX_CONCURRENT_FETCHES: usize = 8;
 /// are built together and read each other's internals: `kotlin-reflect` 2.3.21
 /// loads a stdlib class 2.1.10 does not have. Mediating them independently
 /// therefore turns a resolution decision into a `ClassNotFoundException` at
-/// startup that the user has no way to attribute (kargo#181).
+/// startup that the user has no way to attribute.
 ///
 /// Deliberately not `org.jetbrains.kotlinx`: coroutines and serialization are
 /// released on their own schedule and must keep their own versions.
@@ -224,7 +224,7 @@ impl<'a> Walk<'a> {
     /// The override is what `kargo tree --conflicts` exists to print, and it
     /// erases itself otherwise: every request for an overridden coordinate
     /// reaches `visit` already rewritten, so there is nothing left to compare
-    /// by then (kargo#182, and kargo#181 for the alignment).
+    /// by then.
     fn record_override(&mut self, request: &Request) {
         // Several POMs can ask for the same version of the same coordinate,
         // and the report should say so once.
@@ -354,8 +354,8 @@ impl<'a> Walk<'a> {
     /// 1. **The manifest.** A coordinate the project declares keeps the
     ///    version the project gave it -- including a Kotlin artifact, because
     ///    an explicit declaration is the user overriding this rule on purpose.
-    ///    That is the workaround kargo#181 documents, and it has to keep
-    ///    working.
+    ///    That is the documented way out of the rule below, and it has to
+    ///    keep working.
     /// 2. **`package.kotlin`.** Ahead of the lockfile deliberately: a pin
     ///    written by a resolution that predates this rule recorded the split
     ///    versions, and preserving it would reproduce the crash faithfully

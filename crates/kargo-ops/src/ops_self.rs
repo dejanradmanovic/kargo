@@ -245,11 +245,11 @@ mod tests {
         );
     }
 
-    /// kargo#189: `self clean` is the only command that empties the
-    /// machine-wide artifact store, so the directory it reaches for has to be
-    /// the one `LocalCache::shared` writes to rather than a second guess at
-    /// it. Asserted on the path, not on the label, because the label is what
-    /// the user reads and the path is what gets deleted.
+    /// `self clean` is the only command that empties the machine-wide
+    /// artifact store, so the directory it reaches for has to be the one
+    /// `LocalCache::shared` writes to rather than a second guess at it.
+    /// Asserted on the path, not on the label, because the label is what the
+    /// user reads and the path is what gets deleted.
     #[test]
     fn self_clean_targets_the_store_artifacts_are_written_to() {
         let caches = global_caches();

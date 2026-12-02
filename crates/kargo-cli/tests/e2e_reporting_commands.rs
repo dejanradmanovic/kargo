@@ -45,9 +45,9 @@ fn check_type_checks_without_producing_a_jar() {
     );
 }
 
-/// The `[build-config]` half of kargo#180: `check` used to type-check without
-/// the sources the build generates, so a project reading `BuildConfig` got
-/// phantom unresolved references from the one command meant to be run most.
+/// `check` used to type-check without the `[build-config]` sources the build
+/// generates, so a project reading `BuildConfig` got phantom unresolved
+/// references from the one command meant to be run most.
 #[test]
 fn check_sees_the_generated_build_config() {
     require_e2e!("check_sees_the_generated_build_config");
@@ -64,9 +64,9 @@ fn check_sees_the_generated_build_config() {
     assert!(out.contains("check passed"), "{out}");
 }
 
-/// The annotation-processing half of kargo#180: `check` now runs the same
-/// preparation the build does, so a project importing what KSP generates
-/// type-checks without a build having been run first.
+/// The annotation-processing half of the same preparation: `check` runs what
+/// the build runs, so a project importing what KSP generates type-checks
+/// without a build having been run first.
 #[test]
 fn check_sees_what_ksp_generates() {
     require_e2e!("check_sees_what_ksp_generates");
@@ -278,9 +278,8 @@ fn fetch_repairs_a_tampered_jar_and_then_verifies() {
     );
 
     // The repair lands in the machine-wide store, not in the project directory
-    // the tampered copy sits in (kargo#189): the project is a read-only
-    // overlay, and the store is searched first, so a good copy there shadows a
-    // bad one there.
+    // the tampered copy sits in: the project is a read-only overlay, and the
+    // store is searched first, so a good copy there shadows a bad one there.
     let repaired = artifact_store(project.path()).join(&relative);
     assert!(
         std::fs::metadata(&repaired).is_ok_and(|m| m.len() > tampered_len),
@@ -292,12 +291,12 @@ fn fetch_repairs_a_tampered_jar_and_then_verifies() {
 
 /// The machine-wide artifact store, as Kargo itself reports it.
 ///
-/// kargo#227: the JUnit console launcher is a pinned constant rather than a
-/// resolved dependency, so `fetch` could not acquire it and the first
-/// `kargo test` on any fresh checkout, CI runner or Docker layer reached a
-/// repository -- with a complete lockfile and a full cache sitting right
-/// there, and `--offline` unable to help, because nothing could have put the
-/// launcher in the cache ahead of time.
+/// The JUnit console launcher is a pinned constant rather than a resolved
+/// dependency, so `fetch` could not acquire it and the first `kargo test` on
+/// any fresh checkout, CI runner or Docker layer reached a repository -- with
+/// a complete lockfile and a full cache sitting right there, and `--offline`
+/// unable to help, because nothing could have put the launcher in the cache
+/// ahead of time.
 ///
 /// The cache is thinned rather than relocated: `KARGO_HOME` also holds the
 /// toolchains, so a cold one would download a JDK and a Kotlin distribution to
@@ -626,10 +625,10 @@ fn run_accepts_trailing_arguments_for_the_program() {
     );
 }
 
-/// kargo#198: `check` had no staleness gate, so the command meant to run on
-/// every save paid the full type-check every time. Asserted on the closing
-/// line rather than on wall time, which is the only signal that is stable on
-/// a shared runner.
+/// `check` once had no staleness gate, so the command meant to run on every
+/// save paid the full type-check every time. Asserted on the closing line
+/// rather than on wall time, which is the only signal that is stable on a
+/// shared runner.
 #[test]
 fn a_second_check_over_an_unchanged_tree_does_not_reach_the_compiler() {
     require_e2e!("a_second_check_over_an_unchanged_tree_does_not_reach_the_compiler");
@@ -717,8 +716,8 @@ fn a_failing_check_reports_the_error_again_on_the_second_run() {
     );
 }
 
-/// kargo#209: a gated command runs no compiler, so it had nothing to print and
-/// the warnings a run reported survived exactly one invocation. A reader who
+/// A gated command runs no compiler, so it once had nothing to print and the
+/// warnings a run reported survived exactly one invocation. A reader who
 /// looked only at the second run had been told their code was clean.
 #[test]
 fn a_skipped_check_repeats_the_warnings_the_last_one_found() {

@@ -39,8 +39,8 @@ enum Verdict {
 /// 429 is the one that matters: Central returns it to unauthenticated clients
 /// over its rate limit and documents backing off as the response, so treating
 /// it as terminal turned a transient condition into a hard failure on every
-/// command that touched the network (kargo#183). 408 and 425 are temporary for
-/// the same reason. Every other 4xx says the request itself is wrong.
+/// command that touched the network. 408 and 425 are temporary for the same
+/// reason. Every other 4xx says the request itself is wrong.
 fn verdict(status: reqwest::StatusCode) -> Verdict {
     if status.is_success() {
         Verdict::Take
@@ -96,9 +96,9 @@ pub fn build_client() -> miette::Result<Client> {
 async fn send(client: &Client, repo: &Repository, url: &str) -> miette::Result<Option<reqwest::Response>> {
     // Every Maven request Kargo makes -- metadata, POMs, checksums, artifacts
     // -- comes through here, so this is the one place `--offline` has to hold
-    // for none of them to leave the process (kargo#190). Collapsing the two
-    // download paths into this one function is what makes that true of the
-    // jar fetch as well, which had its own loop before.
+    // for none of them to leave the process. Collapsing the two download
+    // paths into this one function is what makes that true of the jar fetch
+    // as well, which had its own loop before.
     if kargo_util::net::offline() {
         return Err(kargo_util::net::refuse(url, "the local artifact cache").into());
     }
@@ -185,8 +185,8 @@ pub async fn bytes(client: &Client, repo: &Repository, url: &str) -> miette::Res
 
 /// Download an artifact (JAR, POM, etc.) with a progress bar.
 ///
-/// Retried on the same terms as everything else: this path had no retry at all,
-/// so a rate limit during a cold fetch failed the jar outright (kargo#183).
+/// Retried on the same terms as everything else: this path once had no retry
+/// at all, so a rate limit during a cold fetch failed the jar outright.
 pub async fn artifact(client: &Client, repo: &Repository, url: &str, label: &str) -> miette::Result<Option<Vec<u8>>> {
     let Some(resp) = send(client, repo, url).await? else {
         return Ok(None);

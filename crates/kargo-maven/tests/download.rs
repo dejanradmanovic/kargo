@@ -285,8 +285,8 @@ async fn a_missing_artifact_is_absence_rather_than_failure() {
 #[tokio::test]
 async fn an_artifact_error_status_is_retried_then_fails() {
     let server = MockServer::start().await;
-    // kargo#183: this path had no retry at all, so a 5xx or a rate limit
-    // during a cold fetch failed the jar on the first try.
+    // This path once had no retry at all, so a 5xx or a rate limit during a
+    // cold fetch failed the jar on the first try.
     Mock::given(method("GET"))
         .respond_with(ResponseTemplate::new(500))
         .expect(3)
@@ -306,7 +306,7 @@ async fn an_artifact_error_status_is_retried_then_fails() {
 
 /// Central returns 429 to unauthenticated clients over its rate limit and
 /// documents backing off as the response, so it has to be retried rather than
-/// failed on (kargo#183).
+/// failed on.
 #[tokio::test]
 async fn a_rate_limit_is_waited_out_and_the_artifact_still_arrives() {
     let server = MockServer::start().await;

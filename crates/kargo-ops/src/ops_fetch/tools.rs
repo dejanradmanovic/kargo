@@ -6,7 +6,7 @@
 //! `fetch` could not acquire them, and the first `kargo test` or first KSP
 //! build on any fresh checkout reached a repository with a complete lockfile
 //! and a full cache sitting right there -- with `--offline` unable to help,
-//! because nothing could have put them in the cache ahead of time (kargo#227).
+//! because nothing could have put them in the cache ahead of time.
 //!
 //! [`needed`] is read from both ends, which is the point: [`provision`]
 //! downloads it so a later command needs no network, and [`prune`](super::prune)
@@ -75,7 +75,7 @@ pub(super) struct Provisioned {
     pub(super) count: u32,
     /// `group:artifact:version` to the repository that served it, for the
     /// jars this run actually downloaded. A jar the cache already held is
-    /// absent: nothing was learned about it (kargo#185).
+    /// absent: nothing was learned about it.
     pub(super) sources: HashMap<String, String>,
 }
 
@@ -123,7 +123,7 @@ pub(super) async fn provision(request: &Request<'_>) -> miette::Result<Provision
 /// coroutines version is read from a cached POM with a hardcoded fallback. Two
 /// checkouts of one commit would record different files, and `kargo lock`
 /// would stop being idempotent on a cold cache. The launcher has neither
-/// problem: pinned constants, and a predicate over the resolution (kargo#232).
+/// problem: pinned constants, and a predicate over the resolution.
 ///
 /// `checksum` is the digest of the jar in the cache, and `source` the
 /// repository `learned` says served it; either falls back to what the previous
@@ -208,7 +208,7 @@ fn coord_key(coord: (&str, &str, &str)) -> String {
 /// used to disagree -- one matched the manifest's dev-dependency coordinates
 /// and did not know `jupiter` -- so a project whose framework arrived under a
 /// name the manifest does not spell would be told by one that the launcher was
-/// needed and by the other that it was safe to prune (kargo#227).
+/// needed and by the other that it was safe to prune.
 fn needs_launcher(result: &ResolutionResult) -> bool {
     crate::ops_test::needs_launcher(result.artifacts.iter().map(|a| a.artifact.as_str()))
 }

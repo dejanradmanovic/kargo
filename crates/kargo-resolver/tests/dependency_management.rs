@@ -4,9 +4,8 @@
 //! The POMs are the fixture repository under `tests/fixtures/mock-repo`, the
 //! same one `kargo-maven`'s `pom_effective` target reads. That target checks
 //! the effective POM is assembled; this one checks resolution uses it, which
-//! is the half that shipped broken (kargo#179): a dependency whose version
-//! lives in a parent POM never reached the graph or the lockfile, and nothing
-//! said so.
+//! is the half that shipped broken: a dependency whose version lives in a
+//! parent POM never reached the graph or the lockfile, and nothing said so.
 
 use std::path::{Path, PathBuf};
 

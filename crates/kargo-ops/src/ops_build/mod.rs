@@ -89,11 +89,11 @@ pub(super) struct Phase<'a> {
     pub(super) cache: &'a kargo_maven::cache::LocalCache,
     pub(super) opts: &'a BuildOptions,
     /// The build-tools backend, when the build is using one. `None` compiles
-    /// by spawning `kotlinc`, which is what every phase did before kargo#215.
+    /// by spawning `kotlinc`, which is what every phase used to do.
     pub(super) buildtools: Option<&'a kargo_compiler::buildtools::Toolchain>,
     /// The daemon to compile in. Used by whichever backend runs: the
     /// build-tools one asks the API for it, and the `kotlinc` path goes
-    /// through the daemon client (kargo#219).
+    /// through the daemon client.
     pub(super) daemon: Option<&'a kargo_compiler::daemon::Daemon>,
 }
 
@@ -132,8 +132,8 @@ impl Prepared {
 /// `kargo check` runs this too, and that is the point of it being one function
 /// rather than a step inside [`build`]: a check that skipped it type-checked
 /// without the generated sources and reported unresolved references to code the
-/// build compiles (kargo#180). Annotation processing is still gated by
-/// [`ap_cache`], so only the first check on a clean tree runs a processor.
+/// build compiles. Annotation processing is still gated by [`ap_cache`], so
+/// only the first check on a clean tree runs a processor.
 pub(crate) async fn prepare(ctx: &crate::BuildContext, opts: &BuildOptions) -> miette::Result<Prepared> {
     let kotlin_dirs: Vec<PathBuf> = ctx
         .discovered
@@ -268,7 +268,7 @@ fn report_outcome(
 /// The count is the unit's size, which under the default backend is also what
 /// was recompiled. The build-tools backend recompiles a subset it decides on
 /// itself, so the line says `incremental` rather than letting the count be
-/// read as the work done (kargo#215).
+/// read as the work done.
 fn outcome_summary(phase: Phase<'_>, compilation: &compile::CompilationOutput, elapsed: Duration) -> String {
     let what = work_done(
         compilation.compiled,
@@ -478,7 +478,7 @@ mod tests {
         assert!(
             unit.sources.contains(&ctx.generated_dir.join("BuildConfig.kt")),
             "`kargo check` assembles this same unit, and it reported unresolved references to \
-             BuildConfig until the preparation was shared (kargo#180): {:?}",
+             BuildConfig until the preparation was shared: {:?}",
             unit.sources
         );
     }

@@ -142,8 +142,8 @@ async fn add_overwrites_an_existing_version_in_place() {
     );
 }
 
-/// kargo#186: nine `kargo add` calls left `[dependencies]` in call order, so
-/// the section drifted out of the alphabetical order the manifest reference
+/// Nine `kargo add` calls once left `[dependencies]` in call order, so the
+/// section drifted out of the alphabetical order the manifest reference
 /// promises and later diffs were noisier than the change.
 #[tokio::test]
 async fn an_added_dependency_lands_in_alphabetical_order() {

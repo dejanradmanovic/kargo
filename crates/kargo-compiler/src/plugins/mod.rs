@@ -133,8 +133,7 @@ fn parse_processor(name: &str, dep: &Dependency, kind: ProcessorKind) -> Option<
 /// to go straight to a hardcoded Maven Central, so a project configured
 /// against a mirror or an authenticated internal repository resolved and built
 /// but could not fetch its tool jars -- the JUnit launcher, the KSP jars, a
-/// compiler plugin -- and failed naming a URL the manifest never mentions
-/// (kargo#184).
+/// compiler plugin -- and failed naming a URL the manifest never mentions.
 pub async fn ensure_maven_jar(
     cache: &LocalCache,
     repos: &[Repository],
@@ -149,16 +148,16 @@ pub struct Provisioned {
     /// Where the jar is on disk.
     pub path: PathBuf,
     /// The repository that served it, and `None` when the cache already held
-    /// it: nothing was downloaded, so nothing was learned, and a provenance
-    /// that was inferred rather than observed is the thing kargo#185 removed.
+    /// it: nothing was downloaded, so nothing was learned, and an inferred
+    /// provenance is worse than none.
     pub source: Option<String>,
 }
 
 /// [`ensure_maven_jar`], reporting which repository served the jar.
 ///
 /// Split out for the lockfile's sake: a tool jar is recorded with the `tool`
-/// scope now, and `source` is one of the two fields that recording it exists
-/// to fill in (kargo#232).
+/// scope, and `source` is one of the two fields that recording it exists to
+/// fill in.
 pub async fn provision_maven_jar(
     cache: &LocalCache,
     repos: &[Repository],

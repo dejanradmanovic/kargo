@@ -2,8 +2,8 @@
 //!
 //! Two inputs and one rule: the resolution says which packages there are, and
 //! the lockfile being replaced says everything this run did not learn for
-//! itself. Nothing is guessed at -- `source` used to be, which is what
-//! kargo#185 removed -- so a field with no evidence behind it is left unsaid.
+//! itself. Nothing is guessed at -- `source` used to be -- so a field with no
+//! evidence behind it is left unsaid.
 
 use std::collections::HashMap;
 
@@ -18,7 +18,7 @@ use super::fetching;
 /// Carrying the previous values forward is not a nicety. It is what keeps a
 /// narrowed fetch writing the lockfile a full one would: the graph is resolved
 /// whole either way, so an artifact this run chose not to download is recorded
-/// from what was already known rather than blanked (kargo#225).
+/// from what was already known rather than blanked.
 pub(super) fn fetched(
     result: &ResolutionResult,
     existing: Option<&Lockfile>,
@@ -172,7 +172,7 @@ mod tests {
     }
 
     /// A tool jar is in the file but in no resolution, so nothing it records
-    /// may leak into a dependency's entry (kargo#232).
+    /// may leak into a dependency's entry.
     #[test]
     fn a_tool_entry_in_the_previous_lockfile_is_carried_by_nothing() {
         let mut launcher = locked(

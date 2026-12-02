@@ -1,4 +1,4 @@
-//! kargo#190: `--offline` has to stop the KSP release download too.
+//! `--offline` has to stop the KSP release download too.
 //!
 //! Its own target because the switch is process-wide.
 

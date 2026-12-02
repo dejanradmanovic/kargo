@@ -3,8 +3,7 @@
 //! A gated command runs no compiler, so it has nothing to print. Without this
 //! the warnings a run reported survived exactly one invocation: the second
 //! `kargo check` over an unchanged tree said `up-to-date` and nothing else,
-//! and a reader who looked only at that had been told their code was clean
-//! (kargo#209).
+//! and a reader who looked only at that had been told their code was clean.
 //!
 //! Stored next to the fingerprint markers under
 //! `.kargo/fingerprints/<target>/<profile>/`, written only after a compile the

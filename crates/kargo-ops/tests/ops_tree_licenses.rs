@@ -2,10 +2,10 @@
 //! under `tests/fixtures/mock-repo`.
 //!
 //! The lookup is the half of the mode that needs a repository, and the half
-//! that was wrong (kargo#194): it read each artifact's own POM file, so an
-//! artifact whose license is declared in a parent POM -- which is where a
-//! project declares one, and so where most of a real graph's licenses live --
-//! answered "Unknown". `ops_tree.rs` covers the rendering.
+//! that was wrong: it read each artifact's own POM file, so an artifact whose
+//! license is declared in a parent POM -- which is where a project declares
+//! one, and so where most of a real graph's licenses live -- answered
+//! "Unknown". `ops_tree.rs` covers the rendering.
 //!
 //! The fixture `app` POM declares no license and neither does its parent; the
 //! grandparent does. `core` is a POM with no parent and no license at all,

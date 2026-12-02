@@ -17,7 +17,7 @@ ENVIRONMENT = "local"
 
 [dependencies]
 # Ktor is published per platform; Kargo resolves Maven coordinates rather than
-# Gradle variants, so the JVM artifacts are named explicitly (kargo#40).
+# Gradle variants, so the JVM artifacts are named explicitly.
 ktor-server-core = "io.ktor:ktor-server-core-jvm:3.6.2"
 ktor-server-netty = "io.ktor:ktor-server-netty-jvm:3.6.2"
 ktor-server-content-negotiation = "io.ktor:ktor-server-content-negotiation-jvm:3.6.2"

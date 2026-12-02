@@ -31,7 +31,7 @@ pub(super) struct Fetched {
     /// The jar's SHA-256.
     pub(super) checksum: String,
     /// The repository that actually served it, which is the only place the
-    /// lockfile's provenance can honestly come from (kargo#185).
+    /// lockfile's provenance can honestly come from.
     pub(super) source: String,
 }
 
@@ -123,8 +123,7 @@ async fn fetch_one(
                 }));
             }
             // Not here, or here but unreachable: either way the next
-            // repository gets a turn, and only a clean sweep is a failure
-            // (kargo#183).
+            // repository gets a turn, and only a clean sweep is a failure.
             Ok(None) => {}
             Err(e) => failures.push(format!("{}: {e}", repo.name)),
         }

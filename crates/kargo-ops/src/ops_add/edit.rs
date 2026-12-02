@@ -7,8 +7,8 @@ use toml_edit::{DocumentMut, Item, Table, Value};
 /// The manifest reference says every map in the manifest is stored sorted, and
 /// appending broke that: nine `kargo add` calls left `[dependencies]` in call
 /// order, so the section drifted and later diffs were noisier than the change
-/// that caused them (kargo#186). Sorting the one table that was touched keeps
-/// the promise without reflowing the rest of the file.
+/// that caused them. Sorting the one table that was touched keeps the promise
+/// without reflowing the rest of the file.
 pub(super) fn insert(doc: &mut DocumentMut, path: &[&str], key: &str, value: &str) {
     let Some(table) = table_at(doc, path) else {
         return;

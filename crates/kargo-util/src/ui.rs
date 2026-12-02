@@ -103,8 +103,8 @@ pub fn verbosity() -> Verbosity {
 /// `kargo watch` wipes the screen on each cycle so a rebuild reads from the
 /// top. Clearing the moment a change is detected takes the previous cycle's
 /// diagnostics with it and then leaves an empty screen for as long as the
-/// build takes, so the request waits for the line that replaces them
-/// (kargo#191). Nothing printed means nothing cleared.
+/// build takes, so the request waits for the line that replaces them. Nothing
+/// printed means nothing cleared.
 ///
 /// The clear is dropped rather than performed when stderr is not a terminal,
 /// which is what keeps the escape sequence out of a piped log.
@@ -419,7 +419,7 @@ mod tests {
         assert!(
             !clears_screen(true, false),
             "the escape sequence would land in the log instead, which is what `kargo watch` \
-             wrote once per cycle into piped output (kargo#191)"
+             once wrote per cycle into piped output"
         );
         assert!(!clears_screen(false, true), "nothing was asked for");
     }

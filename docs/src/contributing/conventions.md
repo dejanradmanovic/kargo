@@ -229,6 +229,17 @@ Explain *why* where the code cannot. The existing `defaults.rs` is the model: ea
 constant carries the reasoning for its value, so the next person bumping it knows
 what the constraint actually was.
 
+Write the reason, do not cite it. A comment ending in a bare issue reference —
+`(kargo#198)` — sends a reader with the code in front of them outside the
+repository to read a closed issue restating the comment they came from, and
+nothing can check that the number still means anything. The history already
+keeps what the number was for: the commit that added the comment names the
+issue, so `git log -S` and `git blame` answer "why is this here" with the
+discussion rather than a link to it. `scripts/check-issue-references.sh`
+enforces this from the `Conventions` workflow, over `crates/**/*.rs` only —
+commit messages, pull request bodies and `CHANGELOG.md` are where an issue
+reference belongs.
+
 ## Formatting and lint
 
 ```bash

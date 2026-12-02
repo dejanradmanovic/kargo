@@ -93,7 +93,7 @@ pub struct Request<'a> {
 /// `ops_fetch` reads it from both ends the way it reads the KSP and launcher
 /// jars: nothing here is in any lockfile, so a prune that did not know about
 /// it would delete the implementation -- 58MB of it -- immediately after the
-/// build that fetched it (kargo#227).
+/// build that fetched it.
 pub fn provisioned_jars(kotlin_version: &str, cache: &LocalCache) -> Vec<(String, String, String)> {
     if cache
         .get_jar(KOTLIN_GROUP, API_ARTIFACT, kotlin_version, None)

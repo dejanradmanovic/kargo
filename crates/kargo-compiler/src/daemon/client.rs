@@ -5,7 +5,7 @@
 //! daemon, hands it the compiler arguments, and prints what came back. So the
 //! path that cannot use the build-tools API -- an older Kotlin, or a build
 //! that asked for the launcher -- still gets a warm compiler, which on a full
-//! recompile is most of the wall clock (kargo#219).
+//! recompile is most of the wall clock.
 //!
 //! The daemon is started by Kargo rather than by the client, and that is the
 //! whole reason this works: a daemon shuts down when its initiator's marker

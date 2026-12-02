@@ -53,9 +53,9 @@ impl<'a> Source<'a> {
         }
 
         // A repository that errors is not the end of the search: a mirror two
-        // lines down may well have the POM, and aborting here lost it
-        // (kargo#183). Only when every repository that was asked failed does
-        // the failure become the answer, and then it names all of them.
+        // lines down may well have the POM, and aborting here lost it. Only
+        // when every repository that was asked failed does the failure become
+        // the answer, and then it names all of them.
         let mut failures = Vec::new();
         for repo in self.repos {
             match self.cache.fetch_pom(self.client, repo, group, artifact, version).await {

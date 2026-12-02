@@ -15,11 +15,11 @@ use super::Phase;
 /// classes and the staged resources — are already in the one on disk.
 ///
 /// Resources reach no compiler, so a resource-only edit leaves the compile
-/// fingerprint untouched and `compiled` false. Before kargo#217 that skipped
-/// the jar step along with the compile, and the packaged artifact kept the old
-/// resource for as long as no Kotlin file changed — invisible under `kargo run`
-/// and `kargo test`, which read the staged directory rather than the jar, so
-/// the stale value only ever showed up in what was shipped.
+/// fingerprint untouched and `compiled` false. That used to skip the jar step
+/// along with the compile, and the packaged artifact kept the old resource for
+/// as long as no Kotlin file changed — invisible under `kargo run` and
+/// `kargo test`, which read the staged directory rather than the jar, so the
+/// stale value only ever showed up in what was shipped.
 pub(super) fn package_output(
     phase: Phase<'_>,
     unit: &CompilationUnit,
@@ -60,7 +60,7 @@ pub(super) fn package_output(
 /// Create the output directory and run the JDK's `jar` into it.
 ///
 /// Spun while it runs: `jar` is a JVM launch over every class the compile
-/// produced, which is long enough to be worth attributing (kargo#191).
+/// produced, which is long enough to be worth attributing.
 fn write_jar(phase: Phase<'_>, jar: &str, jar_path: &Path) -> miette::Result<Option<PathBuf>> {
     let ctx = phase.ctx;
     if let Some(output_dir) = jar_path.parent() {
@@ -388,7 +388,7 @@ mod tests {
         let unit = fixture::main_unit(&ctx, vec![resource.parent().expect("a parent").to_path_buf()]);
         mark_packaged(&ctx, &unit);
 
-        // The repro: only the resource moves, so nothing recompiles (kargo#217).
+        // The repro: only the resource moves, so nothing recompiles.
         write(&resource, "port = 9090");
         package_output(fixture::phase(&ctx, &cache, &opts), &unit, false).expect("nothing to package is not a failure");
 

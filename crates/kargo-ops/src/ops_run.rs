@@ -202,10 +202,10 @@ fn runtime_classpath(build: &BuildResult) -> String {
 /// Start the program on Kargo's own streams.
 ///
 /// Inherited rather than captured, which is what gets a server's log onto the
-/// terminal while it is up and lets an interactive program read its input
-/// (kargo#187). Capturing both pipes and relaying them afterwards printed
-/// nothing until the program exited, so a program that never exits printed
-/// nothing at all, and it reordered the two streams besides.
+/// terminal while it is up and lets an interactive program read its input.
+/// Capturing both pipes and relaying them afterwards printed nothing until the
+/// program exited, so a program that never exits printed nothing at all, and
+/// it reordered the two streams besides.
 fn invoke(build: &BuildResult, main_class: &str, run_args: &[String]) -> miette::Result<Program> {
     let java_bin = kargo_toolchain::sdk::jdk_tool(&build.preflight.jdk.home, "java");
 

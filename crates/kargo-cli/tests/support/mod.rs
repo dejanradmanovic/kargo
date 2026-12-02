@@ -94,10 +94,10 @@ pub fn kargo_in(dir: &Path) -> Command {
 /// and return the handle without waiting for it.
 ///
 /// `kargo_ok` and friends run a command to completion, which cannot answer
-/// what a program has printed *while it is still running* -- the question
-/// kargo#187 is about. One file for both streams is the shell redirection from
-/// the issue's reproduction, `kargo run > run.log 2>&1`, and it keeps the two
-/// streams in the order the program wrote them.
+/// what a program has printed *while it is still running*. One file for both
+/// streams is the shell redirection such a program is normally watched
+/// through, `kargo run > run.log 2>&1`, and it keeps the two streams in the
+/// order the program wrote them.
 pub fn kargo_spawn(dir: &Path, args: &[&str], env: &[(&str, &str)], log: &Path) -> std::process::Child {
     let out = fs::File::create(log).unwrap_or_else(|e| panic!("create {}: {e}", log.display()));
     let err = out.try_clone().expect("a second handle onto the log file");
@@ -138,8 +138,8 @@ pub fn appears_while_running(child: &mut std::process::Child, log: &Path, needle
 /// Ask `child` to stop the way a supervisor would, and wait for it to exit.
 ///
 /// Answers whether it exited by itself. A `kargo watch` that is killed instead
-/// never gets to stop the program it started, which is the orphan kargo#187
-/// describes -- and an instrumented binary that is killed never writes its
+/// never gets to stop the program it started, so the service it launched is
+/// orphaned -- and an instrumented binary that is killed never writes its
 /// coverage profile either, which is why the watch tests ask rather than kill.
 ///
 /// Falls back to [`kill_tree`] when the ask goes unanswered, so a hung session

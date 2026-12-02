@@ -2,7 +2,8 @@
 <!-- A module POM: four dependencies, not one of which carries a version.
      `core` is managed by the parent, `extra` and `slf4j-api` by the
      grandparent, `mockito-core` by the parent as `test`. This is the shape of
-     ch.qos.logback:logback-classic, which is where kargo#179 was found. -->
+     ch.qos.logback:logback-classic, where the managed-version defect was
+     found. -->
 <project>
   <parent>
     <groupId>com.example</groupId>

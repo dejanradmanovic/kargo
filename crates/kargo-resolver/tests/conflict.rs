@@ -27,8 +27,8 @@ fn report_with_conflicts() {
     assert!(s.contains("requested 2.0 but resolved 1.0"));
 }
 
-/// kargo#182: the same disagreement reached from a dozen POMs is one entry.
-/// Before `--conflicts` reported anything, the repetition was invisible.
+/// The same disagreement reached from a dozen POMs is one entry. Before
+/// `--conflicts` reported anything, the repetition was invisible.
 #[test]
 fn the_same_conflict_is_recorded_once() {
     let mut report = Report::new();

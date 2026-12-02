@@ -1,10 +1,10 @@
 //! Provisioning the dev-dependency jars the test classpath needs.
 //!
 //! `kargo build` stopped treating a test-scope jar missing from the cache as a
-//! stale lockfile (kargo#225): it compiles `main`, and those jars are on no
-//! classpath it assembles. That makes `kargo test` the command that has to
-//! fetch them -- the same rule annotation processing already follows for its
-//! own processor jars.
+//! stale lockfile: it compiles `main`, and those jars are on no classpath it
+//! assembles. That makes `kargo test` the command that has to fetch them --
+//! the same rule annotation processing already follows for its own processor
+//! jars.
 
 use std::path::Path;
 
@@ -18,8 +18,8 @@ use crate::ops_fetch::DEV_SCOPE;
 /// reporting whether anything arrived.
 ///
 /// By coordinate rather than by re-resolving: the lockfile already settled the
-/// versions, and a full re-resolve to recover one jar is the cost kargo#225
-/// took out of `kargo build`. Bringing it back here would move the problem
+/// versions, and a full re-resolve to recover one jar is the cost that was
+/// taken out of `kargo build`. Bringing it back here would move the problem
 /// rather than fix it.
 pub(super) async fn ensure_dev_dependencies(
     project_dir: &Path,
@@ -89,7 +89,7 @@ mod tests {
             missing,
             vec![("com.example".into(), "kotlin-test".into(), "1.0.0".into())],
             "a compile jar is the build's to fetch and a processor jar the KSP pass's; \
-             picking those up here would undo kargo#225"
+             picking those up here would fetch what is not this pass's to fetch"
         );
     }
 

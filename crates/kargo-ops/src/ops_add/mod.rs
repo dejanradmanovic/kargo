@@ -3,8 +3,8 @@
 //! The version is optional. `kargo add io.ktor:ktor-server-core-jvm` asks the
 //! configured repositories which release is current, rather than sending the
 //! user to read `maven-metadata.xml` in a browser — a file Kargo already
-//! fetches for `kargo outdated` (kargo#186). [`version`] does that lookup and
-//! [`edit`] writes the answer.
+//! fetches for `kargo outdated`. [`version`] does that lookup and [`edit`]
+//! writes the answer.
 
 mod edit;
 mod version;

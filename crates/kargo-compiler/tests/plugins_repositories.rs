@@ -1,4 +1,4 @@
-//! kargo#184: tool jars come from the project's `[repositories]`.
+//! Tool jars come from the project's `[repositories]`.
 //!
 //! `ensure_maven_jar` went straight to a hardcoded Maven Central, so the JUnit
 //! launcher, the KSP jars and the compiler plugins all ignored a configured

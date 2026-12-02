@@ -1,5 +1,5 @@
-//! kargo#190: under `--offline`, a cache miss names the coordinate and the
-//! cache, not a connection.
+//! Under `--offline`, a cache miss names the coordinate and the cache, not a
+//! connection.
 //!
 //! Its own target because the switch is process-wide, and because the point of
 //! the test is that no repository is contacted — a mock server here would only
@@ -34,9 +34,9 @@ async fn an_empty_cache_offline_names_what_is_missing() {
         rendered.contains("logback-classic:1.5.38"),
         "the coordinate is the whole question when the cache is short: {rendered}"
     );
-    // Both halves of the search, not just one. The store moved out of the
-    // project in kargo#189, so asserting on `dependencies` alone would have
-    // passed while the message named a directory the user cannot act on.
+    // Both halves of the search, not just one. The store has moved out of the
+    // project, so asserting on `dependencies` alone would have passed while
+    // the message named a directory the user cannot act on.
     assert!(
         rendered.contains(&kargo_maven::cache::shared_store().display().to_string()),
         "the machine-wide store is where a fetch would have written it: {rendered}"

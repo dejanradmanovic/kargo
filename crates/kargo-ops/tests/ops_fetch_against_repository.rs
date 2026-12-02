@@ -84,8 +84,8 @@ fn lockfile(dir: &Path) -> Lockfile {
     Lockfile::from_path(&dir.join("Kargo.lock")).expect("fetch should have written a lockfile")
 }
 
-/// Where a fetched jar lands: the store, which is machine-wide since
-/// kargo#189 rather than a directory under the project.
+/// Where a fetched jar lands: the store, which is machine-wide rather than a
+/// directory under the project.
 fn cached_jar(group: &str, artifact: &str, version: &str) -> std::path::PathBuf {
     kargo_maven::cache::shared_store()
         .join(group.replace('.', "/"))
@@ -97,8 +97,8 @@ fn cached_jar(group: &str, artifact: &str, version: &str) -> std::path::PathBuf 
 /// Relocate the artifact store, once, into this target's temporary directory.
 ///
 /// Every test here has to call it before it fetches, because the store is
-/// machine-wide (kargo#189) and the default one is the developer's own: these
-/// tests would read and write the cache their machine builds against.
+/// machine-wide and the default one is the developer's own: these tests would
+/// read and write the cache their machine builds against.
 ///
 /// Relocating it once per process rather than once per test is the whole
 /// point. `KARGO_HOME` belongs to the process, so a store per test means
@@ -133,7 +133,7 @@ fn verbose() -> FetchOptions {
     }
 }
 
-/// A fetch narrowed to one half of the graph (kargo#225).
+/// A fetch narrowed to one half of the graph.
 fn narrowed(scope: Scope) -> FetchOptions {
     FetchOptions { verbose: false, scope }
 }
@@ -371,9 +371,9 @@ async fn serve_prod_and_dev(server: &MockServer, prefix: &str) {
     serve_rest_as_missing(server).await;
 }
 
-/// kargo#225: `--skip-dev` narrows what is downloaded and nothing else. A
-/// release image layer has no classpath to put a test jar on, and used to
-/// download the whole test graph anyway.
+/// `--skip-dev` narrows what is downloaded and nothing else. A release image
+/// layer has no classpath to put a test jar on, and used to download the whole
+/// test graph anyway.
 #[tokio::test]
 async fn skip_dev_downloads_the_production_half_and_locks_both() {
     store();
@@ -522,11 +522,11 @@ fn the_test_project_never_resolves_against_the_real_maven_central() {
     );
 }
 
-/// kargo#185: the lockfile's `source` was `repos.first()` for every package,
-/// whoever served it. Wrong for everything behind a secondary repository, and
-/// silently plausible, because it always named a repository the project does
-/// use. Two repositories where only the second has the jar is the case that
-/// tells them apart.
+/// The lockfile's `source` was once `repos.first()` for every package, whoever
+/// served it. Wrong for everything behind a secondary repository, and silently
+/// plausible, because it always named a repository the project does use. Two
+/// repositories where only the second has the jar is the case that tells them
+/// apart.
 #[tokio::test]
 async fn the_lockfile_names_the_repository_that_served_the_jar() {
     store();
