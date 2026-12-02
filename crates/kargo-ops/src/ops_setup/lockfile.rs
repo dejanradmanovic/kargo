@@ -60,17 +60,21 @@ fn needs_resolve(project_dir: &Path, manifest: &Manifest, lockfile_path: &Path) 
 
 /// Whether a locked package's JAR is absent from the cache.
 ///
-/// Three scopes are exempt, on one rule: a JAR the build itself never opens is
+/// Four scopes are exempt, on one rule: a JAR the build itself never opens is
 /// fetched by whatever pass does open it, so its absence says nothing about
 /// whether the lockfile is current. KSP and KAPT processors are fetched by
 /// annotation processing; a dev-dependency is fetched by `kargo test`, which
-/// compiles the only source set those JARs are on. Treating a missing test JAR
-/// as a stale lockfile made every `kargo build` on a cache that had dropped
-/// one re-resolve the whole graph -- a network round trip per direct
+/// compiles the only source set those JARs are on; and a tool jar is
+/// provisioned by the command that runs it (kargo#232). Treating a missing
+/// test JAR as a stale lockfile made every `kargo build` on a cache that had
+/// dropped one re-resolve the whole graph -- a network round trip per direct
 /// dependency -- to recover JARs it would not put on a classpath (kargo#225).
 fn is_missing_from_cache(pkg: &LockedPackage, cache: &LocalCache) -> bool {
     let scope = pkg.scope.as_deref().unwrap_or("compile");
-    if matches!(scope, "ksp" | "kapt" | crate::ops_fetch::DEV_SCOPE) {
+    if matches!(
+        scope,
+        "ksp" | "kapt" | crate::ops_fetch::DEV_SCOPE | kargo_core::lockfile::TOOL_SCOPE
+    ) {
         return false;
     }
 
@@ -291,6 +295,22 @@ mod tests {
         assert!(
             !is_missing_from_cache(&processor, &cache),
             "a KSP JAR is fetched by the pass that needs it, so its absence says nothing"
+        );
+    }
+
+    /// kargo#232: the launcher is provisioned by the command that runs it, so
+    /// the rule the processor scopes follow applies to it too -- and here it
+    /// matters more, because `kargo build` never opens the launcher at all.
+    #[test]
+    fn a_tool_jar_missing_from_the_cache_is_not_a_stale_lockfile() {
+        let cache = LocalCache::new(Path::new("nowhere"));
+        let mut tool = locked("junit-platform-console-standalone", None);
+        tool.scope = Some(kargo_core::lockfile::TOOL_SCOPE.to_string());
+
+        assert!(
+            !is_missing_from_cache(&tool, &cache),
+            "a build that re-resolved the whole graph to recover the test launcher would pay \
+             a network round trip per direct dependency for a jar it will not put on a classpath"
         );
     }
 

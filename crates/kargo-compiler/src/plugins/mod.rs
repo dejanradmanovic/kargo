@@ -140,9 +140,33 @@ pub async fn ensure_maven_jar(
     repos: &[Repository],
     coord: (&str, &str, &str),
 ) -> miette::Result<Option<PathBuf>> {
+    Ok(provision_maven_jar(cache, repos, coord).await?.map(|jar| jar.path))
+}
+
+/// A tool jar in the cache, and where this call learned it came from.
+#[derive(Debug, Clone)]
+pub struct Provisioned {
+    /// Where the jar is on disk.
+    pub path: PathBuf,
+    /// The repository that served it, and `None` when the cache already held
+    /// it: nothing was downloaded, so nothing was learned, and a provenance
+    /// that was inferred rather than observed is the thing kargo#185 removed.
+    pub source: Option<String>,
+}
+
+/// [`ensure_maven_jar`], reporting which repository served the jar.
+///
+/// Split out for the lockfile's sake: a tool jar is recorded with the `tool`
+/// scope now, and `source` is one of the two fields that recording it exists
+/// to fill in (kargo#232).
+pub async fn provision_maven_jar(
+    cache: &LocalCache,
+    repos: &[Repository],
+    coord: (&str, &str, &str),
+) -> miette::Result<Option<Provisioned>> {
     let (group, artifact, version) = coord;
     if let Some(path) = cache.get_jar(group, artifact, version, None) {
-        return Ok(Some(path));
+        return Ok(Some(Provisioned { path, source: None }));
     }
 
     let client = kargo_maven::download::build_client()?;
@@ -151,7 +175,10 @@ pub async fn ensure_maven_jar(
     for repo in repos {
         let url = repo.jar_url(group, artifact, version, None);
         if let Some(data) = kargo_maven::download::artifact(&client, repo, &url, &label).await? {
-            return Ok(Some(cache.put_jar(group, artifact, version, None, &data)?));
+            return Ok(Some(Provisioned {
+                path: cache.put_jar(group, artifact, version, None, &data)?,
+                source: Some(repo.url.clone()),
+            }));
         }
     }
 

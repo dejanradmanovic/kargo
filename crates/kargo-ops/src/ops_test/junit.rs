@@ -29,8 +29,16 @@ pub fn needs_launcher<'a>(artifacts: impl IntoIterator<Item = &'a str>) -> bool 
 /// Whether the locked dependencies imply a JUnit-based test runner.
 ///
 /// This is what decides between the JUnit path and the `fun main()` fallback.
+///
+/// The tool jars are excluded, and that is load-bearing rather than tidy: the
+/// launcher is itself recorded in the lockfile now (kargo#232), and its name
+/// contains `junit`. Reading the whole file would make this answer "yes"
+/// because a previous fetch recorded the launcher -- the predicate satisfying
+/// itself -- and a project that has since dropped its test framework would
+/// keep taking the JUnit path while `ops_fetch` read the resolution and said
+/// otherwise. That disagreement is the bug kargo#227 fixed.
 fn lockfile_needs_junit(lockfile: &kargo_core::lockfile::Lockfile) -> bool {
-    needs_launcher(lockfile.package.iter().map(|pkg| pkg.name.as_str()))
+    needs_launcher(lockfile.dependencies().map(|pkg| pkg.name.as_str()))
 }
 
 /// The console launcher jar, fetching it if the project needs one and the
@@ -110,6 +118,32 @@ mod tests {
         assert!(
             !lockfile_needs_junit(&lockfile),
             "nothing should be downloaded for a project that runs `fun main()` tests"
+        );
+    }
+
+    /// The predicate must not read Kargo's own launcher as evidence that the
+    /// project uses JUnit. The entry's name contains `junit`, so before
+    /// kargo#232 filtered the tool scope out this answered yes to a lockfile
+    /// that held nothing but the launcher a previous fetch recorded -- and
+    /// `ops_fetch`, which reads the resolution, would have said no.
+    #[test]
+    fn lockfile_needs_junit_ignores_the_launcher_it_recorded_itself() {
+        let mut launcher = locked("junit-platform-console-standalone");
+        launcher.group = "org.junit.platform".into();
+        launcher.scope = Some(kargo_core::lockfile::TOOL_SCOPE.into());
+
+        assert!(
+            !lockfile_needs_junit(&Lockfile {
+                package: vec![launcher.clone()]
+            }),
+            "a project that has dropped its test framework runs `fun main()` tests again, \
+             whatever the last fetch left in the file"
+        );
+        assert!(
+            lockfile_needs_junit(&Lockfile {
+                package: vec![launcher, locked("kotlin-test")]
+            }),
+            "the framework beside it is what the answer comes from"
         );
     }
 

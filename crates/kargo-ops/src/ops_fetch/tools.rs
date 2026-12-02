@@ -14,8 +14,11 @@
 //! two were answering the same question from opposite directions and only
 //! pruning had an answer.
 
+use std::collections::HashMap;
+
 use kargo_compiler::buildtools;
 use kargo_compiler::plugins;
+use kargo_core::lockfile::{LockedPackage, Lockfile, ResolvedPackageInfo, TOOL_SCOPE};
 use kargo_core::manifest::Manifest;
 use kargo_maven::cache::LocalCache;
 use kargo_maven::repository::Repository;
@@ -64,6 +67,18 @@ pub(super) fn needed(manifest: &Manifest, result: &ResolutionResult, cache: &Loc
     coords
 }
 
+/// What a provision did: how many jars arrived, and where the ones it
+/// downloaded came from.
+#[derive(Default)]
+pub(super) struct Provisioned {
+    /// How many of the missing jars are now in the cache.
+    pub(super) count: u32,
+    /// `group:artifact:version` to the repository that served it, for the
+    /// jars this run actually downloaded. A jar the cache already held is
+    /// absent: nothing was learned about it (kargo#185).
+    pub(super) sources: HashMap<String, String>,
+}
+
 /// Download the tool jars this project's commands provision for themselves,
 /// and report how many arrived.
 ///
@@ -71,27 +86,119 @@ pub(super) fn needed(manifest: &Manifest, result: &ResolutionResult, cache: &Loc
 /// [`super::fetching`]: the launcher is cache-first by coordinate, and KSP2's
 /// jars come from a GitHub release archive instead of a repository, so neither
 /// is reachable from a list of Maven coordinates alone.
-pub(super) async fn provision(request: &Request<'_>) -> miette::Result<u32> {
+pub(super) async fn provision(request: &Request<'_>) -> miette::Result<Provisioned> {
     let wanted = needed(request.manifest, request.result, request.cache);
     let missing: Vec<Coord> = wanted.into_iter().filter(|c| !is_cached(c, request.cache)).collect();
     if missing.is_empty() {
-        return Ok(0);
+        return Ok(Provisioned::default());
     }
 
+    let mut sources = HashMap::new();
     if needs_launcher(request.result) {
-        plugins::ensure_maven_jar(
-            request.cache,
-            request.repos,
-            (JUNIT_PLATFORM_GROUP, JUNIT_PLATFORM_STANDALONE, JUNIT_PLATFORM_VERSION),
-        )
-        .await?;
+        let coord = (JUNIT_PLATFORM_GROUP, JUNIT_PLATFORM_STANDALONE, JUNIT_PLATFORM_VERSION);
+        if let Some(provisioned) = plugins::provision_maven_jar(request.cache, request.repos, coord).await? {
+            if let Some(source) = provisioned.source {
+                sources.insert(coord_key(coord), source);
+            }
+        }
     }
 
     if let Some(version) = ksp_version(request.manifest) {
         plugins::ensure_ksp_toolchain(request.cache, request.repos, &version).await?;
     }
 
-    Ok(missing.iter().filter(|c| is_cached(c, request.cache)).count() as u32)
+    Ok(Provisioned {
+        count: missing.iter().filter(|c| is_cached(c, request.cache)).count() as u32,
+        sources,
+    })
+}
+
+/// The tool jars `Kargo.lock` records, as the lockfile's own package list.
+///
+/// A strict subset of [`needed`], and the difference is the whole of the
+/// design: a lockfile has to be a function of the manifest and the resolution,
+/// and two of the three sources `needed` reads are not.
+/// `buildtools::provisioned_jars` reports what *this machine* has already
+/// provisioned -- empty until the backend has run once -- and KSP2's
+/// coroutines version is read from a cached POM with a hardcoded fallback. Two
+/// checkouts of one commit would record different files, and `kargo lock`
+/// would stop being idempotent on a cold cache. The launcher has neither
+/// problem: pinned constants, and a predicate over the resolution (kargo#232).
+///
+/// `checksum` is the digest of the jar in the cache, and `source` the
+/// repository `learned` says served it; either falls back to what the previous
+/// lockfile recorded rather than being blanked, because an uncached jar is no
+/// evidence that the one it names has a different digest.
+pub(crate) fn recorded(record: &Recording<'_>) -> Vec<ResolvedPackageInfo> {
+    lockable(record.result)
+        .into_iter()
+        .map(|coord| {
+            let key = coord_key((&coord.0, &coord.1, &coord.2));
+            ResolvedPackageInfo {
+                scope: Some(TOOL_SCOPE.to_string()),
+                checksum: cached_digest(&coord, record.cache).or_else(|| previous(record, &key, |pkg| &pkg.checksum)),
+                source: record
+                    .learned
+                    .get(&key)
+                    .cloned()
+                    .or_else(|| previous(record, &key, |pkg| &pkg.source)),
+                group: coord.0,
+                artifact: coord.1,
+                version: coord.2,
+                targets: vec![],
+                dependencies: vec![],
+            }
+        })
+        .collect()
+}
+
+/// What recording the tool jars needs to know.
+pub(crate) struct Recording<'a> {
+    pub(crate) result: &'a ResolutionResult,
+    pub(crate) cache: &'a LocalCache,
+    /// The lockfile being replaced, whose checksums and sources carry forward.
+    pub(crate) previous: Option<&'a Lockfile>,
+    /// What this run's own downloads learned, empty for a command that
+    /// downloaded nothing.
+    pub(crate) learned: &'a HashMap<String, String>,
+}
+
+/// The tool jars that belong in a lockfile, as coordinates.
+fn lockable(result: &ResolutionResult) -> Vec<Coord> {
+    if !needs_launcher(result) {
+        return Vec::new();
+    }
+    vec![(
+        JUNIT_PLATFORM_GROUP.into(),
+        JUNIT_PLATFORM_STANDALONE.into(),
+        JUNIT_PLATFORM_VERSION.into(),
+    )]
+}
+
+/// One field of this coordinate's entry in the lockfile being replaced.
+fn previous(record: &Recording<'_>, key: &str, field: impl Fn(&LockedPackage) -> &Option<String>) -> Option<String> {
+    record
+        .previous?
+        .package
+        .iter()
+        .find(|pkg| coord_key((&pkg.group, &pkg.name, &pkg.version)) == key)
+        .and_then(|pkg| field(pkg).clone())
+}
+
+/// The digest of the cached jar, which is what a later build verifies against.
+///
+/// Hashed from the file rather than taken from a repository's own sidecar: a
+/// tool jar is provisioned through the cache-first `ensure_*` path, which does
+/// not fetch one. So this catches a cache that changed under the project --
+/// what `verify_cached_checksums` is for -- and not a bad download.
+fn cached_digest(coord: &Coord, cache: &LocalCache) -> Option<String> {
+    let (group, artifact, version) = coord;
+    let jar = cache.get_jar(group, artifact, version, None)?;
+    kargo_util::hash::sha256_file_streaming(&jar).ok()
+}
+
+fn coord_key(coord: (&str, &str, &str)) -> String {
+    format!("{}:{}:{}", coord.0, coord.1, coord.2)
 }
 
 /// Whether `kargo test` on this project will want the JUnit console launcher.
@@ -253,6 +360,159 @@ mod tests {
         );
     }
 
+    /// The launcher's coordinate, as the lockfile records it.
+    fn launcher_key() -> String {
+        format!("{JUNIT_PLATFORM_GROUP}:{JUNIT_PLATFORM_STANDALONE}:{JUNIT_PLATFORM_VERSION}")
+    }
+
+    fn recording<'a>(
+        result: &'a ResolutionResult,
+        cache: &'a LocalCache,
+        previous: Option<&'a Lockfile>,
+        learned: &'a HashMap<String, String>,
+    ) -> Recording<'a> {
+        Recording {
+            result,
+            cache,
+            previous,
+            learned,
+        }
+    }
+
+    /// A lockfile already recording the launcher, as a previous fetch left it.
+    fn previously_locked(checksum: Option<&str>, source: Option<&str>) -> Lockfile {
+        Lockfile {
+            package: vec![LockedPackage {
+                name: JUNIT_PLATFORM_STANDALONE.into(),
+                group: JUNIT_PLATFORM_GROUP.into(),
+                version: JUNIT_PLATFORM_VERSION.into(),
+                checksum: checksum.map(str::to_string),
+                source: source.map(str::to_string),
+                scope: Some(TOOL_SCOPE.into()),
+                targets: vec![],
+                dependencies: vec![],
+            }],
+        }
+    }
+
+    #[test]
+    fn the_launcher_is_recorded_under_the_tool_scope() {
+        let (_tmp, cache) = cache();
+        let result = resolved(&["kotlin-test"]);
+
+        let packages = recorded(&recording(&result, &cache, None, &HashMap::new()));
+
+        assert_eq!(packages.len(), 1, "one tool jar belongs in the file");
+        assert_eq!(packages[0].group, JUNIT_PLATFORM_GROUP);
+        assert_eq!(packages[0].artifact, JUNIT_PLATFORM_STANDALONE);
+        assert_eq!(packages[0].version, JUNIT_PLATFORM_VERSION);
+        assert_eq!(
+            packages[0].scope.as_deref(),
+            Some(TOOL_SCOPE),
+            "the scope is what every reader tells a tool jar apart by"
+        );
+        assert!(
+            packages[0].dependencies.is_empty(),
+            "nothing resolved it, so it pulled nothing in"
+        );
+    }
+
+    #[test]
+    fn a_project_with_no_test_framework_records_no_tool_jar() {
+        let (_tmp, cache) = cache();
+        let result = resolved(&["kotlinx-coroutines-core"]);
+
+        assert!(
+            recorded(&recording(&result, &cache, None, &HashMap::new())).is_empty(),
+            "the launcher is recorded only where `kargo test` would provision one"
+        );
+    }
+
+    /// The determinism rule: `needed` reads the cache, and a lockfile cannot.
+    #[test]
+    fn the_cache_derived_tool_jars_are_not_recorded() {
+        let (_tmp, cache) = cache();
+        let m = manifest(
+            "[ksp]
+koin = \"io.insert-koin:koin-ksp-compiler:2.1.0\"
+",
+        );
+        let result = resolved(&["kotlin-test"]);
+
+        let needed = needed(&m, &result, &cache);
+        let packages = recorded(&recording(&result, &cache, None, &HashMap::new()));
+
+        assert!(
+            needed.len() > packages.len(),
+            "the KSP toolchain is provisioned and kept, so `needed` names it: {needed:?}"
+        );
+        assert!(
+            packages.iter().all(|pkg| pkg.artifact == JUNIT_PLATFORM_STANDALONE),
+            "the KSP jars' coordinates come from a cached POM, and the build-tools jars from \
+             what this machine already provisioned, so recording either would make the \
+             lockfile a record of the machine that wrote it: {:?}",
+            packages.iter().map(|pkg| &pkg.artifact).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn the_recorded_checksum_is_the_digest_of_the_cached_jar() {
+        let (_tmp, cache) = cache();
+        cache
+            .put_jar(
+                JUNIT_PLATFORM_GROUP,
+                JUNIT_PLATFORM_STANDALONE,
+                JUNIT_PLATFORM_VERSION,
+                None,
+                b"launcher",
+            )
+            .expect("the cache is writable");
+        let result = resolved(&["kotlin-test"]);
+
+        let packages = recorded(&recording(&result, &cache, None, &HashMap::new()));
+
+        assert_eq!(
+            packages[0].checksum.as_deref(),
+            Some(kargo_util::hash::sha256_bytes(b"launcher").as_str()),
+            "this digest is what `verify_cached_checksums` compares a later build against, \
+             which is the point of recording the jar at all"
+        );
+    }
+
+    #[test]
+    fn an_uncached_jar_keeps_what_the_previous_lockfile_recorded() {
+        let (_tmp, cache) = cache();
+        let previous = previously_locked(Some("d1ge57"), Some("https://mirror.example/maven2"));
+        let result = resolved(&["kotlin-test"]);
+
+        let packages = recorded(&recording(&result, &cache, Some(&previous), &HashMap::new()));
+
+        assert_eq!(
+            (packages[0].checksum.as_deref(), packages[0].source.as_deref()),
+            (Some("d1ge57"), Some("https://mirror.example/maven2")),
+            "a cache that does not hold the jar is no evidence that the jar it names has a \
+             different digest, so blanking the fields would lose both on every cold relock"
+        );
+    }
+
+    #[test]
+    fn a_download_this_run_made_names_the_repository_that_served_it() {
+        let (_tmp, cache) = cache();
+        let previous = previously_locked(None, Some("https://repo.maven.apache.org/maven2"));
+        let mut learned = HashMap::new();
+        learned.insert(launcher_key(), "https://mirror.example/maven2".to_string());
+        let result = resolved(&["kotlin-test"]);
+
+        let packages = recorded(&recording(&result, &cache, Some(&previous), &learned));
+
+        assert_eq!(
+            packages[0].source.as_deref(),
+            Some("https://mirror.example/maven2"),
+            "what this run observed outranks what an older file said, or a project moved to a \
+             mirror would keep claiming Central served its launcher"
+        );
+    }
+
     #[tokio::test]
     async fn a_project_needing_no_tool_jars_contacts_no_repository() {
         let (_tmp, cache) = cache();
@@ -268,6 +528,6 @@ mod tests {
         .await
         .expect("having nothing to do is not a failure");
 
-        assert_eq!(fetched, 0, "an empty list must not turn into an empty download");
+        assert_eq!(fetched.count, 0, "an empty list must not turn into an empty download");
     }
 }

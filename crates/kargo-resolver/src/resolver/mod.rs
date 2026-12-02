@@ -192,10 +192,14 @@ fn resolve_dep_coordinate(dep: &Dependency, _name: &str, manifest: &Manifest) ->
 }
 
 /// Build a lookup from `group:artifact` to locked version.
+///
+/// Over the dependencies only: a tool jar is in the file but in no dependency
+/// graph, so pinning a resolution against one would answer a question nothing
+/// asked (kargo#232).
 fn build_lock_index(lockfile: Option<&Lockfile>) -> HashMap<String, String> {
     let mut index = HashMap::new();
     if let Some(lf) = lockfile {
-        for pkg in &lf.package {
+        for pkg in lf.dependencies() {
             index.insert(format!("{}:{}", pkg.group, pkg.name), pkg.version.clone());
         }
     }
@@ -215,7 +219,7 @@ fn compute_stale_keys(direct_deps: &[(MavenCoordinate, String)], lockfile: Optio
     };
 
     let mut children: HashMap<String, Vec<String>> = HashMap::new();
-    for pkg in &lf.package {
+    for pkg in lf.dependencies() {
         let key = format!("{}:{}", pkg.group, pkg.name);
         let deps: Vec<String> = pkg
             .dependencies

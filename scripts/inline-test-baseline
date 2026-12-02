@@ -56,6 +56,7 @@ crates/kargo-ops/src/ops_completions/shell.rs mod:shell
 crates/kargo-ops/src/ops_fetch/cached.rs is_intact
 crates/kargo-ops/src/ops_fetch/mod.rs Summary
 crates/kargo-ops/src/ops_fetch/prune.rs stale_artifacts
+crates/kargo-ops/src/ops_fetch/record.rs previous
 crates/kargo-ops/src/ops_fetch/tools.rs needed
 crates/kargo-ops/src/ops_fetch/verify.rs Checkable
 crates/kargo-ops/src/ops_outdated.rs is_major_bump

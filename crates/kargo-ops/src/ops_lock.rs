@@ -87,8 +87,21 @@ pub async fn lock(project_root: &Path, verbose: bool) -> miette::Result<()> {
     // `kargo lock` fetches nothing, so it learns nothing new about where a jar
     // came from; what the previous lockfile recorded is carried forward and
     // anything else is left unsaid rather than guessed at (kargo#185).
-    let sources = crate::ops_fetch::previous_sources(crate::load_lockfile(project_root).as_ref());
-    let lock_packages = resolution_to_lockfile_packages(&result, &checksums, &sources);
+    let existing = crate::load_lockfile(project_root);
+    let sources = crate::ops_fetch::previous_sources(existing.as_ref());
+    let mut lock_packages = resolution_to_lockfile_packages(&result, &checksums, &sources);
+
+    // The tool jars are the project's too, and a `lock` that left them out
+    // would delete what the last `fetch` recorded (kargo#232). Nothing is
+    // provisioned here, so `learned` is empty and both fields fall back to the
+    // file being rewritten.
+    lock_packages.extend(crate::ops_fetch::tools::recorded(&crate::ops_fetch::tools::Recording {
+        result: &result,
+        cache: &cache,
+        previous: existing.as_ref(),
+        learned: &HashMap::new(),
+    }));
+
     let lockfile = Lockfile::generate(lock_packages);
     let lockfile_path = project_root.join("Kargo.lock");
     lockfile.write_to(&lockfile_path)?;

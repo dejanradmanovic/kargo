@@ -45,7 +45,7 @@ targets = ["jvm", "ios-arm64"]
 | `version` | string | The exact resolved version. |
 | `checksum` | string | `sha256:` or `sha1:` digest of the artifact. |
 | `source` | string | Repository URL the artifact came from. |
-| `scope` | string | Resolved scope: `compile`, `runtime`, `provided`, `test`. |
+| `scope` | string | Resolved scope: `compile`, `runtime`, `provided`, `test`, `ksp`, `kapt`. `tool` marks a jar Kargo provisions for itself, such as the test launcher. |
 | `targets` | list | Targets whose graph includes this package. |
 
 ### `[[package.dependencies]]`

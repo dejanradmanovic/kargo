@@ -1057,6 +1057,15 @@ group = "org.jetbrains.kotlinx"
 version = "1.11.0"
 
 [[package]]
+name = "junit-platform-console-standalone"
+group = "org.junit.platform"
+version = "1.11.4"
+checksum = "b016ef6b1c3454d6d7c2c88ce081dabf289699686af6622d6e4e2e1b54b4a2fc"
+source = "https://repo.maven.apache.org/maven2"
+scope = "tool"
+dependencies = []
+
+[[package]]
 name = "slf4j-api"
 group = "org.slf4j"
 version = "2.0.20"

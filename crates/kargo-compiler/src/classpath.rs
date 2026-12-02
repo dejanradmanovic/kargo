@@ -54,6 +54,7 @@ pub fn assemble(project_root: &Path, lockfile: &Lockfile) -> Classpath {
             "test" => test_only_jars.push(jar_path),
             "ksp" => ksp_jars.push(jar_path),
             "kapt" => kapt_jars.push(jar_path),
+            kargo_core::lockfile::TOOL_SCOPE => {}
             _ => compile_jars.push(jar_path),
         }
     }
