@@ -90,28 +90,28 @@ pub(super) fn compile_if_stale(session: &Session<'_>, unit: &CompilationUnit) ->
     let kotlin_version = build.preflight.toolchain.version.to_string();
     let fp_dir = fingerprint::storage_dir(session.project_dir, build.target.kebab_name(), &build.profile_name);
 
-    let fingerprint = match incremental::check(unit, &fp_dir, &kotlin_version) {
+    let stale = match incremental::check(unit, &fp_dir, &kotlin_version) {
         Decision::UpToDate => {
             ui::detail("test: up-to-date (skipped)");
             return Ok(());
         }
-        Decision::NeedsRebuild(fp) => fp,
+        Decision::NeedsRebuild(stale) => stale,
     };
 
     let build_cache = crate::build_cache(&session.config);
-    if build_cache.restore(&fingerprint, &session.test_classes_dir)? {
+    if build_cache.restore(&stale.fingerprint, &session.test_classes_dir)? {
         ui::detail("test: restored from cache");
-        return incremental::mark_complete(&fp_dir, "test", &fingerprint, unit, &kotlin_version);
+        return incremental::mark_complete(&fp_dir, "test", &stale);
     }
 
-    invoke_compiler(session, unit)?;
-    incremental::mark_complete(&fp_dir, "test", &fingerprint, unit, &kotlin_version)?;
-    let _ = build_cache.put(&fingerprint, &session.test_classes_dir);
+    invoke_compiler(session, unit, &stale.sources)?;
+    let _ = build_cache.put(&stale.fingerprint, &session.test_classes_dir);
+    incremental::mark_complete(&fp_dir, "test", &stale)?;
     Ok(())
 }
 
 /// Compile the unit, reporting the compiler's own diagnostics on failure.
-fn invoke_compiler(session: &Session<'_>, unit: &CompilationUnit) -> miette::Result<()> {
+fn invoke_compiler(session: &Session<'_>, unit: &CompilationUnit, sources: &[PathBuf]) -> miette::Result<()> {
     let build = session.build;
     let env = BuildEnv::new(&kargo_compiler::env::BuildFacts {
         manifest: &build.manifest,
@@ -132,7 +132,7 @@ fn invoke_compiler(session: &Session<'_>, unit: &CompilationUnit) -> miette::Res
         daemon: session.daemon.clone(),
     });
 
-    let output = compiler.compile(unit, &env)?;
+    let output = compiler.compile(unit, sources, &env)?;
     if output.success {
         return Ok(());
     }
@@ -188,8 +188,8 @@ mod tests {
         std::fs::create_dir_all(&session.test_classes_dir).expect("the temp dir is writable");
         std::fs::write(session.test_classes_dir.join("Marker.class"), "").expect("the temp dir is writable");
         let decision = kargo_compiler::incremental::check(&unit, &fp_dir, &kotlin_version);
-        if let kargo_compiler::incremental::Decision::NeedsRebuild(fp) = decision {
-            kargo_compiler::incremental::mark_complete(&fp_dir, "test", &fp, &unit, &kotlin_version)
+        if let kargo_compiler::incremental::Decision::NeedsRebuild(stale) = decision {
+            kargo_compiler::incremental::mark_complete(&fp_dir, "test", &stale)
                 .expect("the fingerprint directory is writable");
         }
 
@@ -212,14 +212,14 @@ mod tests {
         std::fs::create_dir_all(&session.test_classes_dir).expect("the temp dir is writable");
         std::fs::write(session.test_classes_dir.join("GreeterTest.class"), "").expect("the temp dir is writable");
         let decision = kargo_compiler::incremental::check(&unit, &fp_dir, &kotlin_version);
-        let kargo_compiler::incremental::Decision::NeedsRebuild(fp) = decision else {
+        let kargo_compiler::incremental::Decision::NeedsRebuild(stale) = decision else {
             panic!("a unit with no markers yet has to be built");
         };
-        kargo_compiler::incremental::mark_complete(&fp_dir, "test", &fp, &unit, &kotlin_version)
+        kargo_compiler::incremental::mark_complete(&fp_dir, "test", &stale)
             .expect("the fingerprint directory is writable");
 
         // Only main's output changes: no test source is touched, which is the
-        // shape of the normal edit-main-and-rerun loop (kargo#216).
+        // shape of the normal edit-main-and-rerun loop.
         std::fs::write(&main_class, "greet(String, Boolean)").expect("the temp dir is writable");
 
         assert!(

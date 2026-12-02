@@ -45,3 +45,60 @@ fn ensure_dir_idempotent() {
     ensure_dir(&dir).unwrap();
     assert!(dir.is_dir());
 }
+
+#[test]
+fn walk_files_visits_every_file_at_every_depth() {
+    let tmp = TempDir::new().unwrap();
+    std::fs::create_dir_all(tmp.path().join("a").join("b")).unwrap();
+    std::fs::write(tmp.path().join("top.txt"), b"1").unwrap();
+    std::fs::write(tmp.path().join("a").join("mid.txt"), b"22").unwrap();
+    std::fs::write(tmp.path().join("a").join("b").join("deep.txt"), b"333").unwrap();
+
+    let mut names = Vec::new();
+    kargo_util::fs::walk_files(tmp.path(), &mut |entry| {
+        names.push(entry.file_name().to_string_lossy().to_string());
+    });
+    names.sort();
+
+    assert_eq!(
+        names,
+        vec!["deep.txt", "mid.txt", "top.txt"],
+        "a nested tree has to be visited whole, and directories are not visited as files"
+    );
+}
+
+#[test]
+fn walk_files_on_a_directory_that_does_not_exist_visits_nothing() {
+    let tmp = TempDir::new().unwrap();
+    let mut visited = 0;
+
+    kargo_util::fs::walk_files(&tmp.path().join("absent"), &mut |_| visited += 1);
+
+    assert_eq!(
+        visited, 0,
+        "every caller is summarising a tree, so one that cannot be read is empty rather \
+         than an error"
+    );
+}
+
+#[test]
+fn dir_size_sums_every_file_at_every_depth() {
+    let tmp = TempDir::new().unwrap();
+    std::fs::create_dir_all(tmp.path().join("nested")).unwrap();
+    std::fs::write(tmp.path().join("top.bin"), vec![0u8; 100]).unwrap();
+    std::fs::write(tmp.path().join("nested").join("deep.bin"), vec![0u8; 23]).unwrap();
+
+    assert_eq!(
+        kargo_util::fs::dir_size(tmp.path()),
+        123,
+        "the cache's eviction budget is this number, so a missed file is a cache that \
+         grows past its limit"
+    );
+}
+
+#[test]
+fn dir_size_of_a_directory_that_does_not_exist_is_zero() {
+    let tmp = TempDir::new().unwrap();
+
+    assert_eq!(kargo_util::fs::dir_size(&tmp.path().join("absent")), 0);
+}

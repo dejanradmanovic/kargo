@@ -7,11 +7,11 @@
 //! `BuildConfig.kt` and runs the annotation processors first, and
 //! [`ops_build::assemble_unit`] describes what the compiler is handed. A check
 //! that assembled its own reported unresolved references to code the build
-//! compiles (kargo#180).
+//! compiles.
 //!
 //! It is also gated: [`Gate`] keeps a fingerprint of the unit it last checked
 //! successfully, under its own key so the build's marker and this one cannot
-//! satisfy each other (kargo#198).
+//! satisfy each other.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -177,8 +177,8 @@ impl Gate {
         incremental::check_without_output(unit, &self.dir, &self.kotlin_version)
     }
 
-    fn mark(&self, unit: &CompilationUnit, fp: &Fingerprint) -> miette::Result<()> {
-        incremental::mark_complete(&self.dir, &unit.name, fp, unit, &self.kotlin_version)
+    fn mark(&self, unit: &CompilationUnit, stale: &incremental::Stale) -> miette::Result<()> {
+        incremental::mark_complete(&self.dir, &unit.name, stale)
     }
 
     /// Keep what this check reported, so a skipped one can say it again.
@@ -196,8 +196,8 @@ impl Gate {
 /// report either way.
 ///
 /// `check` is the command meant to be run on every save, so a repeat run over
-/// an unchanged tree is the common case and the one worth not paying for
-/// (kargo#198). The marker is written only once the compiler has returned
+/// an unchanged tree is the common case and the one worth not paying for. The
+/// marker is written only once the compiler has returned
 /// success: a check that recorded a failing run would report `up-to-date` over
 /// code that does not compile.
 fn run_gated(phase: ops_build::Phase<'_>, unit: &CompilationUnit, start: Instant) -> miette::Result<()> {
@@ -216,20 +216,20 @@ fn run_gated(phase: ops_build::Phase<'_>, unit: &CompilationUnit, start: Instant
             // Reprinted verbatim, not annotated: an editor matches on
             // `file:line: severity:` and a cached warning is about the same
             // line as a fresh one. The `up-to-date` summary below is what says
-            // no compiler ran (kargo#209).
+            // no compiler ran.
             for diagnostic in gate.recall(unit) {
                 ui::diagnostic(&format_diagnostic(&diagnostic));
             }
             ui::status("Finished", &outcome_summary(&summary(Verdict::UpToDate)));
             return Ok(());
         }
-        Decision::NeedsRebuild(fp) => fp,
+        Decision::NeedsRebuild(stale) => stale,
     };
 
-    let output = type_check(phase, unit)?;
+    let output = type_check(phase, unit, &pending.sources)?;
     if output.success {
+        gate.remember(unit, &pending.fingerprint, &output)?;
         gate.mark(unit, &pending)?;
-        gate.remember(unit, &pending, &output)?;
     }
     report(&output, &summary(Verdict::Passed))
 }
@@ -240,7 +240,11 @@ fn run_gated(phase: ops_build::Phase<'_>, unit: &CompilationUnit, start: Instant
 /// until it ends, so without the spinner a slow check is indistinguishable from
 /// a hang. Shared with the build's phases rather than spun here, so that what
 /// `--quiet` and a redirected stream do to a spinner is decided once.
-fn type_check(phase: ops_build::Phase<'_>, unit: &CompilationUnit) -> miette::Result<CompilationOutput> {
+fn type_check(
+    phase: ops_build::Phase<'_>,
+    unit: &CompilationUnit,
+    sources: &[PathBuf],
+) -> miette::Result<CompilationOutput> {
     let ctx = phase.ctx;
     let compiler = dispatch::resolve(dispatch::Request {
         target: ctx.target,
@@ -251,6 +255,6 @@ fn type_check(phase: ops_build::Phase<'_>, unit: &CompilationUnit) -> miette::Re
     });
 
     ops_build::progress::during(phase, &ops_build::progress_message("Type-checking", unit), || {
-        compiler.check_only(unit, &ctx.env)
+        compiler.check_only(unit, sources, &ctx.env)
     })
 }

@@ -53,14 +53,17 @@ pub struct Toolchain {
 
 /// One compilation, as the backend needs it described.
 ///
-/// The facts, not the values derived from them: the sources to hand over, the
-/// settings hash and the state directory are all derivable from these, and
-/// deriving them here is what keeps a caller from getting the hash wrong --
-/// one that did not match the fingerprint's would discard the incremental
-/// state on builds that changed nothing.
+/// The settings hash and the state directory are derived here rather than
+/// passed in, which is what keeps a caller from getting the hash wrong -- one
+/// that did not match the fingerprint's would discard the incremental state on
+/// builds that changed nothing. The sources are passed in because the caller
+/// has already expanded them to reach its staleness decision.
 pub struct Job<'a> {
     /// The unit being compiled.
     pub unit: &'a CompilationUnit,
+    /// The unit's sources, already expanded by the caller that decided the
+    /// unit was stale.
+    pub sources: &'a [PathBuf],
     /// The `-jvm-target` value.
     pub java_target: &'a str,
     /// The project root, under which the state directory lives.
@@ -116,7 +119,7 @@ impl Toolchain {
 
         let spec_file = spec::Spec {
             implementation: &self.implementation,
-            sources: &job.unit.all_sources(),
+            sources: job.sources,
             output_dir,
             work_dir: &work_dir,
             project_dir: job.project_dir,
@@ -315,6 +318,7 @@ mod tests {
 
         let job = Job {
             unit: &unit,
+            sources: &unit.sources,
             java_target: "21",
             project_dir: tmp.path(),
             profile: "dev",
@@ -352,6 +356,7 @@ mod tests {
         let unit = unit(tmp.path());
         let job = Job {
             unit: &unit,
+            sources: &unit.sources,
             java_target: "21",
             project_dir: tmp.path(),
             profile: "dev",
@@ -374,6 +379,7 @@ mod tests {
         let unit = unit(tmp.path());
         let job = |profile| Job {
             unit: &unit,
+            sources: &unit.sources,
             java_target: "21",
             project_dir: Path::new("/p"),
             profile,

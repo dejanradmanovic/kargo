@@ -70,11 +70,11 @@ impl JvmCompiler {
     fn invoke(
         &self,
         unit: &CompilationUnit,
+        sources: &[PathBuf],
         env: &BuildEnv,
         output_dir: &PathBuf,
     ) -> miette::Result<CompilationOutput> {
-        let all_sources = unit.all_sources();
-        if all_sources.is_empty() {
+        if sources.is_empty() {
             return Ok(CompilationOutput {
                 classes_dir: output_dir.clone(),
                 success: true,
@@ -84,7 +84,7 @@ impl JvmCompiler {
 
         std::fs::create_dir_all(output_dir).map_err(KargoError::Io)?;
 
-        let args = build_args(unit, &all_sources, &self.java_target, output_dir);
+        let args = build_args(unit, sources, &self.java_target, output_dir);
 
         let argfile_path = env.build_dir().join(format!("kotlinc-{}-args.txt", unit.name));
         let argfile_arg = argfile::write(&argfile_path, &args)?;
@@ -213,14 +213,24 @@ impl JvmCompiler {
 }
 
 impl TargetCompiler for JvmCompiler {
-    fn compile(&self, unit: &CompilationUnit, env: &BuildEnv) -> miette::Result<CompilationOutput> {
-        self.invoke(unit, env, &unit.output_dir)
+    fn compile(
+        &self,
+        unit: &CompilationUnit,
+        sources: &[PathBuf],
+        env: &BuildEnv,
+    ) -> miette::Result<CompilationOutput> {
+        self.invoke(unit, sources, env, &unit.output_dir)
     }
 
-    fn check_only(&self, unit: &CompilationUnit, env: &BuildEnv) -> miette::Result<CompilationOutput> {
+    fn check_only(
+        &self,
+        unit: &CompilationUnit,
+        sources: &[PathBuf],
+        env: &BuildEnv,
+    ) -> miette::Result<CompilationOutput> {
         let tmp = tempfile::tempdir().map_err(KargoError::Io)?;
         let tmp_out = tmp.path().to_path_buf();
-        self.invoke(unit, env, &tmp_out)
+        self.invoke(unit, sources, env, &tmp_out)
     }
 
     fn target(&self) -> KotlinTarget {

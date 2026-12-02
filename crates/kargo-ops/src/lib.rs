@@ -217,6 +217,7 @@ pub fn classpath_string_with_stdlib(jars: &[PathBuf], kotlin_home: &Path) -> Str
 /// re-deriving them is how that comes back.
 pub fn build_cache(config: &config::Global) -> BuildCache {
     BuildCache::new(config.cache.dir_path(), config.cache.max_size.as_deref())
+        .writing(config.cache.write.unwrap_or(true))
 }
 
 /// Discover a project's source sets.

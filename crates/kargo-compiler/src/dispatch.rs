@@ -17,10 +17,21 @@ use crate::unit::{CompilationOutput, CompilationUnit};
 /// Trait implemented by each target-specific compiler backend.
 pub trait TargetCompiler {
     /// Compile the given unit and produce output artifacts.
-    fn compile(&self, unit: &CompilationUnit, env: &BuildEnv) -> miette::Result<CompilationOutput>;
+    ///
+    /// `sources` is the unit's sources already expanded, the way
+    /// [`build_args`](crate::kotlinc::build_args) takes them: the caller has
+    /// walked the generated directories to decide the unit is stale, and
+    /// walking them again here is a second pass over the whole tree.
+    fn compile(&self, unit: &CompilationUnit, sources: &[PathBuf], env: &BuildEnv)
+        -> miette::Result<CompilationOutput>;
 
     /// Type-check without producing permanent output artifacts.
-    fn check_only(&self, unit: &CompilationUnit, env: &BuildEnv) -> miette::Result<CompilationOutput>;
+    fn check_only(
+        &self,
+        unit: &CompilationUnit,
+        sources: &[PathBuf],
+        env: &BuildEnv,
+    ) -> miette::Result<CompilationOutput>;
 
     /// The target this compiler handles.
     fn target(&self) -> KotlinTarget;
@@ -68,7 +79,12 @@ pub fn resolve(request: Request) -> Box<dyn TargetCompiler> {
 struct UnsupportedCompiler(KotlinTarget);
 
 impl TargetCompiler for UnsupportedCompiler {
-    fn compile(&self, _unit: &CompilationUnit, _env: &BuildEnv) -> miette::Result<CompilationOutput> {
+    fn compile(
+        &self,
+        _unit: &CompilationUnit,
+        _sources: &[PathBuf],
+        _env: &BuildEnv,
+    ) -> miette::Result<CompilationOutput> {
         Err(kargo_util::errors::KargoError::NotImplemented {
             what: format!("Compilation for target {}", self.0),
             help: "JVM targets build today; see https://dejanradmanovic.github.io/kargo/status.html".to_string(),
@@ -76,7 +92,12 @@ impl TargetCompiler for UnsupportedCompiler {
         .into())
     }
 
-    fn check_only(&self, _unit: &CompilationUnit, _env: &BuildEnv) -> miette::Result<CompilationOutput> {
+    fn check_only(
+        &self,
+        _unit: &CompilationUnit,
+        _sources: &[PathBuf],
+        _env: &BuildEnv,
+    ) -> miette::Result<CompilationOutput> {
         Err(kargo_util::errors::KargoError::NotImplemented {
             what: format!("Type-checking for target {}", self.0),
             help: "JVM targets type-check today; see https://dejanradmanovic.github.io/kargo/status.html".to_string(),

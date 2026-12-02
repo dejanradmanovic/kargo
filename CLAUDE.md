@@ -144,6 +144,15 @@ against. `Result` + `?` + `thiserror`/`miette` stays — his exception chapters 
 `Option` stays; "don't return null" is solved at the type level. Read "class" as "module" or
 "type", and ignore the inheritance advice entirely.
 
+## Code Comments
+- **Inline comments (`//`):** Write zero by default. Never narrate what code does or leave edit changelogs. Only explain non-obvious `unsafe` invariants, workarounds, or edge cases.
+- Never narrate what the code does (e.g., `// Increment counter`, `// Return user`).
+- Never leave "change log" comments when editing (e.g., `// Added validation here`, `// Removed old logic`).
+- Only add a comment to explain *why* a non-obvious workaround, regex, or business constraint exists.
+- **Public docs (`///` / `//!`):** Only write doc comments on `pub` items (functions, structs, enums, traits, modules).
+- **Keep docs grounded:** Describe strictly what the code actually guarantees, accepts, and returns—never invent future behavior, unimplemented features, or speculative use cases.
+- **Follow Rust RFC 1574 conventions:** Start with a single-sentence summary. Include `# Errors`, `# Panics`, or `# Safety` sections *only* when the function actually returns a `Result`, can panic, or is `unsafe`.
+
 ## Rust Conventions
 
 **Error handling**
