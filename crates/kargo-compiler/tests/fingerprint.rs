@@ -152,10 +152,6 @@ fn compute_hashes_classpath_file_names_not_full_paths() {
     );
 }
 
-/// Every API level publishes one filename, `android.jar`, under a directory
-/// called `android-<level>`. Hashing the name alone left a build that moved
-/// `compile-sdk` compiling against the new platform and reusing the old
-/// classes.
 #[test]
 fn compute_separates_two_android_platforms() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -423,9 +419,6 @@ fn the_fingerprint_byte_format_is_unchanged() {
     u.processor_jars = vec![PathBuf::from("/d/p.jar")];
 
     let mut hasher = Sha256::new();
-    // A classpath file is spelled `<directory>/<name>`: the name alone does
-    // not identify `android.jar`, which every API level publishes under that
-    // one name in a directory called `android-<level>`.
     for part in [
         "unit:", "main", "\n", "kotlin:", "2.3.0", "\n", "target:", "jvm", "\n", "test:", "false", "\n", "arg:",
         "-Werror", "\n", "cp:", "d/a.jar", "\n", "cp:", "d/b.jar", "\n",

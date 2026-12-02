@@ -174,7 +174,6 @@ fn project_version_interpolation() {
     assert_eq!(pom.dependencies[0].version.as_deref(), Some("3.0.0"));
 }
 
-/// What decides whether a build fetches a `.jar` or an `.aar`.
 #[test]
 fn an_android_library_declares_aar_packaging() {
     let xml = r#"<?xml version="1.0"?>
@@ -217,9 +216,6 @@ fn a_blank_packaging_element_is_a_jar_too() {
     );
 }
 
-/// Maven does not inherit `<packaging>`, and a POM under an `aar` parent that
-/// says nothing is still a jar. Inheriting it would send every sibling of an
-/// Android library after an archive that does not exist.
 #[test]
 fn packaging_is_not_inherited_from_the_parent() {
     let child = r#"<?xml version="1.0"?>

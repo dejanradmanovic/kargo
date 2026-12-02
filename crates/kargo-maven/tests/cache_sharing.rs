@@ -82,12 +82,6 @@ fn the_store_is_machine_wide_and_a_project_is_only_an_overlay() {
     an_overlaid_aar_is_expanded_into_the_store(&vendored);
 }
 
-/// An `.aar` has to be expanded before a compiler can read it, and an overlay
-/// is searched and never written to -- so an archive found in one is expanded
-/// into the store instead of beside itself.
-///
-/// Called from the test above rather than being one of its own, because it
-/// needs the same relocated `KARGO_HOME`.
 fn an_overlaid_aar_is_expanded_into_the_store(vendored: &std::path::Path) {
     LocalCache::new(vendored)
         .put_artifact("androidx.appcompat", "appcompat", "1.7.0", AAR_PACKAGING, &aar_bytes())
@@ -110,7 +104,6 @@ fn an_overlaid_aar_is_expanded_into_the_store(vendored: &std::path::Path) {
     );
 }
 
-/// An `.aar` holding only the entry a compile classpath reads.
 fn aar_bytes() -> Vec<u8> {
     let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     writer

@@ -1,10 +1,7 @@
 //! Deleting from a cache what a resolution no longer needs.
 //!
-//! The layout is the whole of the algorithm: `<root>/<group-path>/<artifact>/
-//! <version>/`, so a directory holding files is a version directory and the
-//! coordinate is read back from its depth below the root. Nothing here reads a
-//! lockfile or a manifest -- what to keep arrives as a set, decided by the
-//! caller that resolved it.
+//! The layout is the algorithm: a directory holding files is a version
+//! directory, and the coordinate is read back from its depth below the root.
 
 use std::collections::HashSet;
 use std::fs;
@@ -66,9 +63,7 @@ fn holds_a_file(dir: &Path) -> bool {
         .unwrap_or(false)
 }
 
-// Both packagings a build compiles against. An Android library publishes an
-// `.aar` and no jar, so a check for jars alone would read its version
-// directory as POM-only and keep it forever.
+// An Android library publishes an `.aar` and no jar.
 fn holds_an_artifact(dir: &Path) -> bool {
     fs::read_dir(dir)
         .map(|entries| {
@@ -113,8 +108,6 @@ fn reconstruct_coordinate(root: &Path, version_dir: &Path) -> Option<Coordinate>
     Some((group, artifact, version))
 }
 
-// `reconstruct_coordinate` is the one piece with a wrong answer available to
-// it -- a path too shallow to be a version directory -- and it is private.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,8 +135,7 @@ mod tests {
 
         assert!(
             reconstruct_coordinate(&root, &root.join("com/example")).is_none(),
-            "two components cannot carry a group, an artifact and a version, and guessing \
-             one would delete the wrong directory"
+            "guessing a coordinate would delete the wrong directory"
         );
     }
 

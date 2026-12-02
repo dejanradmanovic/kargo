@@ -99,9 +99,6 @@ fn a_pom_only_directory_survives_a_prune() {
     );
 }
 
-/// An Android library publishes an `.aar` and no jar, so a prune that counted
-/// only jars would read its version directory as POM-only and keep it for
-/// ever.
 #[test]
 fn an_aar_no_longer_resolved_is_pruned_like_a_jar() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");

@@ -119,6 +119,12 @@ versions are immutable. See [Publishing](../guide/publishing.md).
 Each omission trades expressiveness for a build that produces the same output
 tomorrow as it does today.
 
+A range naming exactly one version — `[2.6.1]`, Maven's hard requirement — is the
+one exception, and not really an exception: it *is* an exact version, so resolving
+it costs nothing in reproducibility. AndroidX writes it on nearly every dependency
+it declares, so a resolver that refused it could not resolve `appcompat`. A range
+that spans more than one version is still carried through unresolved.
+
 ## Next
 
 - [Dependency Resolution](resolution.md)

@@ -29,10 +29,6 @@ pub struct PreflightResult {
     /// Present only when a target needs it.
     pub android_sdk: Option<sdk::AndroidSdkInfo>,
     /// The `compile-sdk` platform, present whenever `android_sdk` is.
-    ///
-    /// Resolved here rather than at the classpath, so the build asks once
-    /// which API level it compiles against and fails before the compiler runs
-    /// when that platform is not installed.
     pub android_platform: Option<sdk::Platform>,
     /// Present only when an Apple target needs it.
     pub xcode: Option<sdk::XcodeInfo>,
@@ -56,9 +52,7 @@ pub async fn preflight(project_dir: &Path) -> miette::Result<PreflightResult> {
     let java_target = declared_java_target(&manifest);
     let required: u32 = java_target.parse().unwrap_or(21);
 
-    // In locals rather than inline in the struct, because the order these run
-    // in is the order a project missing several of them hears about them, and
-    // the compiler and the JDK come first: they are what every target needs.
+    // The order these run in is the order a user hears about what is missing.
     let toolchain = require_toolchain(&manifest, &config).await?;
     let jdk = require_jdk(
         sdk::discover_jdk_for_target(configured_jdk, required),
@@ -145,10 +139,6 @@ fn missing_jdk(any: Option<&sdk::JdkInfo>, java_target: &str) -> KargoError {
     }
 }
 
-// The SDK and the one platform within it that this project compiles against.
-// Both, because the platform is only meaningful alongside the root it was
-// found under, and a caller holding one without the other can say nothing
-// useful about the other.
 fn require_android(
     discovered: Option<sdk::AndroidSdkInfo>,
     declared_compile_sdk: Option<u32>,
@@ -165,8 +155,7 @@ fn require_android(
     if !sdk::has_platform(&info, compile_sdk) {
         sdk::ensure_android_components(&info, compile_sdk)?;
     }
-    // Reads the disk rather than the inventory, which was taken before
-    // `ensure_android_components` had the chance to install the platform.
+    // Reads the disk, not the inventory taken before the install above.
     let platform = sdk::require_platform(&info, compile_sdk)?;
     Ok((info, platform))
 }

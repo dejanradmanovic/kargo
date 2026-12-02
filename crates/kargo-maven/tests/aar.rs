@@ -5,10 +5,6 @@ use std::path::{Path, PathBuf};
 
 use kargo_maven::aar::{self, Unpacked};
 
-/// Write a zip at `path` holding the given `(name, bytes)` entries.
-///
-/// A directory entry is one whose name ends in `/`, which is how a real `.aar`
-/// carries an empty `res/`.
 fn zip_at(path: &Path, entries: &[(&str, &[u8])]) {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).expect("the temp parent directory is writable");
@@ -28,8 +24,6 @@ fn zip_at(path: &Path, entries: &[(&str, &[u8])]) {
     writer.finish().expect("the archive closes");
 }
 
-/// An archive shaped like a real AndroidX library: classes, resources, a
-/// manifest, the resource symbols and the consumer rules.
 fn library_aar(path: &Path) {
     zip_at(
         path,

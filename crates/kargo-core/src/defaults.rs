@@ -44,12 +44,7 @@ pub const DEFAULT_ANDROID_TARGET_SDK: u32 = 36;
 /// past 36 requires teaching the Android SDK layer about minor API levels.
 pub const DEFAULT_ANDROID_COMPILE_SDK: u32 = 36;
 
-/// Default `androidx.appcompat:appcompat` version.
-///
-/// The `android` template's `MainActivity` extends `AppCompatActivity`, so the
-/// scaffolded project has to declare the library that defines it. Published as
-/// an `.aar` and only from Google's Maven, which is why the template also
-/// declares that repository.
+/// Used by the `android` template for its `AppCompatActivity` dependency.
 pub const DEFAULT_ANDROIDX_APPCOMPAT_VERSION: &str = "1.7.1";
 
 // Invariants enforced at compile time, so an inconsistent bump cannot ship.

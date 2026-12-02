@@ -324,10 +324,6 @@ pub fn android_sdk_root() -> Option<PathBuf> {
 }
 
 /// The API levels whose `android.jar` is installed, highest first.
-///
-/// The jar rather than the directory, because that is the file a build
-/// compiles against and an interrupted `sdkmanager` leaves the directory
-/// without it.
 pub fn installed_android_platforms() -> Vec<u32> {
     let Some(root) = android_sdk_root() else {
         return Vec::new();
@@ -346,12 +342,8 @@ pub fn installed_android_platforms() -> Vec<u32> {
     levels
 }
 
-/// Point a scaffolded project's `compile-sdk` at a given API level.
-///
-/// The template writes the current default, which the machine running the test
-/// may not have installed — and preflight would then install it, turning a
-/// build test into a several-hundred-megabyte SDK download. The Android tests
-/// therefore name a level they have already seen on disk.
+/// Point a scaffolded project's `compile-sdk` at a given API level, so a test
+/// never triggers an SDK download.
 pub fn set_compile_sdk(project: &Path, level: u32) {
     let manifest = project.join("Kargo.toml");
     let edited: Vec<String> = read(&manifest)
@@ -376,11 +368,6 @@ pub fn set_compile_sdk(project: &Path, level: u32) {
 
 /// Return early from the calling test unless `KARGO_E2E` is set and the
 /// Android SDK has at least `$platforms` installed platforms.
-///
-/// A target that wants this declares the module as `#[macro_use] mod support;`.
-/// Every target links its own copy of this module, so the targets that do not
-/// use it are not leaving a macro unused in any meaningful sense -- the same
-/// reason the module carries `#![allow(dead_code)]`.
 #[allow(unused_macros)]
 macro_rules! require_android_platforms {
     ($name:expr, $platforms:expr) => {

@@ -1,9 +1,4 @@
 //! Resolving an Android library, whose POM says `<packaging>aar</packaging>`.
-//!
-//! Resolution is where the packaging is learned: the POM is fetched here and
-//! nowhere else, and the fetch that follows has to be told which file to ask
-//! for. Everything else about an `.aar` behaves as a jar does, transitive
-//! dependencies included, so that is pinned too.
 
 use kargo_core::dependency::{AAR_PACKAGING, JAR_PACKAGING};
 use kargo_core::manifest::{Manifest, RepositoryEntry};
@@ -14,7 +9,6 @@ use kargo_resolver::resolver::{self, Request, ResolvedArtifact};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-/// `androidx.appcompat:appcompat:1.7.0`, an `.aar` that depends on a jar.
 const APPCOMPAT: &str = r#"<?xml version="1.0"?>
 <project>
     <groupId>androidx.appcompat</groupId>
@@ -30,8 +24,6 @@ const APPCOMPAT: &str = r#"<?xml version="1.0"?>
     </dependencies>
 </project>"#;
 
-/// `androidx.annotation:annotation:1.9.1`, a plain jar reached through the
-/// archive above.
 const ANNOTATION: &str = r#"<?xml version="1.0"?>
 <project>
     <groupId>androidx.annotation</groupId>
@@ -39,8 +31,6 @@ const ANNOTATION: &str = r#"<?xml version="1.0"?>
     <version>1.9.1</version>
 </project>"#;
 
-/// `com.google.guava:guava:33.0.0-jre`, whose POM declares the
-/// maven-bundle-plugin's OSGi packaging and whose artifact is a plain jar.
 const GUAVA: &str = r#"<?xml version="1.0"?>
 <project>
     <groupId>com.google.guava</groupId>
@@ -137,8 +127,6 @@ async fn a_transitive_jar_under_an_aar_resolves_as_a_jar() {
     );
 }
 
-/// A POM no repository served leaves the coordinate as a jar, which is Maven's
-/// default and what the fetch would have asked for before packaging existed.
 #[tokio::test]
 async fn a_coordinate_with_no_pom_falls_back_to_jar_packaging() {
     let server = MockServer::start().await;
@@ -152,11 +140,6 @@ async fn a_coordinate_with_no_pom_falls_back_to_jar_packaging() {
     assert_eq!(packaging_of(&artifacts, "appcompat"), JAR_PACKAGING);
 }
 
-/// The failure this guards against: `<packaging>` is not the file extension.
-/// Most of the ecosystem's packagings name a jar under another name, and taking
-/// the declared word literally asked Central for `guava-33.0.0-jre.bundle` --
-/// which no repository has, so Guava locked with no checksum and reached no
-/// classpath.
 #[tokio::test]
 async fn a_bundle_packaging_resolves_as_the_jar_it_is() {
     let server = repository().await;

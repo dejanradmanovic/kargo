@@ -92,7 +92,6 @@ pub(super) async fn download_all(request: &Request<'_>, verbose: bool) -> miette
     Ok(checksums)
 }
 
-/// One coordinate to download, and the `<packaging>` that says which file.
 struct Coord {
     group: String,
     artifact: String,
@@ -157,9 +156,6 @@ async fn fetch_one(
     Ok(None)
 }
 
-// Expanded as it arrives rather than when a build first needs it, so the
-// cached state of an `.aar` is the same whether the fetch was its own command
-// or the one a build runs: `classes.jar` is a path on disk either way.
 fn unpack_if_android(cache: &LocalCache, coord: &Coord) -> miette::Result<()> {
     if coord.packaging != kargo_maven::aar::PACKAGING {
         return Ok(());
@@ -184,9 +180,6 @@ fn warn_about_missing(artifacts: &[&ResolvedArtifact], downloaded: &HashMap<Stri
     }
 }
 
-// `fetch_one` is what decides which file a coordinate's download asks for, and
-// it is private: the module above it is `mod fetching;`, declared without
-// `pub`.
 #[cfg(test)]
 mod tests {
     use super::*;

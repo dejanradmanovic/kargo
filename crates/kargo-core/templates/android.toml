@@ -15,7 +15,6 @@ min-sdk = {{android_min_sdk}}
 target-sdk = {{android_target_sdk}}
 compile-sdk = {{android_compile_sdk}}
 
-# AndroidX is published only here, not to Maven Central.
 [repositories]
 google = "https://maven.google.com"
 

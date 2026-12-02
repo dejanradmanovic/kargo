@@ -3,32 +3,16 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The `<packaging>` a POM that declares none is taken to mean.
-///
-/// Maven's own default, which is why every reader may treat the field as
-/// present.
+/// Maven's default `<packaging>`.
 pub const JAR_PACKAGING: &str = "jar";
 
 /// The `<packaging>` an Android library declares.
-///
-/// The archive holds a `classes.jar` plus the resources, manifest and
-/// consumer rules a jar has nowhere to put, so it is fetched and unpacked
-/// rather than put on a classpath as it arrives.
 pub const AAR_PACKAGING: &str = "aar";
 
-/// The packaging a coordinate's file is actually published under, which is
-/// not always the `<packaging>` its POM declares.
+/// The packaging a coordinate's file is published under.
 ///
-/// Most packagings are a jar with a label on it. `bundle` is the
-/// maven-bundle-plugin's OSGi packaging and Guava declares it;
-/// `maven-plugin`, `ejb` and `eclipse-plugin` are jars too. Taking the
-/// declared word as the file extension asks a repository for
-/// `guava-33.0.0-jre.bundle`, which no repository has — so such an artifact
-/// locks with no checksum and reaches no classpath.
-///
-/// Only a packaging Kargo can actually do something with is kept, which today
-/// is [`AAR_PACKAGING`]. Everything else resolves to [`JAR_PACKAGING`], which
-/// is what every one of them was fetched as before packaging was read at all.
+/// Not always the declared `<packaging>`: `bundle`, `maven-plugin` and `ejb`
+/// all publish a jar, and asking for `guava-33.0.0-jre.bundle` gets a 404.
 pub fn artifact_packaging(declared: &str) -> &'static str {
     match declared {
         AAR_PACKAGING => AAR_PACKAGING,

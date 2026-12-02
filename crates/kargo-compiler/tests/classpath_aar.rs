@@ -1,10 +1,4 @@
 //! An Android library on the compile classpath.
-//!
-//! One test, in its own target, because it relocates `KARGO_HOME`: an
-//! environment variable belongs to the process, so a second test setting it
-//! would race this one. The relocation is what keeps the expansion out of the
-//! developer's real artifact store — `assemble` reads the machine-wide cache,
-//! and an `.aar` found in a project overlay is expanded into the store.
 
 use std::io::Write;
 use std::path::Path;
@@ -30,8 +24,6 @@ fn locked(group: &str, name: &str, packaging: Option<&str>) -> LockedPackage {
     }
 }
 
-/// Put a file where the project's own `.kargo/dependencies` overlay keeps a
-/// coordinate's artifacts.
 fn vendored(root: &Path, artifact: &str, filename: &str, bytes: &[u8]) {
     let dir = root
         .join(".kargo")
@@ -66,7 +58,6 @@ fn an_aar_dependency_contributes_its_classes_jar_and_keeps_the_rest() {
     let project = tempfile::tempdir().expect("a temp dir is available");
     let root = project.path();
     vendored(root, ARTIFACT, "appcompat-1.7.0.aar", &archive_bytes());
-    // A plain jar beside it, which has to keep working unchanged.
     vendored(root, "collection", "collection-1.7.0.jar", b"jar");
 
     let lockfile = Lockfile {

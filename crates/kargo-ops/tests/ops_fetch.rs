@@ -317,9 +317,6 @@ fn resolution_version_requests_are_not_needed_to_build_lock_packages() {
     );
 }
 
-/// Only a non-jar packaging is recorded: a jar is what an absent field already
-/// means, so writing it would add a line to every entry in every lockfile and
-/// say nothing — and would churn every lockfile already committed.
 #[test]
 fn resolution_to_lockfile_packages_records_only_a_non_jar_packaging() {
     let mut appcompat = artifact("androidx.appcompat", "appcompat", "1.7.0");

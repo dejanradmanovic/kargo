@@ -61,13 +61,9 @@ pub(crate) fn assemble_unit(phase: Phase<'_>) -> CompilationUnit {
             compile_classpath.push(jar);
         }
     }
-    // Last, and only when this build is the Android target's: every
-    // `android.*` class the platform provides is compiled against and never
-    // packaged, so it belongs behind the project's own dependencies the way a
-    // `provided` dependency does. Preflight has already failed the build if
-    // the platform is not installed -- and the target is asked as well as the
-    // platform, because a multiplatform project declaring `[targets.android]`
-    // resolves one while building another.
+    // Compiled against, never packaged, so it goes last. The target is asked
+    // because a multiplatform project resolves a platform while building its
+    // JVM target.
     if ctx.target.is_android() {
         if let Some(ref platform) = ctx.preflight.android_platform {
             compile_classpath.push(platform.jar.clone());

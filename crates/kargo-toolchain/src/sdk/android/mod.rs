@@ -99,8 +99,7 @@ pub fn has_platform(info: &AndroidSdkInfo, compile_sdk: u32) -> bool {
 pub struct Platform {
     /// The API level, which `compile-sdk` names.
     pub api: u32,
-    /// `platforms/android-<api>/android.jar`: the classes the platform
-    /// provides, which every `android.*` import resolves against.
+    /// `platforms/android-<api>/android.jar`.
     pub jar: PathBuf,
 }
 
@@ -111,11 +110,7 @@ pub fn platform_jar(home: &Path, compile_sdk: u32) -> PathBuf {
         .join("android.jar")
 }
 
-/// The platform a build needs, or an error naming what to install.
-///
-/// Checked here rather than left to the compiler: without `android.jar` on the
-/// classpath every `android.*` import fails, and a hundred unresolved-reference
-/// diagnostics do not say that a platform is missing or which one.
+/// The platform a build needs.
 ///
 /// # Errors
 ///
@@ -129,9 +124,6 @@ pub fn require_platform(info: &AndroidSdkInfo, compile_sdk: u32) -> miette::Resu
     Ok(Platform { api: compile_sdk, jar })
 }
 
-// Names what is installed as well as what is wanted: having 35 when the
-// project asks for 36 is the common case, and "android-36 is missing" alone
-// reads as an empty SDK.
 fn missing_platform(info: &AndroidSdkInfo, compile_sdk: u32) -> KargoError {
     let installed = match info.installed_platforms.is_empty() {
         true => "none".to_string(),
@@ -160,9 +152,6 @@ fn dirs_home() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-// `inventory` and `missing_platform` are what the tests reach, and neither is
-// public: the inventory is `pub(super)` so `install` can re-read an SDK it has
-// just populated, and the error builder is private.
 #[cfg(test)]
 mod tests {
     use super::*;

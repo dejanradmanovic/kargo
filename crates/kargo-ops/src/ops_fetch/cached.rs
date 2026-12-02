@@ -46,9 +46,6 @@ pub(super) fn survey<'a>(result: &'a ResolutionResult, cache: &LocalCache) -> Su
     let mut cached = Vec::new();
     let mut missing = Vec::new();
     for artifact in &result.artifacts {
-        // By the packaging resolution reported, not by jar: an Android library
-        // publishes only an `.aar`, and asking for its jar would report every
-        // one of them missing on every fetch.
         match cache.get_artifact(
             &artifact.group,
             &artifact.artifact,

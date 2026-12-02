@@ -10,12 +10,7 @@ pub const GOOGLE_MAVEN_URL: &str = "https://maven.google.com";
 
 pub use kargo_core::dependency::JAR_PACKAGING;
 
-/// The filename a coordinate's packaged artifact has, in both the repository
-/// layout and the local cache that mirrors it.
-///
-/// One implementation for the two, because a cache lookup that spelled a
-/// filename differently from the download that stored it would miss every
-/// time.
+/// The filename a coordinate's packaged artifact has.
 pub fn filename(artifact: &str, version: &str, classifier: Option<&str>, extension: &str) -> String {
     match classifier {
         Some(c) => format!("{artifact}-{version}-{c}.{extension}"),
@@ -106,11 +101,6 @@ impl Repository {
     }
 
     /// URL to the packaged artifact for a given coordinate.
-    ///
-    /// `extension` is the POM's `<packaging>`: `jar` for most of the
-    /// ecosystem, `aar` for an Android library. No classifier, because the
-    /// variant artifacts that have one are all jars; [`jar_url`](Self::jar_url)
-    /// is the one that takes it.
     pub fn artifact_url(&self, group: &str, artifact: &str, version: &str, extension: &str) -> String {
         self.file_url(group, artifact, version, &filename(artifact, version, None, extension))
     }

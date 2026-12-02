@@ -38,6 +38,14 @@ const MAX_CONCURRENT_FETCHES: usize = 8;
 // released on their own schedule and must keep their own versions.
 const KOTLIN_RELEASE_GROUP: &str = "org.jetbrains.kotlin";
 
+// A range naming exactly one version is that version. Read at the one place a
+// declared version enters the walk, so nothing downstream sees a range.
+fn resolve_hard_pin(declared: &str) -> String {
+    crate::version::Range::parse(declared)
+        .and_then(|range| range.pinned().map(ToString::to_string))
+        .unwrap_or_else(|| declared.to_string())
+}
+
 /// Where POMs come from, and the limit on asking for them at once.
 pub(super) struct Repos<'a> {
     pub(super) client: &'a Client,
@@ -216,13 +224,7 @@ impl<'a> Walk<'a> {
         }
     }
 
-    // What the coordinate's file is published under, which is the declared
-    // `<packaging>` reduced to a packaging that names a real file: Guava says
-    // `bundle` and publishes a jar.
-    //
-    // A POM no repository served leaves the coordinate as a jar: that is
-    // Maven's own default for a POM that says nothing, and the fetch reports
-    // the artifact as missing either way.
+    // A POM no repository served leaves the coordinate as a jar.
     fn packaging_of(&self, entry: &QueueEntry) -> String {
         let declared = self
             .poms
@@ -338,6 +340,7 @@ impl<'a> Walk<'a> {
         if declared.is_empty() {
             return None;
         }
+        let declared = resolve_hard_pin(&declared);
 
         let dep_key = format!("{}:{}", dep.group_id, dep.artifact_id);
         let (resolved, overridden) = self.answer(&dep_key, &dep.group_id, &declared);

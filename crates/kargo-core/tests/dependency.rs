@@ -37,10 +37,6 @@ fn dependency_scope_default_is_compile() {
     assert_eq!(dependency::Scope::default(), dependency::Scope::Compile);
 }
 
-/// The whole point of the reduction: a packaging that is a jar under another
-/// name must not become a file extension. Guava declares `bundle`, and asking
-/// Central for `guava-33.0.0-jre.bundle` gets a 404 -- which locked it with no
-/// checksum and put it on no classpath.
 #[test]
 fn a_packaging_that_is_really_a_jar_resolves_to_jar() {
     for declared in ["jar", "bundle", "maven-plugin", "ejb", "eclipse-plugin", "pom", ""] {

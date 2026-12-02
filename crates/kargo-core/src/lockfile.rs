@@ -55,14 +55,7 @@ pub struct LockedPackage {
     /// why it is omitted from the file rather than written as `[]`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub targets: Vec<String>,
-    /// What file the package publishes, when it is not a jar: `aar` for an
-    /// Android library.
-    ///
-    /// Not every `<packaging>` a POM declares -- most of them name a jar under
-    /// another name, and `crate::dependency::artifact_packaging` reduces those
-    /// before they reach here. Omitted for a jar rather than written out, so
-    /// the ordinary entry is the line it has always been and a lockfile only
-    /// grows the field where it changes what a build fetches.
+    /// What it publishes. Omitted for a jar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub packaging: Option<String>,
     /// What this package pulled in, recorded so the graph can be rebuilt
@@ -89,8 +82,7 @@ impl LockedPackage {
     }
 
     /// What the package publishes. Absent in the file means
-    /// [`JAR_PACKAGING`](crate::dependency::JAR_PACKAGING), the way an absent
-    /// `<packaging>` does in a POM.
+    /// [`JAR_PACKAGING`](crate::dependency::JAR_PACKAGING)
     pub fn packaging(&self) -> &str {
         self.packaging.as_deref().unwrap_or(crate::dependency::JAR_PACKAGING)
     }
@@ -246,7 +238,7 @@ pub struct ResolvedPackageInfo {
     pub checksum: Option<String>,
     /// The targets that need it. Empty means all of them.
     pub targets: Vec<String>,
-    /// What file it publishes, when that is not a jar.
+    /// What it publishes.
     pub packaging: Option<String>,
     /// Dependencies as `(group, artifact, version)` tuples.
     pub dependencies: Vec<(String, String, String)>,

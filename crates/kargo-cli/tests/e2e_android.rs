@@ -1,17 +1,4 @@
 //! End-to-end build of what `kargo new --template android` scaffolds.
-//!
-//! The template's `MainActivity` opens with `import android.os.Bundle` and
-//! `import androidx.appcompat.app.AppCompatActivity`. The first needs the
-//! platform JAR on the compile classpath and the second needs an `.aar`
-//! resolved, fetched and unpacked — so the one command that creates an Android
-//! project is also the smallest honest test of both, and nothing short of a
-//! real build exercises them together.
-//!
-//! Doubly opt-in, like the targets next door: `KARGO_E2E` for the network, and
-//! an installed Android platform for the compile classpath. Each test points
-//! `compile-sdk` at a level it has seen on disk rather than at the template's
-//! default, so a machine without that default is a skip and never a surprise
-//! SDK download.
 
 #[macro_use]
 mod support;
@@ -22,12 +9,10 @@ use support::{installed_android_platforms, kargo_ok, lockfile_text, set_compile_
 
 const PROJECT: &str = "android-template-app";
 
-/// `build/android/<profile>`, which is where an Android build writes.
 fn android_build_dir(project: &Path, profile: &str) -> PathBuf {
     project.join("build").join("android").join(profile)
 }
 
-/// Scaffold the template into `tmp` with `compile-sdk` set to `level`.
 fn scaffold(tmp: &Path, level: u32) -> PathBuf {
     kargo_ok(tmp, &["new", PROJECT, "--template", "android"]);
     let dir = tmp.join(PROJECT);
@@ -41,9 +26,6 @@ fn the_android_template_builds_against_the_platform_and_an_aar() {
     let tmp = tempfile::TempDir::new().expect("a temp dir is available");
     let dir = scaffold(tmp.path(), installed_android_platforms()[0]);
 
-    // Nothing in the scaffolded activity resolves without both halves of this
-    // ticket: `android.os.Bundle` comes from the platform JAR and
-    // `AppCompatActivity` from an `.aar`'s `classes.jar`.
     let build = kargo_ok(&dir, &["build"]);
     assert!(
         !build.combined().contains("unresolved reference"),
@@ -87,7 +69,6 @@ fn an_aar_dependency_is_locked_and_unpacked() {
          does not exist:\n{lock}"
     );
 
-    // An `.aar` is checksummed and locked exactly as a jar is.
     let appcompat = lock
         .split("[[package]]")
         .find(|entry| entry.contains("name = \"appcompat\""))
@@ -99,12 +80,6 @@ fn an_aar_dependency_is_locked_and_unpacked() {
     );
 }
 
-/// The platform JAR is `android.jar` under every API level, so a fingerprint
-/// that read only its filename would call the second build up-to-date and reuse
-/// classes compiled against the other platform.
-///
-/// Needs two installed platforms, and uses only those two, so moving between
-/// them downloads nothing.
 #[test]
 fn moving_the_compile_sdk_recompiles() {
     require_android_platforms!("moving_the_compile_sdk_recompiles", 2);

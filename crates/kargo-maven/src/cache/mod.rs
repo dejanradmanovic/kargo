@@ -122,9 +122,6 @@ impl LocalCache {
     }
 
     /// Check if a packaged artifact is cached and return its path.
-    ///
-    /// `extension` is the POM's `<packaging>`. No classifier, for the reason
-    /// [`Repository::artifact_url`] takes none.
     pub fn get_artifact(&self, group: &str, artifact: &str, version: &str, extension: &str) -> Option<PathBuf> {
         let filename = repository::filename(artifact, version, None, extension);
         self.find(group, artifact, version, &filename)
@@ -136,46 +133,29 @@ impl LocalCache {
         self.find(group, artifact, version, &filename)
     }
 
-    /// The cached file for a locked package, under the packaging the lockfile
-    /// recorded.
-    ///
-    /// This is the file the lockfile's checksum is of, which is what anything
-    /// deciding whether a package is cached or still intact has to look at:
-    /// asking for a jar instead would read every Android library as missing on
-    /// every build.
+    /// The cached file for a locked package, under the packaging it recorded.
     pub fn get_locked(&self, pkg: &kargo_core::lockfile::LockedPackage) -> Option<PathBuf> {
         self.get_artifact(&pkg.group, &pkg.name, &pkg.version, pkg.packaging())
     }
 
     /// The expanded `.aar` for a coordinate, from wherever it was unpacked.
-    ///
-    /// `None` when this coordinate publishes no `.aar`, or when the one it
-    /// publishes has not been fetched yet.
     pub fn get_aar(&self, group: &str, artifact: &str, version: &str) -> Option<aar::Unpacked> {
         let archive = self.get_artifact(group, artifact, version, aar::PACKAGING)?;
         aar::Unpacked::read(&aar::dir_beside(&archive))
             .or_else(|| aar::Unpacked::read(&aar::dir_beside(&self.unpack_target(group, artifact, version))))
     }
 
-    /// Expand a cached `.aar` so its `classes.jar` is a path a compiler can be
-    /// given.
-    ///
-    /// Expanding is separate from storing because the two do not always happen
-    /// together: a project that ships its own `.kargo/dependencies` has the
-    /// archive without ever having downloaded it.
+    /// Expand a cached `.aar` so its `classes.jar` is a path on disk.
     ///
     /// # Errors
     ///
     /// Whatever [`aar::unpack`] reports. A coordinate with no cached `.aar` is
-    /// `Ok(None)`, not an error.
+    /// `Ok(None)`.
     pub fn unpack_aar(&self, group: &str, artifact: &str, version: &str) -> miette::Result<Option<aar::Unpacked>> {
         let Some(archive) = self.get_artifact(group, artifact, version, aar::PACKAGING) else {
             return Ok(None);
         };
-        // Beside the archive when that is the store, and in the store when the
-        // archive came out of an overlay: an overlay is read from and never
-        // written to, so expanding into one would write where a lookup has
-        // promised not to.
+        // An overlay is read from and never written to.
         let dest = match archive.starts_with(&self.store) {
             true => aar::dir_beside(&archive),
             false => aar::dir_beside(&self.unpack_target(group, artifact, version)),
@@ -183,8 +163,7 @@ impl LocalCache {
         aar::unpack(&archive, &dest).map(Some)
     }
 
-    // The path the archive would have had in the store, whether or not it is
-    // there. Only its name and directory are used, to site the expansion.
+    // The path the archive would have had in the store, whether or not it is there.
     fn unpack_target(&self, group: &str, artifact: &str, version: &str) -> PathBuf {
         self.artifact_dir(group, artifact, version)
             .join(repository::filename(artifact, version, None, aar::PACKAGING))
@@ -266,8 +245,7 @@ impl LocalCache {
         self.put(group, artifact, version, &filename, data)
     }
 
-    /// Check whether the packaged artifact for this coordinate exists in
-    /// cache, under either packaging Kargo knows how to compile against.
+    /// Whether a jar or an `.aar` for this coordinate is cached.
     pub fn has_artifact(&self, group: &str, artifact: &str, version: &str) -> bool {
         self.get_jar(group, artifact, version, None).is_some()
             || self.get_artifact(group, artifact, version, aar::PACKAGING).is_some()

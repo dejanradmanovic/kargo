@@ -1,5 +1,4 @@
-//! Caching an Android library: storing the `.aar`, expanding it, and finding
-//! it again.
+//! Caching an Android library.
 
 use std::io::Write;
 use std::path::Path;
@@ -11,7 +10,6 @@ const GROUP: &str = "androidx.appcompat";
 const ARTIFACT: &str = "appcompat";
 const VERSION: &str = "1.7.0";
 
-/// The bytes of an archive shaped like a real AndroidX library.
 fn archive_bytes() -> Vec<u8> {
     let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default();
@@ -32,7 +30,6 @@ fn store_archive(cache: &LocalCache) {
         .expect("the cache is writable");
 }
 
-/// A cache whose store is `root`, with nothing layered over it.
 fn cache_in(root: &Path) -> LocalCache {
     LocalCache::from_root(root.to_path_buf())
 }
@@ -55,8 +52,6 @@ fn an_aar_is_stored_under_its_own_extension() {
     );
 }
 
-/// The lookup every build does: an `.aar` in the cache has to report as
-/// present, or a fetch re-downloads it on every run.
 #[test]
 fn an_aar_counts_as_a_cached_artifact() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");

@@ -404,8 +404,6 @@ fn an_aar_entry_round_trips_its_packaging() {
     );
 }
 
-/// A lockfile written before packaging existed has no such field, and must
-/// keep parsing.
 #[test]
 fn a_lockfile_without_the_field_still_parses() {
     let text = "[[package]]\nname = \"lib\"\ngroup = \"com.example\"\nversion = \"1.0.0\"\n";

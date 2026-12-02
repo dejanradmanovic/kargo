@@ -176,10 +176,6 @@ fn new_android_project() {
         "android-only should not have jvm target"
     );
 
-    // `MainActivity` extends `AppCompatActivity`, so the project has to
-    // declare the library that defines it and the only repository that serves
-    // it. Without both, the one command that scaffolds an Android project
-    // produces a project that cannot compile.
     assert!(
         manifest.contains("androidx.appcompat:appcompat:"),
         "the scaffolded activity's own superclass is undeclared:\n{manifest}"

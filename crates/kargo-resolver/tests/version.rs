@@ -260,3 +260,37 @@ fn a_snapshot_is_contained_by_a_range_spanning_its_base_version() {
         "a snapshot of 1.5 is still within a range that spans 1.5"
     );
 }
+
+#[test]
+fn a_hard_pin_names_exactly_one_version() {
+    let range = Range::parse("[2.6.1]").expect("a hard pin is a range");
+
+    assert_eq!(range.pinned(), Some("2.6.1"), "the one version the range admits");
+}
+
+#[test]
+fn a_hard_pin_keeps_the_version_text_it_was_given() {
+    for spec in ["[1.7.1]", "[ 1.7.1 ]"] {
+        assert_eq!(
+            Range::parse(spec).and_then(|r| r.pinned().map(ToString::to_string)),
+            Some("1.7.1".to_string()),
+            "`{spec}` pins 1.7.1"
+        );
+    }
+}
+
+#[test]
+fn a_range_admitting_more_than_one_version_is_not_pinned() {
+    for spec in ["[1.0,2.0)", "[1.0,]", "(,2.0)", "[1.0,2.0]"] {
+        assert!(
+            Range::parse(spec).expect("a range").pinned().is_none(),
+            "`{spec}` needs the version listing resolution does not fetch, so it \
+             must not be mistaken for a pin"
+        );
+    }
+}
+
+#[test]
+fn a_bare_version_is_not_a_range_at_all() {
+    assert!(Range::parse("2.6.1").is_none(), "a plain version is not re-spelled");
+}

@@ -122,9 +122,6 @@ jobs:
         env:
           KARGO_E2E: 1
         run: cargo test -p kargo-cli --test e2e_reporting_commands -- --test-threads=1
-      # The Android leg needs the runner's own SDK on top of the network, and
-      # skips with a note when ANDROID_HOME names no SDK -- which is what keeps
-      # it from failing on an image that drops it.
       - name: Android template build
         env:
           KARGO_E2E: 1

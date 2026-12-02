@@ -146,7 +146,6 @@ pub(crate) fn recorded(record: &Recording<'_>) -> Vec<ResolvedPackageInfo> {
                 artifact: coord.1,
                 version: coord.2,
                 targets: vec![],
-                // Every jar Kargo provisions for itself is a jar.
                 packaging: None,
                 dependencies: vec![],
             }

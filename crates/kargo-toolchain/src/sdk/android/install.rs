@@ -1,8 +1,4 @@
 //! Putting an Android SDK and its components on the machine.
-//!
-//! Separate from the inventory next door because the two answer different
-//! questions and only one of them runs a process: [`super`] reads what is
-//! installed, and this installs what is not.
 
 use std::fs;
 use std::io::IsTerminal;

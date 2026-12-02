@@ -11,9 +11,6 @@ use kargo_maven::aar;
 use kargo_maven::cache::LocalCache;
 
 /// Assembled classpath for a build.
-///
-/// `Default` is every list empty, which is what a project with no
-/// dependencies resolves to.
 #[derive(Debug, Clone, Default)]
 pub struct Classpath {
     /// JARs required for compiling main sources.
@@ -30,12 +27,8 @@ pub struct Classpath {
     /// KAPT and KSP each get only their own scope: a processor classpath that
     /// carries the other tool's JARs changes which processors are discovered.
     pub kapt_jars: Vec<PathBuf>,
-    /// The Android libraries on the classpath, as they were unpacked.
-    ///
-    /// Their `classes.jar` is already in `compile_jars`; this is the rest of
-    /// what each archive carried — resources, the manifest contribution, the
-    /// resource symbols and the consumer rules — which nothing but an Android
-    /// build has a use for and which a bare path list cannot express.
+    /// The Android libraries on the classpath, as they were unpacked. Their
+    /// `classes.jar` is already in `compile_jars`.
     pub aars: Vec<aar::Unpacked>,
 }
 
@@ -95,14 +88,7 @@ pub fn assemble(project_root: &Path, lockfile: &Lockfile) -> Classpath {
     }
 }
 
-// The compiled classes of one locked package, and the rest of an Android
-// archive alongside them. A package whose artifact is not cached contributes
-// nothing: that is the state before a fetch, not a failure to report from
-// here.
-//
-// A resource-only `.aar` has no `classes.jar` and so puts nothing on the
-// classpath, but what it does carry is still collected -- that is the whole
-// of what such a library publishes.
+// An uncached package contributes nothing: that is the state before a fetch.
 fn compiled_classes(cache: &LocalCache, pkg: &LockedPackage, aars: &mut Vec<aar::Unpacked>) -> Option<PathBuf> {
     if pkg.packaging() != aar::PACKAGING {
         return cache.get_jar(&pkg.group, &pkg.name, &pkg.version, None);
