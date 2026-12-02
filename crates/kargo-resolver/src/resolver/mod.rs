@@ -49,7 +49,7 @@ pub struct ResolvedArtifact {
     /// Resolution does not know: a POM may have come from the cache, and the
     /// jar has not been fetched yet. Whoever downloads it records the
     /// repository that served it, and until then this stays empty rather than
-    /// naming a repository that is merely plausible (kargo#185).
+    /// naming a repository that is merely plausible.
     pub source: String,
     /// Hex digest, once the artifact has been downloaded and hashed.
     pub checksum: Option<String>,
@@ -195,7 +195,7 @@ fn resolve_dep_coordinate(dep: &Dependency, _name: &str, manifest: &Manifest) ->
 ///
 /// Over the dependencies only: a tool jar is in the file but in no dependency
 /// graph, so pinning a resolution against one would answer a question nothing
-/// asked (kargo#232).
+/// asked.
 fn build_lock_index(lockfile: Option<&Lockfile>) -> HashMap<String, String> {
     let mut index = HashMap::new();
     if let Some(lf) = lockfile {

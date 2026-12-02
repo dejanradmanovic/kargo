@@ -1,4 +1,4 @@
-//! kargo#189: one download has to serve every checkout on the machine.
+//! One download has to serve every checkout on the machine.
 //!
 //! One test relocates `KARGO_HOME`, deliberately the only one: an environment
 //! variable belongs to the process, so a second test setting it would race

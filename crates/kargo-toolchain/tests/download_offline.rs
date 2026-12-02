@@ -1,4 +1,4 @@
-//! kargo#190: `--offline` has to stop the largest download Kargo makes.
+//! `--offline` has to stop the largest download Kargo makes.
 //!
 //! Its own target because the switch is process-wide: turning it on beside the
 //! other download tests would turn it on for them.

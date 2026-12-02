@@ -1,4 +1,4 @@
-//! kargo#181: the `org.jetbrains.kotlin` artifacts have to resolve as one release.
+//! The `org.jetbrains.kotlin` artifacts have to resolve as one release.
 //!
 //! Nearest-wins settled `kotlin-stdlib` and `kotlin-reflect` independently, so
 //! two direct dependencies disagreeing at the same depth left the two on
@@ -176,7 +176,7 @@ async fn the_older_request_no_longer_decides_the_stdlib_on_its_own() {
     assert_ne!(
         version_of(&result, "kotlin-stdlib"),
         COROUTINES_KOTLIN,
-        "first-seen-at-equal-depth is what kargo#181 is about"
+        "an older request at equal depth must not decide the stdlib alone"
     );
 }
 

@@ -180,11 +180,11 @@ fn the_outcome_reports_the_variant_it_was_given() {
     assert_eq!(summary, "check passed: 14 source file(s) [js release] in 8.30s");
 }
 
-/// kargo#198: `check` is the command run on every save, so a repeat run over
-/// an unchanged tree reports from the marker instead of spending six seconds
-/// in `kotlinc`. The line drops the file count because nothing was read --
-/// claiming "3 source file(s)" for work that did not happen would be a lie
-/// about what was verified.
+/// `check` is the command run on every save, so a repeat run over an unchanged
+/// tree reports from the marker instead of spending six seconds in `kotlinc`.
+/// The line drops the file count because nothing was read -- claiming "3
+/// source file(s)" for work that did not happen would be a lie about what was
+/// verified.
 #[test]
 fn an_up_to_date_check_says_so_instead_of_counting_files_it_did_not_read() {
     let summary = outcome_summary(&Checked {

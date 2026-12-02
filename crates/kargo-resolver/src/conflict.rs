@@ -35,7 +35,7 @@ impl Report {
     ///
     /// A coordinate asked for at the same version by a dozen different POMs is
     /// one disagreement, not a dozen; before `--conflicts` reported anything
-    /// at all (kargo#182) the repetition was invisible.
+    /// at all the repetition was invisible.
     pub fn add(&mut self, conflict: Conflict) {
         if self.conflicts.contains(&conflict) {
             return;

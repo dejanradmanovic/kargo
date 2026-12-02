@@ -18,8 +18,7 @@ use super::{JUNIT_PLATFORM_GROUP, JUNIT_PLATFORM_STANDALONE, JUNIT_PLATFORM_VERS
 /// coordinates in `ops_fetch::prune`, and only this one knew `jupiter`. A
 /// project whose framework arrived under a name the manifest does not spell
 /// would be told by one that the launcher was needed and by the other that it
-/// was safe to delete, which is a cache that re-downloads it every cycle
-/// (kargo#227).
+/// was safe to delete, which is a cache that re-downloads it every cycle.
 pub fn needs_launcher<'a>(artifacts: impl IntoIterator<Item = &'a str>) -> bool {
     artifacts
         .into_iter()
@@ -31,12 +30,12 @@ pub fn needs_launcher<'a>(artifacts: impl IntoIterator<Item = &'a str>) -> bool 
 /// This is what decides between the JUnit path and the `fun main()` fallback.
 ///
 /// The tool jars are excluded, and that is load-bearing rather than tidy: the
-/// launcher is itself recorded in the lockfile now (kargo#232), and its name
-/// contains `junit`. Reading the whole file would make this answer "yes"
-/// because a previous fetch recorded the launcher -- the predicate satisfying
-/// itself -- and a project that has since dropped its test framework would
-/// keep taking the JUnit path while `ops_fetch` read the resolution and said
-/// otherwise. That disagreement is the bug kargo#227 fixed.
+/// launcher is itself recorded in the lockfile, and its name contains `junit`.
+/// Reading the whole file would make this answer "yes" because a previous
+/// fetch recorded the launcher -- the predicate satisfying itself -- and a
+/// project that has since dropped its test framework would keep taking the
+/// JUnit path while `ops_fetch` read the resolution and said otherwise. That
+/// disagreement is what excluding them avoids.
 fn lockfile_needs_junit(lockfile: &kargo_core::lockfile::Lockfile) -> bool {
     needs_launcher(lockfile.dependencies().map(|pkg| pkg.name.as_str()))
 }
@@ -46,7 +45,7 @@ fn lockfile_needs_junit(lockfile: &kargo_core::lockfile::Lockfile) -> bool {
 ///
 /// Fetched through the project's own `[repositories]`, like everything else: it
 /// used to come from a hardcoded Central, so a project on a mirror-only
-/// network could resolve and build but not test (kargo#184).
+/// network could resolve and build but not test.
 pub(super) async fn ensure_junit_platform(
     project_dir: &Path,
     manifest: &kargo_core::manifest::Manifest,
@@ -122,10 +121,10 @@ mod tests {
     }
 
     /// The predicate must not read Kargo's own launcher as evidence that the
-    /// project uses JUnit. The entry's name contains `junit`, so before
-    /// kargo#232 filtered the tool scope out this answered yes to a lockfile
-    /// that held nothing but the launcher a previous fetch recorded -- and
-    /// `ops_fetch`, which reads the resolution, would have said no.
+    /// project uses JUnit. The entry's name contains `junit`, so until the
+    /// tool scope was filtered out this answered yes to a lockfile that held
+    /// nothing but the launcher a previous fetch recorded -- and `ops_fetch`,
+    /// which reads the resolution, would have said no.
     #[test]
     fn lockfile_needs_junit_ignores_the_launcher_it_recorded_itself() {
         let mut launcher = locked("junit-platform-console-standalone");

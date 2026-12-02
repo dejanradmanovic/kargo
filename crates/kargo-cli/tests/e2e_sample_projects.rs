@@ -142,7 +142,7 @@ fn a_resource_only_edit_reaches_the_jar() {
     );
 
     // No Kotlin file is touched, so nothing recompiles and the jar step is the
-    // only one that can notice (kargo#217). `kargo run` and `kargo test` read
+    // only one that can notice. `kargo run` and `kargo test` read
     // the staged copy rather than the jar, which is what made the stale jar
     // invisible from inside the project.
     let resource = dir
@@ -240,7 +240,7 @@ fn ksp_sample_builds_runs_and_tests_against_the_generated_module() {
     );
 }
 
-/// kargo#187: a program that does not exit on its own used to print nothing.
+/// A program that does not exit on its own used to print nothing.
 ///
 /// `run` captured both of the child's pipes and relayed them once it had
 /// exited, so a server's log accumulated in Kargo's memory for as long as the
@@ -289,8 +289,9 @@ fn ktor_sample_streams_a_servers_log_while_it_is_up() {
     );
 }
 
-/// The `kargo watch` half of kargo#187. `run_cycle` awaited the program, so a
-/// server blocked the watcher on its first cycle and no rebuild ever fired.
+/// The `kargo watch` half of the same defect. `run_cycle` awaited the program,
+/// so a server blocked the watcher on its first cycle and no rebuild ever
+/// fired.
 ///
 /// One session covers the three things a developer does to it: save a working
 /// change, save a broken one, and fix it again.
@@ -352,9 +353,9 @@ fn watch_restarts_the_server_it_is_running() {
         "expected a Stopping line for the restart, the broken save and the exit:\n{written}"
     );
 
-    // The orphan half of kargo#187: a session that is asked to stop has to
-    // take the service with it. A JVM still holding the port would fail the
-    // next run with an address-in-use that has no visible cause.
+    // The orphan half: a session that is asked to stop has to take the service
+    // with it. A JVM still holding the port would fail the next run with an
+    // address-in-use that has no visible cause.
     if cfg!(unix) {
         assert!(stopped_itself, "the session did not exit on a stop signal:\n{written}");
     }

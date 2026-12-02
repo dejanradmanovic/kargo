@@ -30,10 +30,10 @@ pub(super) struct QueueEntry {
 pub(super) enum Override {
     /// Nothing overrode it; the POM's version stands.
     None,
-    /// `Kargo.lock` answered, so the build stays reproducible (kargo#182).
+    /// `Kargo.lock` answered, so the build stays reproducible.
     Lockfile,
     /// Aligned to `package.kotlin`, because the Kotlin artifacts ship as one
-    /// release and crash when split (kargo#181).
+    /// release and crash when split.
     KotlinRelease,
 }
 

@@ -1,9 +1,8 @@
 //! `[cache] dir` and `max-size` reach the build cache the build pipeline uses.
 //!
-//! Both keys parsed and were read by nothing until kargo#221: the pipeline
-//! built its cache from the hardcoded defaults, so a configured directory and
-//! limit were silently inert. These assert the plumbing, which "it parses"
-//! did not.
+//! Both keys long parsed and were read by nothing: the pipeline built its
+//! cache from the hardcoded defaults, so a configured directory and limit were
+//! silently inert. These assert the plumbing, which "it parses" did not.
 
 use std::fs;
 use std::path::Path;

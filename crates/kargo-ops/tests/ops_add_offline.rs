@@ -1,4 +1,4 @@
-//! kargo#186: `--offline` has to refuse to discover a version rather than guess one.
+//! `--offline` has to refuse to discover a version rather than guess one.
 //!
 //! Its own target because the switch is process-wide, the same reason
 //! `ops_fetch_offline.rs` and `ksp_offline.rs` have theirs.

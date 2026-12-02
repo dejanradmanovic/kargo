@@ -81,7 +81,7 @@ impl CommandBuilder {
     /// [`exec`](Self::exec) waits for end-of-file on the pipes it creates, not
     /// merely for the child to exit, and a compiler daemon inherits those
     /// handles and keeps them for as long as it lives -- fifteen minutes by
-    /// default. The first build to start one never returned (kargo#219).
+    /// default. The first build to start one never returned.
     ///
     /// `log` is replaced if it exists, and left behind afterwards: a daemon
     /// holds its handle, so removing it is not the caller's to do.
@@ -115,7 +115,7 @@ impl CommandBuilder {
     /// waiting for end-of-file long after Kargo has exited -- a shell that
     /// pipes `kargo build` into anything hangs for as long as the daemon lives
     /// -- and a daemon in Kargo's process group takes a Ctrl-C meant for the
-    /// build (kargo#219).
+    /// build.
     pub fn start_logging_to(&self, log: &Path) -> Result<(), KargoError> {
         if let Some(parent) = log.parent() {
             std::fs::create_dir_all(parent)?;
@@ -165,7 +165,7 @@ impl CommandBuilder {
 /// Windows hands a child *every* inheritable handle, not only the three the
 /// spawn names. So a daemon inherits the pipe Kargo's own stdout is -- and
 /// holds it open for its whole life, which leaves `kargo build | grep`
-/// waiting for end-of-file long after the build has finished (kargo#219).
+/// waiting for end-of-file long after the build has finished.
 ///
 /// The flag comes off for the length of the spawn and goes straight back on,
 /// because Kargo's own output still has to reach that pipe.

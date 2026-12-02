@@ -7,7 +7,7 @@
 //! The assertion that matters is not the error — it is that the mock server
 //! recorded no request at all. A test that only checked the message would pass
 //! for an implementation that asked the network first and reported the refusal
-//! afterwards (kargo#190).
+//! afterwards.
 
 use kargo_core::manifest::RepositoryEntry;
 use kargo_maven::download::{self, build_client};

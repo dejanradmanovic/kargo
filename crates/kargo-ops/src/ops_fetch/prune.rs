@@ -6,12 +6,12 @@
 //! which appears in any lockfile. [`tools`](super::tools) is the one list of
 //! those, shared with the fetch that acquires them -- keeping and acquiring
 //! are the same question, and this module used to be the only one with an
-//! answer (kargo#227).
+//! answer.
 //!
 //! None of it applies to a store the machine shares. The keep set is one
 //! project's, and a fetch that honoured it there would delete the dependencies
 //! of every other checkout -- re-downloading what this crate's own rule says
-//! is never re-fetched once verified (kargo#189).
+//! is never re-fetched once verified.
 
 use std::collections::HashSet;
 
@@ -75,9 +75,9 @@ mod tests {
             .expect("the cache is writable");
     }
 
-    /// kargo#189: the keep set is this project's, and on a store every
-    /// checkout shares, everything outside it is another project's dependency
-    /// graph. A fetch in one checkout used to empty the store for all of them.
+    /// The keep set is this project's, and on a store every checkout shares,
+    /// everything outside it is another project's dependency graph. A fetch in
+    /// one checkout used to empty the store for all of them.
     ///
     /// Asserted through `is_machine_wide` rather than by relocating
     /// `KARGO_HOME`: the variable belongs to the process, and the rest of this
@@ -111,8 +111,8 @@ mod tests {
         );
     }
 
-    /// kargo#225: the keep set comes from the resolution, which is walked
-    /// whole whatever `--skip-dev` or `--dev-only` narrowed the downloads to.
+    /// The keep set comes from the resolution, which is walked whole whatever
+    /// `--skip-dev` or `--dev-only` narrowed the downloads to.
     /// Deriving it from what was fetched instead would have a `--skip-dev` run
     /// delete the test jars an earlier `--dev-only` run put there.
     #[test]
@@ -138,10 +138,10 @@ mod tests {
         );
     }
 
-    /// kargo#227: the tool jars `fetch` now acquires are the ones a prune has
-    /// to leave alone, because the two read one list. What that list holds is
-    /// `tools`' own concern and tested there; what matters here is that the
-    /// keep set carries it.
+    /// The tool jars `fetch` acquires are the ones a prune has to leave
+    /// alone, because the two read one list. What that list holds is `tools`'
+    /// own concern and tested there; what matters here is that the keep set
+    /// carries it.
     #[test]
     fn the_keep_set_holds_the_tool_jars_the_same_fetch_acquired() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -172,9 +172,9 @@ mod tests {
         );
     }
 
-    /// kargo#215: the build-tools backend's jars are provisioned outside any
-    /// resolution too, and its implementation is 58MB -- a prune that deleted
-    /// it would have the next build fetch it again.
+    /// The build-tools backend's jars are provisioned outside any resolution
+    /// too, and its implementation is 58MB -- a prune that deleted it would
+    /// have the next build fetch it again.
     #[test]
     fn the_keep_set_holds_what_the_build_tools_backend_provisioned() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");

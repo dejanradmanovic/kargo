@@ -582,8 +582,8 @@ mod tests {
         }
     }
 
-    /// kargo#225: the two scope flags are the halves of one choice, so clap
-    /// rejects the pair rather than a runtime check picking a winner.
+    /// The two scope flags are the halves of one choice, so clap rejects the
+    /// pair rather than a runtime check picking a winner.
     #[test]
     fn the_fetch_scope_flags_are_each_other_s_opposite() {
         for (args, expected) in [
@@ -609,9 +609,9 @@ mod tests {
         );
     }
 
-    /// kargo#190: `--offline` is one invocation-wide flag rather than a copy
-    /// per subcommand, because the switch everything consults is process-wide.
-    /// It has to be accepted both before and after the subcommand, and on the
+    /// `--offline` is one invocation-wide flag rather than a copy per
+    /// subcommand, because the switch everything consults is process-wide. It
+    /// has to be accepted both before and after the subcommand, and on the
     /// commands that never declared it.
     #[test]
     fn offline_is_global() {
@@ -726,8 +726,8 @@ mod tests {
         }
     }
 
-    /// kargo#186: a coordinate may now omit the version, and `--version` is
-    /// the explicit spelling. Both have to reach the handler.
+    /// A coordinate may omit the version, and `--version` is the explicit
+    /// spelling. Both have to reach the handler.
     #[test]
     fn add_accepts_a_versionless_coordinate_with_a_version_flag_and_a_rename() {
         match parse_args(&[

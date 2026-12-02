@@ -2,9 +2,9 @@
 //!
 //! A build does four slow things behind two status lines — annotation
 //! processing, the compile, and the jar, after generating `BuildConfig.kt` —
-//! and before kargo#191 none of them said so while they ran. Each phase routes
-//! its own subprocess through [`during`], so the line on the stream always
-//! names what is being waited on.
+//! and none of them used to say so while they ran. Each phase routes its own
+//! subprocess through [`during`], so the line on the stream always names what
+//! is being waited on.
 
 use kargo_util::ui;
 

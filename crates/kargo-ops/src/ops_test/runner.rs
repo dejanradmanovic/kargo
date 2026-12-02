@@ -29,7 +29,7 @@ pub(super) async fn run(
 ///
 /// The tests' own output has already been printed by the time this is reached:
 /// the runner writes to Kargo's streams as it goes rather than being drained
-/// into a buffer and relayed at the end (kargo#188).
+/// into a buffer and relayed at the end.
 pub(super) fn report(status: ExitStatus, elapsed: Duration) -> miette::Result<()> {
     if status.success() {
         ui::status("Finished", &format!("test result: ok in {}", ui::elapsed(elapsed)));
@@ -48,9 +48,8 @@ pub(super) fn report(status: ExitStatus, elapsed: Duration) -> miette::Result<()
 /// Inherited rather than captured: the JUnit console launcher prints its tree
 /// as tests complete, and draining it into a buffer withheld every test name
 /// until the run was over -- so a slow or hanging test was indistinguishable
-/// from a hanging Kargo (kargo#188). It also keeps stdout and stderr in the
-/// order they were written, so a stack trace stays with the test that produced
-/// it.
+/// from a hanging Kargo. It also keeps stdout and stderr in the order they
+/// were written, so a stack trace stays with the test that produced it.
 async fn wait_for(cmd: kargo_util::process::CommandBuilder, program: &str) -> miette::Result<ExitStatus> {
     let mut child = cmd.spawn().map_err(|e| could_not_run(program, &e))?;
     child.wait().await.map_err(|e| could_not_run(program, &e).into())
@@ -298,9 +297,9 @@ mod tests {
         );
     }
 
-    /// kargo#188: the entry-point path announces each class before running it,
-    /// because that output is all a user has while a test hangs. Reaching the
-    /// loop body at all is what this pins -- the spawn then fails, since the
+    /// The entry-point path announces each class before running it, because
+    /// that output is all a user has while a test hangs. Reaching the loop
+    /// body at all is what this pins -- the spawn then fails, since the
     /// fixture's JDK home holds no `java`.
     #[tokio::test]
     async fn each_entry_point_is_announced_before_it_runs() {

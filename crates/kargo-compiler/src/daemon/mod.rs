@@ -10,8 +10,8 @@
 //! Compiling in a fresh JVM pays Kotlin compiler startup every time,
 //! and the compiler is a large Java program whose steady-state throughput is
 //! far above its cold throughput -- so an edit-build loop that starts cold
-//! never reaches that steady state (kargo#219). A daemon keeps one warm
-//! compiler across builds and the shim talks to it.
+//! never reaches that steady state. A daemon keeps one warm compiler across
+//! builds and the shim talks to it.
 //!
 //! Kargo gives the daemon its run directory rather than taking the default,
 //! because that directory is both where the daemon lives and how Kargo finds
@@ -41,7 +41,7 @@ const MARKER: &str = "kargo-daemon";
 /// *client* starts therefore dies when that client exits -- seconds later,
 /// before the next build can reuse it. So Kargo starts the daemon itself and
 /// names this file as the initiator: Kargo creates it, leaves it, and
-/// `kargo cache stop-daemon` removes it (kargo#219).
+/// `kargo cache stop-daemon` removes it.
 pub const INITIATOR: &str = "kargo-initiator";
 
 /// Where a daemon Kargo started writes what it says on startup.

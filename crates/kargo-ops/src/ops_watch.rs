@@ -118,9 +118,9 @@ async fn next_change<R: Running>(signals: &mut Signals, program: &mut Option<R>)
 /// Build, then start the program and hand it back still running.
 ///
 /// The program is not awaited: a server never exits, and waiting for one here
-/// left the watcher dead to every change that followed (kargo#187). The
-/// "Watching" line comes before the program starts so that the program's own
-/// output is the last thing on screen, where a developer looks for it.
+/// left the watcher dead to every change that followed. The "Watching" line
+/// comes before the program starts so that the program's own output is the
+/// last thing on screen, where a developer looks for it.
 async fn run_cycle(project_dir: &Path, options: &Options) -> Option<Program> {
     let built = build(project_dir, options.verbose).await;
     ui::status("Watching", "for changes...");

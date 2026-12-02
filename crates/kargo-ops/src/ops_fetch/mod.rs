@@ -47,7 +47,7 @@ pub struct FetchOptions {
 ///
 /// Resolution itself is never narrowed: the graph is walked whole and the
 /// lockfile written whole whichever of these is asked for, so a partial fetch
-/// cannot leave a partial lockfile behind (kargo#225).
+/// cannot leave a partial lockfile behind.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Scope {
     /// Everything the resolution names.
@@ -179,7 +179,7 @@ fn selected<'a>(
 }
 
 /// Download under a spinner: on a cold cache this is minutes of network with
-/// nothing else on the stream (kargo#191).
+/// nothing else on the stream.
 async fn download(
     request: &fetching::Request<'_>,
     verbose: bool,
@@ -194,10 +194,10 @@ async fn download(
 ///
 /// Spun for the same reason resolution is: on a cold cache the JUnit launcher
 /// alone is several megabytes, and a wait with nothing on the stream is
-/// indistinguishable from a hang (kargo#191).
+/// indistinguishable from a hang.
 ///
 /// Recording after the download rather than beside it, so the digest written
-/// is of the jar that is now in the cache (kargo#232).
+/// is of the jar that is now in the cache.
 async fn provision_tools(request: &tools::Request<'_>, previous: Option<&Lockfile>) -> miette::Result<Tools> {
     let spinner = ui::spinner("Fetching tool jars...");
     let provisioned = tools::provision(request).await;
@@ -223,11 +223,10 @@ struct Summary {
     pruned: u32,
     /// Jars Kargo provisions for itself rather than resolves, counted apart
     /// because they are not dependencies: the number is not comparable with
-    /// the others, however many of them `Kargo.lock` now records (kargo#227,
-    /// kargo#232).
+    /// the others, however many of them `Kargo.lock` records.
     tools: u32,
     /// How long the whole fetch took, which is the part a cold cache makes
-    /// worth knowing (kargo#226).
+    /// worth knowing.
     elapsed: Duration,
 }
 
@@ -381,9 +380,9 @@ mod tests {
         );
     }
 
-    /// kargo#227: a fetch whose dependency cache was already warm can still
-    /// have spent its time downloading the JUnit launcher, so the line that
-    /// said "all up-to-date" has to say what it actually did.
+    /// A fetch whose dependency cache was already warm can still have spent
+    /// its time downloading the JUnit launcher, so a line that said "all
+    /// up-to-date" has to say what it actually did.
     #[test]
     fn a_tool_jar_is_reported_even_when_every_dependency_was_cached() {
         let mut warm = summary(0, 0, 5);

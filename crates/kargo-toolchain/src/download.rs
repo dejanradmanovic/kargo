@@ -31,8 +31,7 @@ pub fn checksum_url(version: &KotlinVersion, mirror: Option<&str>) -> String {
 /// Returns the path written.
 pub async fn file(url: &str, dest: &Path) -> miette::Result<PathBuf> {
     // The toolchain is the largest thing Kargo fetches, and a build that was
-    // told to stay offline must not start a hundred megabytes of it
-    // (kargo#190).
+    // told to stay offline must not start a hundred megabytes of it.
     if kargo_util::net::offline() {
         return Err(kargo_util::net::refuse(url, "~/.kargo/toolchains").into());
     }

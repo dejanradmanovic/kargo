@@ -4,7 +4,7 @@
 //! so each runs against a temporary `KARGO_HOME`. Without that, the one test
 //! of `self clean` deleted the artifact and build caches of whoever ran
 //! `cargo test` -- silently, since the suite passes and the loss only shows up
-//! in an unrelated build later (kargo#236).
+//! in an unrelated build later.
 
 use std::path::Path;
 

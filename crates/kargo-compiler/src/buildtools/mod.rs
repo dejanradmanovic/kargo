@@ -3,9 +3,9 @@
 //!
 //! The `kotlinc` launcher has no incremental compilation: its
 //! `-Xenable-incremental-compilation` flag writes no state and changes
-//! nothing, so every build that compiles at all compiles the whole source set
-//! (kargo#215). The mechanism Gradle's Kotlin plugin uses lives in the Build
-//! Tools API instead, which tracks declaration-level dependencies and so can
+//! nothing, so every build that compiles at all compiles the whole source
+//! set. The mechanism Gradle's Kotlin plugin uses lives in the Build Tools
+//! API instead, which tracks declaration-level dependencies and so can
 //! recompile one file and the files that referenced what changed.
 //!
 //! The API is Java, so the pieces are: [`provision`] fetches its jars,

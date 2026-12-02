@@ -1,4 +1,4 @@
-//! kargo#182: `--conflicts` reported `none` whenever a lockfile existed.
+//! `--conflicts` once reported `none` whenever a lockfile existed.
 //!
 //! `version_for` rewrote a transitive dependency's requested version to the
 //! locked one before the graph saw it, so every request for a locked

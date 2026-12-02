@@ -86,9 +86,9 @@ jobs:
       # freezing: `actions/cache` will not overwrite a key that already
       # exists, so a key derived from the manifests alone stops accumulating
       # the moment it is first saved. Anything a later run learns to download
-      # -- the JUnit console launcher and the KSP toolchain, which kargo#227
-      # taught `fetch` to acquire -- was then re-downloaded from Maven Central
-      # on every single run, and Central throttles this address (kargo#232).
+      # -- the JUnit console launcher and the KSP toolchain that `fetch`
+      # acquires -- was then re-downloaded from Maven Central on every single
+      # run, and Central throttles this address.
       # The restore keys are what make the cache still hit: the manifest hash
       # first, so a run whose dependencies are unchanged reuses the newest
       # matching entry, then the bare prefix for one that changed them.

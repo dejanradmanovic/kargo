@@ -46,7 +46,7 @@ fn stats_lines(cache_root: &Path, project_dir: Option<&Path>, daemons: &[String]
         format!("  Entries: {}", cache.entry_count()),
         format!("  Size:    {}", format_size(cache.size())),
         String::new(),
-        // The larger half, and until kargo#189 it had no command at all.
+        // The larger half, and it long had no command at all.
         format!("Artifact cache: {}", artifacts.display()),
         format!("  Size:    {}", format_size(dir_size(&artifacts))),
     ];
@@ -118,10 +118,10 @@ fn clean_at(cache_root: &Path, project_dir: Option<&Path>) -> miette::Result<Vec
 /// Stop the compiler daemons Kargo started.
 ///
 /// Addressed to the run directories under the Kargo home rather than to the
-/// daemon's default location, because those are the ones Kargo owns: before
-/// kargo#219 this looked for a `kotlin-daemon-client` launcher that the
-/// distribution does not ship, so it reported "not running" on every machine,
-/// whatever was running.
+/// daemon's default location, because those are the ones Kargo owns: this used
+/// to look for a `kotlin-daemon-client` launcher that the distribution does
+/// not ship, so it reported "not running" on every machine, whatever was
+/// running.
 pub async fn stop_daemon() -> miette::Result<()> {
     let live = daemon::live();
     let tools = if live.is_empty() { None } else { daemon_tools().await };
@@ -341,8 +341,8 @@ mod tests {
         assert!(lines[2].contains("0 B"), "got: {lines:?}");
     }
 
-    /// kargo#189: the artifacts are the larger half of what Kargo keeps, and
-    /// until the machine-wide store existed no command reported them at all.
+    /// The artifacts are the larger half of what Kargo keeps, and until the
+    /// machine-wide store existed no command reported them at all.
     #[test]
     fn stats_lines_reports_the_artifact_cache() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -663,7 +663,7 @@ mod tests {
 
         assert!(
             lines.contains(&"Compiler daemon: not running".to_string()),
-            "kargo#219: a daemon nothing reports on is one nobody knows to stop: {lines:?}"
+            "a daemon nothing reports on is one nobody knows to stop: {lines:?}"
         );
     }
 
