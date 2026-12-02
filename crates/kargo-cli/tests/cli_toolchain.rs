@@ -15,8 +15,8 @@ fn toolchain_list_runs() {
 
 #[test]
 fn toolchain_path_without_project_or_default() {
-    // In a temp dir with no Kargo.toml and possibly no default toolchain,
-    // this should either succeed (if a default is set) or fail gracefully.
+    // No Kargo.toml and possibly no default toolchain: either answer is fine,
+    // so long as the command does not panic on its way to one.
     let dir = tempfile::tempdir().unwrap();
     kargo()
         .args(["toolchain", "path"])
@@ -45,9 +45,9 @@ fn toolchain_install_no_args_fails() {
 
 #[test]
 fn toolchain_install_jdk_flag_accepted() {
-    // --jdk flag should parse correctly (it may fail or succeed
-    // depending on whether a JDK is already installed, but it
-    // must not be a CLI parse error)
+    // Whether a JDK is already installed decides whether this succeeds, which
+    // is why nothing is asserted about the outcome: the point is that the bare
+    // flag is not a parse error.
     let result = kargo()
         .args(["toolchain", "install", "--jdk"])
         .timeout(std::time::Duration::from_secs(5))
@@ -57,7 +57,6 @@ fn toolchain_install_jdk_flag_accepted() {
 
 #[test]
 fn toolchain_install_jdk_with_version_accepted() {
-    // --jdk 17 should parse correctly
     let result = kargo()
         .args(["toolchain", "install", "--jdk", "17"])
         .timeout(std::time::Duration::from_secs(5))

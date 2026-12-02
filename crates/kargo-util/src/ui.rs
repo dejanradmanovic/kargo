@@ -15,16 +15,16 @@ use std::sync::OnceLock;
 use console::{Emoji, Style};
 use indicatif::{ProgressBar, ProgressStyle};
 
-/// Width of the label column. Matches Cargo, so the two tools' output reads
-/// the same way for a developer alternating between them.
+// Matches Cargo's label column, so the two tools' output reads the same way for
+// a developer alternating between them.
 const LABEL_WIDTH: usize = 12;
 
-/// Width of the glyph margin left of the label. Lines without a glyph pad this
-/// out, so labels stay right-aligned on the same column whether or not the
-/// line carries a symbol.
+// The glyph margin left of the label. Lines without a glyph pad it out, so
+// labels stay right-aligned on the same column whether or not the line carries
+// a symbol.
 const GLYPH_WIDTH: usize = 2;
 
-// Each glyph carries the ASCII it degrades to. See [`resolve_glyph`] for when
+// Each glyph carries the ASCII it degrades to; `resolve_glyph` decides when
 // that happens.
 const CHECK: Emoji<'static, 'static> = Emoji("✓", "+");
 const CROSS: Emoji<'static, 'static> = Emoji("✗", "x");
@@ -54,21 +54,17 @@ pub enum ColorChoice {
     Never,
 }
 
-/// Importance of a line, which decides whether a given [`Verbosity`] shows it.
+// Importance of a line, which `visible` turns into a decision for a given
+// `Verbosity`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Level {
-    /// Shown even when quiet.
     Important,
-    /// Shown unless quiet.
     Normal,
-    /// Shown only when verbose.
     Detail,
 }
 
 static VERBOSITY: OnceLock<Verbosity> = OnceLock::new();
 
-/// Whether a caller has asked for the screen to be cleared before the next
-/// line. See [`clear_before_next_line`].
 static PENDING_CLEAR: AtomicBool = AtomicBool::new(false);
 
 /// Apply the invocation's verbosity and colour choices process-wide.
@@ -112,11 +108,9 @@ pub fn clear_before_next_line() {
     PENDING_CLEAR.store(true, Ordering::Relaxed);
 }
 
-/// Perform a deferred clear, if one is pending and the stream can take it.
-///
-/// Called by every path that writes to stderr, past the point where it has
-/// decided it is going to write: a line suppressed by `-q` must leave the
-/// request standing for the next line that is not.
+// Called by every path that writes to stderr, past the point where it has
+// decided it is going to write: a line suppressed by `-q` must leave the
+// request standing for the next line that is not.
 fn clear_if_pending() {
     let stderr = console::Term::stderr();
     if clears_screen(take(&PENDING_CLEAR), stderr.is_term()) {
@@ -124,18 +118,16 @@ fn clear_if_pending() {
     }
 }
 
-/// Whether a pending clear reaches the stream. `console` writes the escape
-/// sequence to whatever stderr is, so a redirected stream has to be excluded
-/// here or every cycle leaves `\x1b[2J` in the log.
+// `console` writes the escape sequence to whatever stderr is, so a redirected
+// stream has to be excluded here or every cycle leaves `\x1b[2J` in the log.
 fn clears_screen(pending: bool, is_term: bool) -> bool {
     pending && is_term
 }
 
-/// Take a flag, leaving it unset. Taken as an argument rather than read from
-/// the static, so the consume-once rule is testable without the global.
-///
-/// A request is taken even when it cannot be performed: one that outlived its
-/// cycle would fire at an unrelated moment later.
+// Takes the flag as an argument rather than reading the static, so the
+// consume-once rule is testable without the global. A request is taken even
+// when it cannot be performed: one that outlived its cycle would fire at an
+// unrelated moment later.
 fn take(flag: &AtomicBool) -> bool {
     flag.swap(false, Ordering::Relaxed)
 }
@@ -148,17 +140,14 @@ fn visible(level: Level, verbosity: Verbosity) -> bool {
     }
 }
 
-/// Indent that aligns a continuation line under the message column.
 fn continuation_indent() -> usize {
     GLYPH_WIDTH + LABEL_WIDTH + 1
 }
 
-/// Pick a glyph's symbol or its ASCII fallback.
-///
-/// Not `Emoji`'s own `Display`: that consults the locale alone, so it answers
-/// yes for a piped stream on macOS and on any UTF-8 Linux. Asking the terminal
-/// for its features instead also requires stderr to be a terminal, so a
-/// redirected stream gets ASCII and CI logs stay readable.
+// Not `Emoji`'s own `Display`: that consults the locale alone, so it answers
+// yes for a piped stream on macOS and on any UTF-8 Linux. Asking the terminal
+// for its features instead also requires stderr to be a terminal, so a
+// redirected stream gets ASCII and CI logs stay readable.
 fn resolve_glyph(symbol: Emoji<'static, 'static>) -> &'static str {
     static WANTS_GLYPHS: OnceLock<bool> = OnceLock::new();
 

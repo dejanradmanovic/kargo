@@ -29,6 +29,12 @@ pub fn checksum_url(version: &KotlinVersion, mirror: Option<&str>) -> String {
 
 /// Download a file from `url` to `dest`, showing a progress bar.
 /// Returns the path written.
+///
+/// # Errors
+///
+/// `KargoError::Offline` under `--offline`, and `KargoError::Network` if the
+/// request fails, the response is not a success, or the body cannot be written
+/// to `dest`.
 pub async fn file(url: &str, dest: &Path) -> miette::Result<PathBuf> {
     // The toolchain is the largest thing Kargo fetches, and a build that was
     // told to stay offline must not start a hundred megabytes of it.
@@ -96,6 +102,10 @@ pub async fn file(url: &str, dest: &Path) -> miette::Result<PathBuf> {
 }
 
 /// Fetch the expected sha256 checksum string from the remote `.sha256` file.
+///
+/// # Errors
+///
+/// `KargoError::Network` if the sidecar cannot be fetched or read.
 pub async fn fetch_checksum(version: &KotlinVersion, mirror: Option<&str>) -> miette::Result<String> {
     let url = checksum_url(version, mirror);
     let body = reqwest::Client::builder()
@@ -121,6 +131,11 @@ pub async fn fetch_checksum(version: &KotlinVersion, mirror: Option<&str>) -> mi
 }
 
 /// Compute SHA-256 of a file and compare to the expected hex digest.
+///
+/// # Errors
+///
+/// `KargoError::Io` if the file cannot be read, or `KargoError::Checksum` if
+/// the digests disagree.
 pub fn verify_checksum(file: &Path, expected: &str) -> miette::Result<()> {
     let mut f = std::fs::File::open(file).map_err(kargo_util::errors::KargoError::Io)?;
     let mut hasher = Sha256::new();

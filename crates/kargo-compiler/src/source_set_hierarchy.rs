@@ -42,9 +42,9 @@ pub struct SourceSetHierarchy {
 impl SourceSetHierarchy {
     /// Build the standard Kotlin hierarchy.
     pub fn standard() -> Self {
-        /// Each row is one parent and the source sets directly under it, in the
-        /// shape the module header draws. Inverted into child -> parent below,
-        /// which is the direction every lookup goes.
+        // Each row is one parent and the source sets directly under it, in the
+        // shape the module header draws. Inverted into child -> parent below,
+        // which is the direction every lookup goes.
         const CHILDREN_OF: &[(&str, &[&str])] = &[
             ("common", &["jvm", "android", "js", "wasmJs", "wasmWasi", "native"]),
             ("native", &["apple", "linux", "mingw", "androidNative"]),

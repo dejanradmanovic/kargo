@@ -51,7 +51,6 @@ pub(super) async fn run_annotation_processing(phase: Phase<'_>, all_kotlin_dirs:
     Ok(())
 }
 
-/// The phase's view of what annotation processing reads.
 fn ap_inputs<'a>(phase: Phase<'a>) -> ApInputs<'a> {
     ApInputs {
         sources: phase.main_sources,
@@ -65,8 +64,8 @@ fn declares(processors: &[plugins::ProcessorInfo], kind: plugins::ProcessorKind)
     processors.iter().any(|p| p.kind == kind)
 }
 
-/// The invocation context every pass shares, differing only in which sources
-/// it reads and which scope's jars decide the processors it runs.
+// Every pass shares this context, differing only in which sources it reads and
+// which scope's jars decide the processors it runs.
 fn ap_context<'a>(
     phase: Phase<'a>,
     sources: &'a [PathBuf],
@@ -87,11 +86,9 @@ fn ap_context<'a>(
     }
 }
 
-/// Run KSP, through whichever of the two toolchains the version resolves to.
-///
-/// The label names the pass twice over: once on the spinner, so the wait is
-/// attributed to the processor rather than to the build at large, and once on
-/// the status line afterwards, which is the record a piped log keeps.
+// The label names the pass twice over: once on the spinner, so the wait is
+// attributed to the processor rather than to the build at large, and once on the
+// status line afterwards, which is the record a piped log keeps.
 async fn run_ksp(
     phase: Phase<'_>,
     ap: plugins::ApContext<'_>,
@@ -114,9 +111,8 @@ async fn run_ksp(
     Ok(())
 }
 
-/// Hand the sources to the resolved toolchain, and report whether it generated
-/// anything. KSP1 is a `kotlinc` pass over every source; KSP2 takes the subset
-/// [`ap_cache`] decided on.
+// KSP1 is a `kotlinc` pass over every source; KSP2 takes the subset `ap_cache`
+// decided on.
 fn run_ksp_pass(
     phase: Phase<'_>,
     ksp: &plugins::KspToolchain,
@@ -154,7 +150,7 @@ fn ksp_label(ksp: &plugins::KspToolchain, incremental: bool) -> &'static str {
     }
 }
 
-/// Run KAPT. Always a full pass -- it has no incremental mode.
+// Always a full pass -- KAPT has no incremental mode.
 fn run_kapt(phase: Phase<'_>, ap: plugins::ApContext<'_>) -> miette::Result<()> {
     let ctx = phase.ctx;
     let generated = progress::during(phase, "Running KAPT annotation processing...", || {
@@ -171,7 +167,7 @@ fn run_kapt(phase: Phase<'_>, ap: plugins::ApContext<'_>) -> miette::Result<()> 
     Ok(())
 }
 
-/// Run KSP1 as a separate `kotlinc` pass with `-Xplugin`.
+// KSP1 runs as a separate `kotlinc` pass with `-Xplugin`.
 fn run_ksp1_pass(
     ksp: &plugins::KspToolchain,
     ap: &plugins::ApContext<'_>,
@@ -192,8 +188,6 @@ fn run_ksp1_pass(
     outcome
 }
 
-/// The `kotlinc` argument list for a KSP1 pass, or `None` when there is
-/// nothing for it to do.
 fn ksp1_args(
     ksp: &plugins::KspToolchain,
     ap: &plugins::ApContext<'_>,
@@ -241,16 +235,14 @@ fn ksp1_args(
     Some(args)
 }
 
-/// Where a KSP1 pass puts the classes it compiles on the way to generating.
+// Where a KSP1 pass puts the classes it compiles on the way to generating.
 fn ksp1_classes_dir(ap: &plugins::ApContext<'_>) -> PathBuf {
     ap.generated_dir.join("ksp").join("ksp1_classes")
 }
 
-/// Spawn `kotlinc` for a KSP1 pass.
-///
-/// An "unresolved reference" in the output is expected rather than fatal: this
-/// pass compiles sources whose generated dependencies do not exist yet, so only
-/// another kind of error means the pass itself failed.
+// An "unresolved reference" in the output is expected rather than fatal: this
+// pass compiles sources whose generated dependencies do not exist yet, so only
+// another kind of error means the pass itself failed.
 fn invoke_ksp1(ap: &plugins::ApContext<'_>, args: &[String]) -> miette::Result<()> {
     let kotlinc = kargo_toolchain::discovery::launcher(ap.kotlin_home, "kotlinc");
     tracing::debug!("ksp1: {} {}", kotlinc.display(), args.join(" "));
@@ -341,8 +333,8 @@ pub(super) fn compile_kapt_java(pass: &KaptJavac<'_>) -> miette::Result<()> {
     Ok(())
 }
 
-/// The javac argument list: the classes directory joins the classpath, because
-/// the generated Java refers to the Kotlin the same pass just compiled.
+// The classes directory joins the classpath, because the generated Java refers
+// to the Kotlin the same pass just compiled.
 fn javac_args(pass: &KaptJavac<'_>, java_files: &[PathBuf]) -> Vec<String> {
     let mut classpath = vec![pass.classes_dir.to_string_lossy().to_string()];
     classpath.extend(pass.classpath.iter().map(|jar| jar.to_string_lossy().to_string()));
@@ -805,8 +797,8 @@ name = \"demo\"
         // `e: ` -- so `invoke_ksp1` passes it as a success. That second path is
         // a latent bug: the leniency exists so a source importing
         // not-yet-generated code does not fail the pass, and it swallows a
-        // compiler that never ran. #131 forbids behaviour changes in a
-        // refactor, so it is reported rather than fixed, and this asserts only
+        // compiler that never ran. Pinned rather than fixed, since changing it
+        // is a behaviour change and not a refactor's to make; this asserts only
         // what holds either way.
         if let Err(err) = invoke_ksp1(&fixture.ap(), &args) {
             assert!(

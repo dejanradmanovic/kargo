@@ -71,7 +71,6 @@ pub async fn exec(build_only: bool, verbose: bool) -> Result<()> {
     Ok(())
 }
 
-/// Collect all paths that should be watched for changes.
 fn collect_watch_paths(project_dir: &Path) -> Result<Vec<PathBuf>> {
     let manifest = Manifest::from_path(&project_dir.join("Kargo.toml"))?;
     let discovered = kargo_ops::discover_sources(project_dir, &manifest);
@@ -112,7 +111,6 @@ fn collect_watch_paths(project_dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(pruned)
 }
 
-/// Filter out events that are unlikely to be meaningful source changes.
 fn is_relevant_event(event: &notify::Event) -> bool {
     use notify::EventKind;
 

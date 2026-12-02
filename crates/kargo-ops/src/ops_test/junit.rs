@@ -25,17 +25,14 @@ pub fn needs_launcher<'a>(artifacts: impl IntoIterator<Item = &'a str>) -> bool 
         .any(|name| name.starts_with("kotlin-test") || name.contains("junit") || name.contains("jupiter"))
 }
 
-/// Whether the locked dependencies imply a JUnit-based test runner.
-///
-/// This is what decides between the JUnit path and the `fun main()` fallback.
-///
-/// The tool jars are excluded, and that is load-bearing rather than tidy: the
-/// launcher is itself recorded in the lockfile, and its name contains `junit`.
-/// Reading the whole file would make this answer "yes" because a previous
-/// fetch recorded the launcher -- the predicate satisfying itself -- and a
-/// project that has since dropped its test framework would keep taking the
-/// JUnit path while `ops_fetch` read the resolution and said otherwise. That
-/// disagreement is what excluding them avoids.
+// Decides between the JUnit path and the `fun main()` fallback.
+//
+// The tool jars are excluded, and that is load-bearing rather than tidy: the
+// launcher is itself recorded in the lockfile, and its name contains `junit`.
+// Reading the whole file would make this answer "yes" because a previous fetch
+// recorded the launcher -- the predicate satisfying itself -- and a project that
+// has since dropped its test framework would keep taking the JUnit path while
+// `ops_fetch` read the resolution and said otherwise.
 fn lockfile_needs_junit(lockfile: &kargo_core::lockfile::Lockfile) -> bool {
     needs_launcher(lockfile.dependencies().map(|pkg| pkg.name.as_str()))
 }

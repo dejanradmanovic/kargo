@@ -15,6 +15,11 @@ use quick_xml::Reader;
 use super::{Dependency, Exclusion, License, ParentRef, Pom};
 
 /// Parse a POM XML string into a [`Pom`].
+///
+/// # Errors
+///
+/// `KargoError::MavenMetadata` if the XML is malformed. Unrecognised elements
+/// are ignored rather than rejected, the way Maven reads a POM.
 pub fn parse(xml: &str) -> miette::Result<Pom> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
@@ -43,7 +48,6 @@ fn name_of(raw: &[u8]) -> String {
     String::from_utf8_lossy(raw).to_string()
 }
 
-/// The parse in progress: what has been read, and which containers are open.
 #[derive(Default)]
 struct Parse {
     pom: Pom,
@@ -62,17 +66,15 @@ struct Parse {
 }
 
 impl Parse {
-    /// The path to the open element, as the matches below spell it.
     fn at(&self) -> String {
         self.path.join(">")
     }
 
-    /// The innermost open element's name.
     fn tag(&self) -> &str {
         self.path.last().map_or("", String::as_str)
     }
 
-    /// Whether the open element is a direct child of `<project>`.
+    // A direct child of `<project>` is two deep: `project>thing`.
     fn under_project(&self) -> bool {
         self.path.len() == 2
     }
@@ -112,8 +114,8 @@ impl Parse {
         self.text.clear();
     }
 
-    /// `<project><properties><key>value</key></properties>`, where the
-    /// element name is the property name.
+    // `<project><properties><key>value</key></properties>`, where the element
+    // name is the property name.
     fn take_property(&mut self) {
         if self.path.len() != 3 || self.path.get(1).map(String::as_str) != Some("properties") {
             return;

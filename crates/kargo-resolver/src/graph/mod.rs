@@ -138,9 +138,6 @@ impl Graph {
         }
     }
 
-    /// Resolve a user-provided key to a node index.
-    ///
-    /// Tries exact `group:artifact` first, then falls back to matching by artifact name.
     fn resolve_key(&self, key: &str) -> Option<NodeIndex> {
         if let Some(&idx) = self.index.get(key) {
             return Some(idx);

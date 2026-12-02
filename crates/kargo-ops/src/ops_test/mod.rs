@@ -30,11 +30,9 @@ pub const JUNIT_PLATFORM_STANDALONE: &str = "junit-platform-console-standalone";
 /// Version of that launcher, pinned here rather than taken from the project's own dependencies.
 pub const JUNIT_PLATFORM_VERSION: &str = "1.11.4";
 
-/// One `kargo test` invocation, after the main build has produced its output.
-///
-/// Grouped because every step below reads most of it, and a step working from
-/// a different build result than its neighbours would be testing something
-/// other than what was just compiled.
+// Grouped because every step below reads most of it, and a step working from a
+// different build result than its neighbours would be testing something other
+// than what was just compiled.
 struct Session<'a> {
     build: &'a BuildResult,
     project_dir: &'a Path,
@@ -51,12 +49,11 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
-    /// Where the kotlin-test and stdlib jars live.
     fn kotlin_lib(&self) -> PathBuf {
         self.build.preflight.toolchain.home.join("lib")
     }
 
-    /// A `java` invocation with `JAVA_HOME` already pointed at the right JDK.
+    // `JAVA_HOME` is already pointed at the right JDK.
     fn java(&self) -> CommandBuilder {
         let java = kargo_toolchain::sdk::jdk_tool(&self.build.preflight.jdk.home, "java");
         CommandBuilder::new(java.to_string_lossy().to_string())
@@ -65,6 +62,11 @@ impl Session<'_> {
 }
 
 /// Run project tests.
+///
+/// # Errors
+///
+/// Whatever building the main sources reports, `KargoError::Compilation` if
+/// the tests do not compile, and `KargoError::TestFailure` when a test fails.
 pub async fn test(project_dir: &Path, target: Option<&str>, filter: Option<&str>, verbose: bool) -> miette::Result<()> {
     let mut build = build_main(project_dir, target, verbose).await?;
 
@@ -123,11 +125,9 @@ pub async fn test(project_dir: &Path, target: Option<&str>, filter: Option<&str>
     runner::report(status, started.elapsed())
 }
 
-/// Fetch the dev-dependency jars the cache is missing, under a spinner.
-///
-/// Spun rather than silent for the same reason the main build is: on a cache
-/// that dropped them this is a network wait, and a wait with nothing on the
-/// stream is indistinguishable from a hang.
+// Spun rather than silent for the same reason the main build is: on a cache that
+// dropped them this is a network wait, and a wait with nothing on the stream is
+// indistinguishable from a hang.
 async fn ensure_dev_dependencies(project_dir: &Path, build: &BuildResult) -> miette::Result<bool> {
     let spinner = ui::spinner("Fetching test dependencies...");
     let fetched = jars::ensure_dev_dependencies(project_dir, &build.manifest, &build.lockfile).await;
@@ -135,11 +135,9 @@ async fn ensure_dev_dependencies(project_dir: &Path, build: &BuildResult) -> mie
     fetched
 }
 
-/// Build the main sources, quietly: this command's own output is the tests'.
-///
-/// Quiet, but not silent -- a spinner runs for the duration. On a cold tree
-/// this is the longer half of a `kargo test`, and it used to pass with nothing
-/// printed at all, which is indistinguishable from a hang.
+// Quietly, because this command's own output is the tests' -- but not silently:
+// on a cold tree this is the longer half of a `kargo test`, and it used to pass
+// with nothing printed at all, which is indistinguishable from a hang.
 async fn build_main(project_dir: &Path, target: Option<&str>, verbose: bool) -> miette::Result<BuildResult> {
     let spinner = ui::spinner("Building main sources...");
     let built = build_quietly(project_dir, target, verbose).await;

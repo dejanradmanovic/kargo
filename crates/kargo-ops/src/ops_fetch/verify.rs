@@ -9,7 +9,6 @@ use kargo_core::lockfile::Lockfile;
 use kargo_maven::cache::LocalCache;
 use kargo_util::ui;
 
-/// One cached jar to check, and the digest it should have.
 struct Checkable {
     /// `group:artifact:version`, which the report names.
     key: String,
@@ -18,6 +17,12 @@ struct Checkable {
 }
 
 /// Verify that all cached JARs match their lockfile checksums.
+///
+/// # Errors
+///
+/// `KargoError::Lockfile` if `Kargo.lock` cannot be read, `KargoError::Io` if
+/// a jar cannot be hashed, and `KargoError::Checksum` naming every jar whose
+/// digest disagrees.
 pub fn verify_checksums(project_root: &Path) -> miette::Result<()> {
     let lockfile = Lockfile::from_path(&project_root.join("Kargo.lock"))?;
     let cache = LocalCache::shared(project_root);
@@ -47,8 +52,8 @@ pub fn verify_checksums(project_root: &Path) -> miette::Result<()> {
     Ok(())
 }
 
-/// The locked packages that can be checked at all: a checksum was recorded and
-/// the jar is in the cache. Anything else is skipped rather than failed.
+// Checkable means a checksum was recorded and the jar is in the cache. Anything
+// else is skipped rather than failed.
 fn checkable(lockfile: &Lockfile, cache: &LocalCache) -> Vec<Checkable> {
     lockfile
         .package
@@ -65,10 +70,8 @@ fn checkable(lockfile: &Lockfile, cache: &LocalCache) -> Vec<Checkable> {
         .collect()
 }
 
-/// Hash every candidate and collect the ones that disagree.
-///
-/// Hashing is CPU-bound and independent per file, so each runs on its own
-/// thread rather than in sequence.
+// Hashing is CPU-bound and independent per file, so each runs on its own thread
+// rather than in sequence.
 fn check_all(checkable: &[Checkable]) -> miette::Result<Vec<String>> {
     let outcomes: Vec<miette::Result<Option<String>>> = std::thread::scope(|scope| {
         let handles: Vec<_> = checkable.iter().map(|item| scope.spawn(|| check(item))).collect();
@@ -87,7 +90,8 @@ fn check_all(checkable: &[Checkable]) -> miette::Result<Vec<String>> {
     Ok(mismatches)
 }
 
-/// `None` when the jar matches, or the report line describing how it does not.
+// `None` when the jar matches; otherwise the report line describing how it does
+// not.
 fn check(item: &Checkable) -> miette::Result<Option<String>> {
     let actual =
         kargo_util::hash::sha256_file_streaming(&item.jar).map_err(|e| kargo_util::errors::KargoError::Fs {

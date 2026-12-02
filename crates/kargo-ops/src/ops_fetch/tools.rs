@@ -163,7 +163,6 @@ pub(crate) struct Recording<'a> {
     pub(crate) learned: &'a HashMap<String, String>,
 }
 
-/// The tool jars that belong in a lockfile, as coordinates.
 fn lockable(result: &ResolutionResult) -> Vec<Coord> {
     if !needs_launcher(result) {
         return Vec::new();
@@ -175,7 +174,6 @@ fn lockable(result: &ResolutionResult) -> Vec<Coord> {
     )]
 }
 
-/// One field of this coordinate's entry in the lockfile being replaced.
 fn previous(record: &Recording<'_>, key: &str, field: impl Fn(&LockedPackage) -> &Option<String>) -> Option<String> {
     record
         .previous?
@@ -185,12 +183,10 @@ fn previous(record: &Recording<'_>, key: &str, field: impl Fn(&LockedPackage) ->
         .and_then(|pkg| field(pkg).clone())
 }
 
-/// The digest of the cached jar, which is what a later build verifies against.
-///
-/// Hashed from the file rather than taken from a repository's own sidecar: a
-/// tool jar is provisioned through the cache-first `ensure_*` path, which does
-/// not fetch one. So this catches a cache that changed under the project --
-/// what `verify_cached_checksums` is for -- and not a bad download.
+// Hashed from the file rather than taken from a repository's own sidecar: a tool
+// jar is provisioned through the cache-first `ensure_*` path, which does not
+// fetch one. So this catches a cache that changed under the project -- what
+// `verify_cached_checksums` is for -- and not a bad download.
 fn cached_digest(coord: &Coord, cache: &LocalCache) -> Option<String> {
     let (group, artifact, version) = coord;
     let jar = cache.get_jar(group, artifact, version, None)?;
@@ -201,26 +197,20 @@ fn coord_key(coord: (&str, &str, &str)) -> String {
     format!("{}:{}:{}", coord.0, coord.1, coord.2)
 }
 
-/// Whether `kargo test` on this project will want the JUnit console launcher.
-///
-/// Read from the resolution's artifact names, which is the same input
-/// `kargo test` reads from the lockfile, through the same predicate. The two
-/// used to disagree -- one matched the manifest's dev-dependency coordinates
-/// and did not know `jupiter` -- so a project whose framework arrived under a
-/// name the manifest does not spell would be told by one that the launcher was
-/// needed and by the other that it was safe to prune.
+// Read from the resolution's artifact names, which is the same input
+// `kargo test` reads from the lockfile, through the same predicate. The two used
+// to disagree -- one matched the manifest's dev-dependency coordinates and did
+// not know `jupiter` -- so a project whose framework arrived under a name the
+// manifest does not spell would be told by one that the launcher was needed and
+// by the other that it was safe to prune.
 fn needs_launcher(result: &ResolutionResult) -> bool {
     crate::ops_test::needs_launcher(result.artifacts.iter().map(|a| a.artifact.as_str()))
 }
 
-/// The KSP version annotation processing will provision for, if this project
-/// declares a processor at all.
-///
-/// `resolve_ksp_version` rather than `package.ksp_version`, because that is
-/// what the build calls: a project with `[ksp]` processors and no explicit
-/// version provisions against its Kotlin version, and the keep set used to
-/// miss those jars entirely -- so every fetch deleted what the next build
-/// downloaded again.
+// `resolve_ksp_version` rather than `package.ksp_version`, because that is what
+// the build calls: a project with `[ksp]` processors and no explicit version
+// provisions against its Kotlin version, and the keep set used to miss those
+// jars entirely -- so every fetch deleted what the next build downloaded again.
 fn ksp_version(manifest: &Manifest) -> Option<String> {
     if manifest.ksp.is_empty() {
         return None;

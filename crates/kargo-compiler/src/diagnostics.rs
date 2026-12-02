@@ -18,14 +18,11 @@ use serde::{Deserialize, Serialize};
 use crate::fingerprint::{self, Fingerprint};
 use crate::unit::Diagnostic;
 
-/// The format version written into every record.
-///
-/// Read back strictly: a record from a different version is discarded rather
-/// than interpreted, because a diagnostic shown wrong is worse than one not
-/// shown at all -- it names a file and a line an editor will jump to.
+// Read back strictly: a record from a different version is discarded rather
+// than interpreted, because a diagnostic shown wrong is worse than one not shown
+// at all -- it names a file and a line an editor will jump to.
 const FORMAT: u32 = 1;
 
-/// What one unit's last successful compile had to say.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Record {
     /// Always [`FORMAT`] when written.
@@ -50,6 +47,11 @@ fn record_path(fp_dir: &Path, unit_name: &str) -> PathBuf {
 /// An empty list is still written. "The last run found nothing" and "there is
 /// no record" lead to the same output but not to the same next step: without
 /// the file, a skip would have to assume the worst and say so.
+///
+/// # Errors
+///
+/// `KargoError::Io` if the record cannot be written, or `KargoError::Fs` if it
+/// cannot be serialized.
 pub fn save(fp_dir: &Path, unit_name: &str, fp: &Fingerprint, diagnostics: &[Diagnostic]) -> miette::Result<()> {
     let path = record_path(fp_dir, unit_name);
     if let Some(parent) = path.parent() {

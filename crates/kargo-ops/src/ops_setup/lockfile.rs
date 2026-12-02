@@ -13,6 +13,12 @@ use kargo_util::errors::KargoError;
 /// manifest, or names JARs the cache does not have. Then verifies the cached
 /// JARs against the checksums it records, which is what catches a corrupted
 /// or tampered-with cache.
+///
+/// # Errors
+///
+/// `KargoError::Manifest` if the manifest cannot be read, whatever a
+/// re-resolve reports, and `KargoError::Checksum` if a cached JAR does not
+/// match what the lockfile records.
 pub async fn ensure_lockfile(project_dir: &Path) -> miette::Result<()> {
     let manifest = Manifest::from_path(&project_dir.join("Kargo.toml"))?;
     if declares_no_dependencies(&manifest) {
@@ -32,7 +38,6 @@ pub async fn ensure_lockfile(project_dir: &Path) -> miette::Result<()> {
     Ok(())
 }
 
-/// Whether there is anything a lockfile would record.
 fn declares_no_dependencies(manifest: &Manifest) -> bool {
     manifest.dependencies.is_empty()
         && manifest.dev_dependencies.is_empty()
@@ -40,7 +45,6 @@ fn declares_no_dependencies(manifest: &Manifest) -> bool {
         && manifest.kapt.is_empty()
 }
 
-/// Whether the lockfile has to be rebuilt before a build can act on it.
 fn needs_resolve(project_dir: &Path, manifest: &Manifest, lockfile_path: &Path) -> bool {
     let Ok(lockfile) = Lockfile::from_path(lockfile_path) else {
         return true;
@@ -58,17 +62,15 @@ fn needs_resolve(project_dir: &Path, manifest: &Manifest, lockfile_path: &Path) 
     lockfile.package.iter().any(|pkg| is_missing_from_cache(pkg, &cache))
 }
 
-/// Whether a locked package's JAR is absent from the cache.
-///
-/// Four scopes are exempt, on one rule: a JAR the build itself never opens is
-/// fetched by whatever pass does open it, so its absence says nothing about
-/// whether the lockfile is current. KSP and KAPT processors are fetched by
-/// annotation processing; a dev-dependency is fetched by `kargo test`, which
-/// compiles the only source set those JARs are on; and a tool jar is
-/// provisioned by the command that runs it. Treating a missing test JAR as a
-/// stale lockfile made every `kargo build` on a cache that had dropped one
-/// re-resolve the whole graph -- a network round trip per direct dependency --
-/// to recover JARs it would not put on a classpath.
+// Four scopes are exempt, on one rule: a JAR the build itself never opens is
+// fetched by whatever pass does open it, so its absence says nothing about
+// whether the lockfile is current. KSP and KAPT processors are fetched by
+// annotation processing; a dev-dependency is fetched by `kargo test`, which
+// compiles the only source set those JARs are on; and a tool jar is provisioned
+// by the command that runs it. Treating a missing test JAR as a stale lockfile
+// made every `kargo build` on a cache that had dropped one re-resolve the whole
+// graph -- a network round trip per direct dependency -- to recover JARs it
+// would not put on a classpath.
 fn is_missing_from_cache(pkg: &LockedPackage, cache: &LocalCache) -> bool {
     let scope = pkg.scope.as_deref().unwrap_or("compile");
     if matches!(
@@ -81,9 +83,8 @@ fn is_missing_from_cache(pkg: &LockedPackage, cache: &LocalCache) -> bool {
     cache.get_jar(&pkg.group, &pkg.name, &pkg.version, None).is_none()
 }
 
-/// Verify that cached JARs match the checksums recorded in `Kargo.lock`.
-///
-/// Skips entries without a recorded checksum or without a cached JAR.
+// Entries without a recorded checksum, or without a cached JAR, are skipped
+// rather than failed.
 fn verify_cached_checksums(project_dir: &Path, lockfile: &kargo_core::lockfile::Lockfile) -> miette::Result<()> {
     let cache = kargo_maven::cache::LocalCache::shared(project_dir);
 

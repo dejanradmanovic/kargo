@@ -42,7 +42,6 @@ pub struct Finding {
     pub url: String,
 }
 
-/// Query payload for the OSV batch API.
 #[derive(Serialize)]
 struct OsvBatchQuery {
     queries: Vec<OsvQuery>,
@@ -60,7 +59,6 @@ struct OsvPackage {
     ecosystem: String,
 }
 
-/// Response from OSV batch API.
 #[derive(Deserialize)]
 struct OsvBatchResponse {
     results: Vec<OsvQueryResult>,
@@ -122,6 +120,12 @@ pub const OSV_BATCH_URL: &str = "https://api.osv.dev/v1/querybatch";
 const BATCH_SIZE: usize = 1000;
 
 /// Scan all resolved dependencies for known vulnerabilities.
+///
+/// # Errors
+///
+/// `KargoError::Manifest` if the manifest cannot be read, whatever resolution
+/// reports, `KargoError::Network` if OSV cannot be reached, and
+/// `KargoError::Resolution` when a finding is at or above `--fail-on`.
 pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<()> {
     let started = Instant::now();
     let manifest_path = project_root.join("Kargo.toml");
@@ -180,7 +184,6 @@ pub async fn audit(project_root: &Path, opts: &AuditOptions) -> miette::Result<(
     Ok(())
 }
 
-/// Render the findings report, one entry per vulnerability.
 fn render_report(findings: &[Finding], dep_count: usize) -> Vec<String> {
     let mut lines = vec![
         String::new(),
@@ -214,8 +217,7 @@ fn render_report(findings: &[Finding], dep_count: usize) -> Vec<String> {
     lines
 }
 
-/// Whether any finding is at or above `threshold`, which is what `--fail-on`
-/// turns into a non-zero exit status.
+// `--fail-on` turns this into a non-zero exit status.
 fn exceeds_threshold(findings: &[Finding], threshold: &str) -> bool {
     let threshold_rank = severity_rank(threshold);
     findings.iter().any(|f| severity_rank(&f.severity) >= threshold_rank)
@@ -226,6 +228,10 @@ fn exceeds_threshold(findings: &[Finding], threshold: &str) -> bool {
 ///
 /// `osv_url` is a parameter rather than the constant so this can be driven
 /// against a local server; `audit` passes [`OSV_BATCH_URL`].
+///
+/// # Errors
+///
+/// `KargoError::Network` if a batch request fails or its body does not parse.
 pub async fn scan_artifacts(
     client: &Client,
     osv_url: &str,
@@ -284,12 +290,9 @@ async fn query_osv_batch(
     Ok(findings_from_response(&body, artifacts))
 }
 
-/// Pair each OSV result with the artifact it was queried for.
-///
-/// The API answers positionally, so `results[i]` belongs to `artifacts[i]`;
-/// a shorter `artifacts` slice than `results` would mean reporting a
-/// vulnerability against the wrong dependency, so the extra results are
-/// dropped instead.
+// The API answers positionally, so `results[i]` belongs to `artifacts[i]`; a
+// shorter `artifacts` slice than `results` would mean reporting a vulnerability
+// against the wrong dependency, so the extra results are dropped instead.
 fn findings_from_response(body: &OsvBatchResponse, artifacts: &[resolver::ResolvedArtifact]) -> Vec<Finding> {
     let mut findings = Vec::new();
 
@@ -360,8 +363,8 @@ fn extract_severity(vuln: &OsvVuln) -> String {
 }
 
 fn cvss_to_severity(vector: &str) -> String {
-    // OSV often stores the full CVSS vector, not the score.
-    // We do a rough mapping based on the attack complexity.
+    // OSV often stores the full CVSS vector rather than a score, so the
+    // severity is read off the attack vector and complexity instead.
     if vector.contains("/AV:N") && vector.contains("/AC:L") && vector.contains("/PR:N") {
         "high".to_string()
     } else if vector.contains("/AV:N") {

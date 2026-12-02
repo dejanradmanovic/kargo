@@ -15,10 +15,10 @@ use kargo_util::ui;
 const GITHUB_REPO: &str = "dejanradmanovic/kargo";
 const GITHUB_API_BASE: &str = "https://api.github.com";
 
-/// The one checksum file a release publishes, covering every platform asset.
-/// Written by the `Generate checksums` step in `.github/workflows/release.yml`;
-/// the names in it are bare filenames, because `sha256sum` is run from inside
-/// the directory holding the archives.
+// The one checksum file a release publishes, covering every platform asset.
+// Written by the `Generate checksums` step in `.github/workflows/release.yml`;
+// the names in it are bare filenames, because `sha256sum` is run from inside the
+// directory holding the archives.
 const CHECKSUMS_ASSET: &str = "sha256sums.txt";
 
 #[derive(Debug, Deserialize)]
@@ -61,6 +61,10 @@ pub enum UpdateCheck {
 }
 
 /// Query GitHub Releases for the latest version and compare with `current`.
+///
+/// # Errors
+///
+/// As [`check_for_update_from`].
 pub async fn check_for_update(current_version: &str) -> miette::Result<UpdateCheck> {
     check_for_update_from(GITHUB_API_BASE, current_version).await
 }
@@ -70,6 +74,12 @@ pub async fn check_for_update(current_version: &str) -> miette::Result<UpdateChe
 /// The base is a parameter rather than the constant so the release lookup, the
 /// asset selection and the version comparison can be driven against a local
 /// server instead of GitHub.
+///
+/// # Errors
+///
+/// `KargoError::Version` if either version is not semver,
+/// `KargoError::Network` if the release cannot be fetched or parsed, and
+/// `KargoError::Toolchain` if the release carries no asset for this platform.
 pub async fn check_for_update_from(api_base: &str, current_version: &str) -> miette::Result<UpdateCheck> {
     let current: Version = current_version
         .trim_start_matches('v')
@@ -129,6 +139,13 @@ pub async fn check_for_update_from(api_base: &str, current_version: &str) -> mie
 }
 
 /// Download and install the update, replacing the currently running binary.
+///
+/// # Errors
+///
+/// `KargoError::Network` if the archive cannot be downloaded,
+/// `KargoError::SelfUpdateIntegrity` if it does not match the release's
+/// checksums, and `KargoError::Io` if the archive cannot be unpacked or the
+/// running binary cannot be replaced.
 pub async fn apply_update(info: &UpdateInfo) -> miette::Result<()> {
     let current_exe = std::env::current_exe().map_err(KargoError::Io)?;
 
@@ -149,12 +166,10 @@ pub async fn apply_update(info: &UpdateInfo) -> miette::Result<()> {
     Ok(())
 }
 
-/// Check the downloaded archive against the release's `sha256sums.txt`.
-///
-/// Every failure here is an error, never a warning. This runs between the
-/// download and `replace_binary`, so it is the only thing standing between a
-/// file fetched over the network and the executable that is running; a warning
-/// nobody reads would leave the update unverified in practice.
+// Every failure here is an error, never a warning. This runs between the
+// download and `replace_binary`, so it is the only thing standing between a file
+// fetched over the network and the executable that is running; a warning nobody
+// reads would leave the update unverified in practice.
 async fn verify_download(info: &UpdateInfo, archive: &Path) -> miette::Result<()> {
     let Some(url) = info.checksums_url.as_deref() else {
         return Err(KargoError::SelfUpdateIntegrity {
@@ -172,9 +187,9 @@ async fn verify_download(info: &UpdateInfo, archive: &Path) -> miette::Result<()
     verify_against_sums(&sums, &info.asset_name, &actual, &info.latest)
 }
 
-/// The decision `verify_download` makes, with the two network calls and the
-/// file read lifted out. Split out so the rules that decide whether a binary
-/// gets installed are reachable from a test without an HTTP server.
+// `verify_download`'s decision, with the two network calls and the file read
+// lifted out, so the rules that decide whether a binary gets installed are
+// reachable from a test without an HTTP server.
 fn verify_against_sums(sums: &str, asset_name: &str, archive_hash: &str, version: &Version) -> miette::Result<()> {
     let expected =
         kargo_util::hash::checksum_in_sums(sums, asset_name).ok_or_else(|| KargoError::SelfUpdateIntegrity {
@@ -265,14 +280,9 @@ async fn fetch_latest_release(api_base: &str) -> miette::Result<GhRelease> {
     })
 }
 
-/// Expected asset filename for the current platform.
-///
-/// Convention: `kargo-<arch>-<target_triple_suffix>.<ext>`
-///
-/// Examples:
-///   - `kargo-aarch64-apple-darwin.tar.gz`
-///   - `kargo-x86_64-unknown-linux-gnu.tar.gz`
-///   - `kargo-x86_64-pc-windows-msvc.zip`
+// `kargo-<arch>-<target triple suffix>.<ext>`, as `release.yml` names the
+// assets: `kargo-aarch64-apple-darwin.tar.gz`,
+// `kargo-x86_64-unknown-linux-gnu.tar.gz`, `kargo-x86_64-pc-windows-msvc.zip`.
 fn platform_asset_name() -> Option<String> {
     let os = if cfg!(target_os = "macos") {
         "apple-darwin"
@@ -297,7 +307,6 @@ fn platform_asset_name() -> Option<String> {
     Some(format!("kargo-{arch}-{os}.{ext}"))
 }
 
-/// Extract the `kargo` binary from the downloaded archive.
 fn extract_binary(archive: &Path, dest_dir: &Path) -> miette::Result<PathBuf> {
     let name = archive.file_name().unwrap_or_default().to_string_lossy();
 
@@ -365,7 +374,6 @@ fn extract_binary_from_zip(archive: &Path, dest_dir: &Path) -> miette::Result<Pa
     find_kargo_binary(dest_dir)
 }
 
-/// Locate the `kargo` binary inside the extracted directory.
 fn find_kargo_binary(dir: &Path) -> miette::Result<PathBuf> {
     let bin_name = if cfg!(target_os = "windows") {
         "kargo.exe"
@@ -407,7 +415,6 @@ fn ls_dir(dir: &Path) -> String {
         .join(", ")
 }
 
-/// Replace the running binary with the new one.
 fn replace_binary(new_binary: &Path, current_exe: &Path) -> miette::Result<()> {
     let backup = current_exe.with_extension("old");
 

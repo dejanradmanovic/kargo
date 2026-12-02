@@ -23,11 +23,10 @@ pub(super) fn detect_test_main_classes(test_sources: &[PathBuf], project_dir: &P
     classes
 }
 
-/// The class name `kotlinc` gives a file's top-level declarations.
-///
-/// A declared `package` is authoritative. Without one, the path under a test
-/// root supplies the package, which is why each known root is tried before
-/// falling back to the bare file stem.
+// The name `kotlinc` gives a file's top-level declarations. A declared
+// `package` is authoritative; without one, the path under a test root supplies
+// the package, which is why each known root is tried before falling back to the
+// bare file stem.
 fn derive_test_class_name(file: &Path, content: &str, project_dir: &Path) -> Option<String> {
     let stem = file.file_stem()?.to_string_lossy();
 

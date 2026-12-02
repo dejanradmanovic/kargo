@@ -22,10 +22,19 @@ pub trait TargetCompiler {
     /// [`build_args`](crate::kotlinc::build_args) takes them: the caller has
     /// walked the generated directories to decide the unit is stale, and
     /// walking them again here is a second pass over the whole tree.
+    ///
+    /// # Errors
+    ///
+    /// Whatever the backend reports when it cannot be run at all. Code that
+    /// does not compile is a failing [`CompilationOutput`], not an error.
     fn compile(&self, unit: &CompilationUnit, sources: &[PathBuf], env: &BuildEnv)
         -> miette::Result<CompilationOutput>;
 
     /// Type-check without producing permanent output artifacts.
+    ///
+    /// # Errors
+    ///
+    /// As [`compile`](Self::compile).
     fn check_only(
         &self,
         unit: &CompilationUnit,
@@ -75,7 +84,8 @@ pub fn resolve(request: Request) -> Box<dyn TargetCompiler> {
     }
 }
 
-/// Placeholder for targets with no backend yet (WASM without native flag, etc.).
+// Stands in for targets with no backend yet, such as WASM without the native
+// flag.
 struct UnsupportedCompiler(KotlinTarget);
 
 impl TargetCompiler for UnsupportedCompiler {

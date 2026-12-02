@@ -5,6 +5,10 @@ use std::io::Read;
 use std::path::Path;
 
 /// Compute the SHA-256 hash of a file, returning a lowercase hex string.
+///
+/// # Errors
+///
+/// `KargoError::Io` if the file cannot be opened or read.
 pub fn sha256_file(path: &Path) -> miette::Result<String> {
     use crate::errors::KargoError;
 
@@ -23,6 +27,10 @@ pub fn sha256_file(path: &Path) -> miette::Result<String> {
 
 /// Compute the SHA-256 hash of a file using streaming (BufReader), returning
 /// a lowercase hex string. Does not load the entire file into memory.
+///
+/// # Errors
+///
+/// If the file cannot be opened or read.
 pub fn sha256_file_streaming(path: &std::path::Path) -> std::io::Result<String> {
     Ok(hex(&sha256_file_digest(path)?))
 }
@@ -32,6 +40,10 @@ pub fn sha256_file_streaming(path: &std::path::Path) -> std::io::Result<String> 
 /// For a caller that feeds the result straight into another hasher, which is
 /// what the build fingerprint does: the hex form is twice the bytes and costs
 /// a `String` per file.
+///
+/// # Errors
+///
+/// If the file cannot be opened or read.
 pub fn sha256_file_digest(path: &std::path::Path) -> std::io::Result<[u8; 32]> {
     let file = std::fs::File::open(path)?;
     let mut reader = std::io::BufReader::with_capacity(64 * 1024, file);

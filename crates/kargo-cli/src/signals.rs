@@ -35,7 +35,6 @@ pub fn termination() -> Stop {
     Stop::new(rx)
 }
 
-/// Resolve when the process is asked to terminate.
 #[cfg(unix)]
 async fn terminated() -> std::io::Result<()> {
     use tokio::signal::unix::{signal, SignalKind};
@@ -44,11 +43,9 @@ async fn terminated() -> std::io::Result<()> {
     Ok(())
 }
 
-/// Resolve when the console Kargo is attached to is closing.
-///
-/// Windows has no SIGTERM; closing the console is the request that arrives
-/// instead, and it comes with a few seconds before the process is killed
-/// regardless.
+// Windows has no SIGTERM; closing the console is the request that arrives
+// instead, and it comes with a few seconds before the process is killed
+// regardless.
 #[cfg(windows)]
 async fn terminated() -> std::io::Result<()> {
     tokio::signal::windows::ctrl_close()?.recv().await;

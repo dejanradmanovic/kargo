@@ -21,6 +21,15 @@ use super::{
 };
 
 /// Ensure KSP toolchain JARs are available in the local cache.
+///
+/// `Ok(None)` means no toolchain could be assembled for that version, which a
+/// caller takes as "no KSP" rather than as a failure.
+///
+/// # Errors
+///
+/// `KargoError::Network` if a jar is missing from the cache and cannot be
+/// downloaded, and `KargoError::Io` if the release archive cannot be unpacked
+/// into the cache.
 pub async fn ensure_ksp_toolchain(
     cache: &LocalCache,
     repos: &[Repository],
@@ -90,10 +99,8 @@ async fn ensure_ksp2_toolchain(
     }
 }
 
-/// Determine the IntelliJ coroutines version required by a KSP2 release.
-///
-/// Parses the POM from the cached `symbol-processing-aa` artifact if available,
-/// otherwise falls back to a known-good default.
+// Read from the POM of the cached `symbol-processing-aa` artifact when there is
+// one, and otherwise from a known-good default.
 async fn resolve_ksp2_coroutines_version(cache: &LocalCache, ksp_version: &str) -> String {
     let pom_path = cache.artifact_dir(KSP_GROUP, KSP_AA_ARTIFACT, ksp_version);
     let pom_file = pom_path.join(format!("{KSP_AA_ARTIFACT}-{ksp_version}.pom"));
@@ -131,7 +138,6 @@ pub(super) struct Jars {
     pub(super) common_deps: PathBuf,
 }
 
-/// Those same three JARs as the release archive holds them, before the cache.
 struct Release {
     aa: Vec<u8>,
     api: Vec<u8>,
@@ -141,10 +147,8 @@ struct Release {
     pom: Option<Vec<u8>>,
 }
 
-/// Fetch the standalone KSP2 JARs from GitHub Releases.
-///
-/// `Ok(None)` means the release does not exist or does not carry them, which
-/// is not an error: a version read from a manifest need not be published.
+// `Ok(None)` means the release does not exist or does not carry them, which is
+// not an error: a version read from a manifest need not be published.
 async fn from_github(cache: &LocalCache, ksp_version: &str) -> miette::Result<Option<Jars>> {
     if let Some(jars) = cached(cache, ksp_version) {
         return Ok(Some(jars));
@@ -165,7 +169,7 @@ async fn from_github(cache: &LocalCache, ksp_version: &str) -> miette::Result<Op
     Ok(Some(jars))
 }
 
-/// The release, if a previous run already cached all three of its JARs.
+// Answers only when a previous run cached all three JARs.
 fn cached(cache: &LocalCache, ksp_version: &str) -> Option<Jars> {
     Some(Jars {
         aa: cache.get_jar(KSP_GROUP, KSP_AA_ARTIFACT, ksp_version, None)?,
@@ -174,7 +178,6 @@ fn cached(cache: &LocalCache, ksp_version: &str) -> Option<Jars> {
     })
 }
 
-/// Download the release archive, or `None` when there is no such release.
 async fn download(ksp_version: &str) -> miette::Result<Option<Vec<u8>>> {
     let url = format!("https://github.com/google/ksp/releases/download/{ksp_version}/artifacts.zip");
     if kargo_util::net::offline() {
@@ -201,11 +204,9 @@ async fn download(ksp_version: &str) -> miette::Result<Option<Vec<u8>>> {
 }
 
 impl Release {
-    /// Read the three JARs out of the archive, or `None` if one is missing.
-    ///
-    /// Entries are matched by their full path in the archive's Maven layout:
-    /// the release also carries sources and javadoc JARs, whose file names
-    /// differ from the ones wanted here only by a classifier.
+    // Entries are matched by their full path in the archive's Maven layout: the
+    // release also carries sources and javadoc JARs, whose file names differ
+    // from the ones wanted here only by a classifier.
     fn extract(zip_bytes: &[u8], ksp_version: &str) -> miette::Result<Option<Self>> {
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes)).map_err(|e| KargoError::Fs {
             message: format!("Failed to open the KSP zip: {e}"),
@@ -261,7 +262,7 @@ impl Release {
         })
     }
 
-    /// Put the JARs in the cache, with the POM beside the `aa` JAR.
+    // The POM goes beside the `aa` JAR.
     fn install(self, cache: &LocalCache, ksp_version: &str) -> miette::Result<Jars> {
         let jars = Jars {
             aa: cache.put_jar(KSP_GROUP, KSP_AA_ARTIFACT, ksp_version, None, &self.aa)?,
@@ -282,7 +283,6 @@ impl Release {
     }
 }
 
-/// Where the archive's Maven layout puts one artifact.
 fn entry_path(artifact: &str, version: &str, extension: &str) -> String {
     let group_path = KSP_GROUP.replace('.', "/");
     format!("{group_path}/{artifact}/{version}/{artifact}-{version}.{extension}")
@@ -296,11 +296,9 @@ fn read_entry(file: &mut impl Read, name: &str) -> miette::Result<Vec<u8>> {
     Ok(buf)
 }
 
-/// Cache the POM, which [`resolve_ksp2_coroutines_version`] reads back from
-/// the cache rather than from the archive.
-///
-/// A failure costs the coroutines version its default, so it is logged rather
-/// than propagated.
+// `resolve_ksp2_coroutines_version` reads the POM back from the cache rather
+// than from the archive. A failure costs the coroutines version its default, so
+// it is logged rather than propagated.
 fn write_pom(cache: &LocalCache, ksp_version: &str, pom: &[u8]) {
     let dir = cache.artifact_dir(KSP_GROUP, KSP_AA_ARTIFACT, ksp_version);
     if let Err(e) = std::fs::create_dir_all(&dir) {

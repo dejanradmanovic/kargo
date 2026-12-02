@@ -208,10 +208,8 @@ pub(super) fn annotation_processing_decision(inputs: ApInputs<'_>, generated_dir
     }
 }
 
-/// Whether a previous pass left output for a processor kind that is declared.
-///
-/// Output from a kind no longer declared does not count: it cannot be brought
-/// up to date by running what is declared now.
+// Output from a processor kind no longer declared does not count: it cannot be
+// brought up to date by running what is declared now.
 fn has_previous_output(processors: &[plugins::ProcessorInfo], generated_dir: &Path) -> bool {
     let declared = |kind| processors.iter().any(|p| p.kind == kind);
     let populated = |dir: PathBuf| dir.is_dir() && !dir_is_empty(&dir);

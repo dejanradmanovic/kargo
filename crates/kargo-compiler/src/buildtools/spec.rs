@@ -66,11 +66,9 @@ impl Spec<'_> {
     }
 }
 
-/// Append one entry, dropping a value that would not survive the round trip.
-///
-/// A value with a newline in it would read back as two entries, so a path
-/// containing one is left out rather than silently corrupting the spec. No
-/// path Kargo builds has one; a source file named by hand could.
+// A value with a newline in it would read back as two entries, so a path
+// containing one is left out rather than silently corrupting the spec. No path
+// Kargo builds has one; a source file named by hand could.
 fn append(out: &mut String, key: &str, value: &str) {
     if value.contains('\n') || value.contains('\r') {
         tracing::warn!("dropping `{key}` from the build-tools spec: its value spans lines");

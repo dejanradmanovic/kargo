@@ -290,7 +290,6 @@ ktor = "io.ktor:ktor-core:2.3.0"
     .unwrap();
 
     let content = std::fs::read_to_string(&path).unwrap();
-    // Comment and other entries preserved
     assert!(content.contains("# Main dependencies"));
     assert!(content.contains("ktor"));
 }

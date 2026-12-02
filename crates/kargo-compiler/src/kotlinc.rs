@@ -21,7 +21,6 @@ use crate::dispatch::TargetCompiler;
 use crate::env::BuildEnv;
 use crate::unit::{CompilationOutput, CompilationUnit, Diagnostic, DiagnosticSeverity};
 
-/// What a compile produced, whichever way it was reached.
 struct Compiled {
     success: bool,
     /// Everything the compiler said, in the shape `kotlinc` writes it.
@@ -114,7 +113,6 @@ impl JvmCompiler {
         })
     }
 
-    /// Hand the arguments to a warm compiler.
     fn through_daemon(
         &self,
         daemon: &Daemon,
@@ -149,7 +147,8 @@ impl JvmCompiler {
         })
     }
 
-    /// Spawn the launcher, which starts a JVM and a cold compiler.
+    // The launcher starts a JVM and a cold compiler, which is the cost the
+    // daemon path exists to avoid.
     fn through_launcher(&self, argfile_arg: &str, env: &BuildEnv) -> miette::Result<Compiled> {
         let kotlinc_bin = self.compiler_binary(&self.toolchain);
         tracing::debug!("kotlinc: {} {argfile_arg}", kotlinc_bin.display());
@@ -181,8 +180,8 @@ impl JvmCompiler {
         })
     }
 
-    /// Spawn with the child's output going to `log`, for a program that may
-    /// leave a daemon behind.
+    // The child's output goes to `log` rather than a pipe, so a daemon it
+    // leaves behind cannot hold Kargo open.
     fn spawn_logging_to(
         &self,
         program: &Path,
@@ -322,15 +321,13 @@ fn parse_diagnostic_line(line: &str, severity: DiagnosticSeverity) -> Diagnostic
     }
 }
 
-/// Split a diagnostic's location into its file and its line.
-///
-/// kotlinc writes `file:line:column`, javac `file:line`, and some diagnostics
-/// carry no position at all. Only a trailing all-digit segment is a position,
-/// which is what keeps the `C:` of a Windows path part of the file name.
-///
-/// A location with no position yields no file either: what is left is then
-/// kotlinc's own `e`/`w` severity prefix rather than a path, and reporting that
-/// as the file is worse than reporting nothing.
+// kotlinc writes `file:line:column`, javac `file:line`, and some diagnostics
+// carry no position at all. Only a trailing all-digit segment is a position,
+// which is what keeps the `C:` of a Windows path part of the file name.
+//
+// A location with no position yields no file either: what is left is then
+// kotlinc's own `e`/`w` severity prefix rather than a path, and reporting that as
+// the file is worse than reporting nothing.
 fn split_location(location: &str) -> (Option<String>, Option<u32>) {
     let mut rest = location;
     // At most two, since the only positions kotlinc writes are line and column.

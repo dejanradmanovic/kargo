@@ -16,6 +16,10 @@ use crate::ops_completions;
 use crate::ops_self_update::{self, UpdateCheck};
 
 /// `self info` is a report in full, so every line is stdout.
+///
+/// # Errors
+///
+/// Never: a toolchain or SDK that cannot be inspected is reported as absent.
 pub fn cmd_info(pkg_version: &str) -> Result<()> {
     ui::data(&format!("Kargo {pkg_version}"));
     ui::data("");
@@ -26,7 +30,6 @@ pub fn cmd_info(pkg_version: &str) -> Result<()> {
     Ok(())
 }
 
-/// Every line of the report but the version header, in order.
 fn info_lines() -> Vec<String> {
     let mut lines = vec![
         config_line(&config::Global::default_path()),
@@ -47,7 +50,6 @@ fn cache_line(dir: &Path) -> String {
     format!("  Cache:          {} ({})", dir.display(), format_bytes(dir_size(dir)))
 }
 
-/// The Kotlin toolchains Kargo installed, with the default marked.
 fn toolchain_lines(installed: &[KotlinVersion], default: Option<KotlinVersion>) -> Vec<String> {
     let mut lines = vec![format!("  Toolchains:     {} installed", installed.len())];
 
@@ -61,8 +63,8 @@ fn toolchain_lines(installed: &[KotlinVersion], default: Option<KotlinVersion>) 
     lines
 }
 
-/// The JDKs Kargo installed. Empty when it installed none, since a header
-/// over nothing says less than its absence does.
+// Empty when Kargo installed none, since a header over nothing says less than
+// its absence does.
 fn managed_jdk_lines(jdks: &[sdk::JdkInfo]) -> Vec<String> {
     if jdks.is_empty() {
         return Vec::new();
@@ -76,7 +78,7 @@ fn managed_jdk_lines(jdks: &[sdk::JdkInfo]) -> Vec<String> {
     lines
 }
 
-/// What the machine already had, as opposed to what Kargo installed.
+// What the machine already had, as opposed to what Kargo installed.
 fn discovered_lines() -> Vec<String> {
     let config = config::Global::load().unwrap_or_else(|e| {
         tracing::warn!("Failed to load global config, using defaults: {e}");
@@ -96,7 +98,6 @@ fn discovered_lines() -> Vec<String> {
     lines
 }
 
-/// The Android SDK's root, and what it has installed under it.
 fn android_lines(android: &sdk::AndroidSdkInfo) -> Vec<String> {
     let mut lines = vec![format!("  Android SDK:    {}", android.home.display())];
 
@@ -119,13 +120,10 @@ fn xcode_line(xcode: &sdk::XcodeInfo) -> String {
     format!("  Xcode:          {} ({version})", xcode.sdk_path.display())
 }
 
-/// The caches `self clean` removes, each with the label it reports.
-///
-/// The artifact store's path is `kargo_maven`'s to decide, not this module's.
-/// Rebuilding it here from `dirs_path` would agree with
-/// [`cache::shared_store`](kargo_maven::cache::shared_store) only for as long
-/// as nobody moved it, and the day it moved `self clean` would report having
-/// freed a directory artifacts no longer live in.
+// The artifact store's path is `kargo_maven`'s to decide, not this module's.
+// Rebuilding it here from `dirs_path` would agree with `cache::shared_store`
+// only for as long as nobody moved it, and the day it moved `self clean` would
+// report having freed a directory artifacts no longer live in.
 fn global_caches() -> Vec<(PathBuf, &'static str)> {
     vec![
         (kargo_maven::cache::shared_store(), "dependency cache"),
@@ -134,6 +132,11 @@ fn global_caches() -> Vec<(PathBuf, &'static str)> {
 }
 
 /// `kargo self clean`: remove the global caches and report what that freed.
+///
+/// # Errors
+///
+/// `KargoError::Fs` if one of the cache directories exists but cannot be
+/// removed.
 pub fn cmd_clean() -> Result<()> {
     let mut total_freed: u64 = 0;
 
@@ -157,6 +160,11 @@ pub fn cmd_clean() -> Result<()> {
 }
 
 /// `kargo self update`: check for a newer release and, unless `check_only`, install it.
+///
+/// # Errors
+///
+/// Whatever the release lookup and, when installing, the download,
+/// verification and binary replacement report.
 pub async fn cmd_update(pkg_version: &str, check_only: bool) -> Result<()> {
     ui::status_info("Current", &format!("Kargo {pkg_version}"));
     ui::status("Checking", "for updates");
@@ -183,12 +191,10 @@ pub async fn cmd_update(pkg_version: &str, check_only: bool) -> Result<()> {
     Ok(())
 }
 
-/// Rewrite the completion scripts `kargo completions --install` put on disk.
-///
-/// The binary that just replaced this process is the one asked for them: a
-/// completion script describes a command surface, and this process knows only
-/// the surface it was compiled with. Never fatal, and silent when no
-/// completions were installed -- `ops_completions::refresh` decides both.
+// The binary that just replaced this process is the one asked for the scripts: a
+// completion script describes a command surface, and this process knows only the
+// surface it was compiled with. Never fatal, and silent when no completions were
+// installed -- `ops_completions::refresh` decides both.
 fn refresh_completions() {
     if let Ok(kargo) = std::env::current_exe() {
         ops_completions::refresh(&kargo);

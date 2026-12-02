@@ -17,6 +17,11 @@ pub use shell::{Activation, Location};
 ///
 /// Returns the location, so the caller can report the path along with whatever
 /// line the shell still needs in an rc file.
+///
+/// # Errors
+///
+/// `KargoError::Usage` for a shell whose layout Kargo does not know, or
+/// `KargoError::Fs` if the script or the record of it cannot be written.
 pub fn install(shell: &str, script: &str) -> miette::Result<Location> {
     let location = shell::location(shell).ok_or_else(|| KargoError::Usage {
         message: format!("Kargo does not know where `{shell}` keeps completion scripts"),
@@ -52,12 +57,9 @@ pub fn refresh(kargo: &Path) -> Vec<String> {
     }
 }
 
-/// Reinstall for each shell, warning rather than stopping on one that fails,
-/// and reporting the ones that worked.
-///
-/// This runs after the new binary is already in place, so a shell that fails
-/// here costs stale completions and nothing else -- not a reason to report an
-/// upgrade that succeeded as a failure.
+// Warns rather than stopping on a shell that fails: this runs after the new
+// binary is already in place, so a failure here costs stale completions and
+// nothing else -- not a reason to report an upgrade that succeeded as a failure.
 fn reinstall(kargo: &Path, shells: &BTreeSet<String>) -> Vec<String> {
     let mut refreshed = Vec::new();
 
@@ -91,7 +93,6 @@ fn reinstall_one(kargo: &Path, shell: &str) -> miette::Result<()> {
     .into())
 }
 
-/// The child's own message, which is the first line it wrote to stderr.
 fn first_line(stderr: &str) -> String {
     stderr
         .lines()
@@ -111,11 +112,9 @@ fn write(path: &Path, script: &str) -> miette::Result<()> {
     Ok(())
 }
 
-/// A filesystem failure, named by what was attempted and on which path.
-///
-/// One helper rather than a `map_err` body per call site: installing a script
-/// touches four paths across this module and its record, and every one of them
-/// has the same thing to say about a failure.
+// One helper rather than a `map_err` body per call site: installing a script
+// touches four paths across this module and its record, and every one of them
+// has the same thing to say about a failure.
 fn fs_error(action: &str, path: &Path, cause: &std::io::Error) -> KargoError {
     KargoError::Fs {
         message: format!("failed to {action} {}: {cause}", path.display()),

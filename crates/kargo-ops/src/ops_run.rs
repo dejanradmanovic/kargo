@@ -66,6 +66,11 @@ pub struct Program {
 
 impl Program {
     /// Wait for the program to exit, and fail with its code if it did.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Io` if the child cannot be waited on, or
+    /// `KargoError::ProgramFailed` carrying the program's own exit code.
     pub async fn wait(&mut self) -> miette::Result<()> {
         let status = self.child.wait().await.map_err(KargoError::Io)?;
         mirror(&status)
@@ -94,6 +99,11 @@ impl Program {
     /// portable way to send SIGTERM, and a watch cycle cannot wait on a
     /// shutdown hook that may never finish. A program with state to flush
     /// should be run under `kargo run`, not `kargo watch`.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Io` if the child cannot be inspected or killed. A program
+    /// that had already exited is reported, not failed.
     pub async fn stop(&mut self) -> miette::Result<()> {
         if let Some(status) = self.child.try_wait().map_err(KargoError::Io)? {
             report_exit(&self.main_class, &status);
@@ -112,6 +122,11 @@ impl Program {
 /// Being asked to stop is not a failed run: the program is stopped and the
 /// command succeeds. Falling through to [`Program::wait`] instead would report
 /// the kill Kargo itself delivered as the program's own failure.
+///
+/// # Errors
+///
+/// Whatever [`start`] reports, and `KargoError::ProgramFailed` when the
+/// program exits non-zero on its own.
 pub async fn run(project_dir: &Path, options: &Options<'_>, stop: &mut Stop) -> miette::Result<()> {
     let mut program = start(project_dir, options).await?;
 
@@ -128,6 +143,12 @@ pub async fn run(project_dir: &Path, options: &Options<'_>, stop: &mut Stop) -> 
 /// `kargo watch` needs the watcher to stay responsive while the program runs,
 /// so it keeps the handle and stops it when the next change arrives. [`run`]
 /// is this plus a wait.
+///
+/// # Errors
+///
+/// Whatever the build reports, `KargoError::MainClassNotFound` if no entry
+/// point can be determined, and `KargoError::ProcessSpawn` if `java` cannot
+/// be started.
 pub async fn start(project_dir: &Path, options: &Options<'_>) -> miette::Result<Program> {
     let build = ops_build::build(
         project_dir,
@@ -145,8 +166,8 @@ pub async fn start(project_dir: &Path, options: &Options<'_>) -> miette::Result<
     invoke(&build, &main_class, options.args)
 }
 
-/// A build that failed leaves stale or missing classes, so running it would
-/// report something other than what the sources say.
+// A build that failed leaves stale or missing classes, so running it would
+// report something other than what the sources say.
 fn require_success(build: &BuildResult) -> miette::Result<()> {
     if build.success {
         return Ok(());
@@ -158,8 +179,7 @@ fn require_success(build: &BuildResult) -> miette::Result<()> {
     .into())
 }
 
-/// The class the program starts from: what `[package]` declares, or the one
-/// source file with a `fun main`.
+// What `[package]` declares, or the one source file with a `fun main`.
 fn main_class(build: &BuildResult, project_dir: &Path) -> miette::Result<String> {
     build
         .manifest
@@ -170,11 +190,8 @@ fn main_class(build: &BuildResult, project_dir: &Path) -> miette::Result<String>
         .ok_or_else(|| KargoError::MainClassNotFound.into())
 }
 
-/// Everything the program needs at run time: its own classes, its resources,
-/// the Kotlin runtime, and the dependencies it compiled against.
-///
-/// Processor JARs are deliberately absent -- they exist to generate code, and
-/// putting them here would load a compiler plugin into the program.
+// Processor JARs are deliberately absent -- they exist to generate code, and
+// putting them here would load a compiler plugin into the program.
 fn runtime_classpath(build: &BuildResult) -> String {
     let mut parts = vec![build.classes_dir.to_string_lossy().to_string()];
 
@@ -199,13 +216,11 @@ fn runtime_classpath(build: &BuildResult) -> String {
     parts.join(if cfg!(windows) { ";" } else { ":" })
 }
 
-/// Start the program on Kargo's own streams.
-///
-/// Inherited rather than captured, which is what gets a server's log onto the
-/// terminal while it is up and lets an interactive program read its input.
-/// Capturing both pipes and relaying them afterwards printed nothing until the
-/// program exited, so a program that never exits printed nothing at all, and
-/// it reordered the two streams besides.
+// Kargo's own streams, inherited rather than captured, which is what gets a
+// server's log onto the terminal while it is up and lets an interactive program
+// read its input. Capturing both pipes and relaying them afterwards printed
+// nothing until the program exited, so a program that never exits printed
+// nothing at all, and it reordered the two streams besides.
 fn invoke(build: &BuildResult, main_class: &str, run_args: &[String]) -> miette::Result<Program> {
     let java_bin = kargo_toolchain::sdk::jdk_tool(&build.preflight.jdk.home, "java");
 
@@ -230,11 +245,9 @@ fn invoke(build: &BuildResult, main_class: &str, run_args: &[String]) -> miette:
     })
 }
 
-/// Say that a program ended on its own.
-///
-/// Under `kargo watch` nothing else reports it: the exit status is never
-/// mirrored onto Kargo's, which keeps watching, so without this line a crashed
-/// program is indistinguishable from a running one.
+// Under `kargo watch` nothing else reports a program ending: the exit status is
+// never mirrored onto Kargo's, which keeps watching, so without this line a
+// crashed program is indistinguishable from a running one.
 fn report_exit(main_class: &str, status: &ExitStatus) {
     if status.success() {
         ui::status("Exited", main_class);
@@ -243,7 +256,6 @@ fn report_exit(main_class: &str, status: &ExitStatus) {
     }
 }
 
-/// Mirror the program's exit status onto Kargo's own.
 fn mirror(status: &ExitStatus) -> miette::Result<()> {
     if status.success() {
         return Ok(());

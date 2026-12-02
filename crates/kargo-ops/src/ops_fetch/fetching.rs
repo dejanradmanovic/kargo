@@ -15,7 +15,6 @@ use tokio::task::JoinSet;
 
 use super::cached::coord_key;
 
-/// How many jars to download at once.
 const MAX_CONCURRENT_DOWNLOADS: usize = 8;
 
 /// What to fetch, and where from.
@@ -90,7 +89,6 @@ pub(super) async fn download_all(request: &Request<'_>, verbose: bool) -> miette
     Ok(checksums)
 }
 
-/// Try each repository in turn, caching the first jar that is found.
 async fn fetch_one(
     client: &Client,
     repos: &[Repository],

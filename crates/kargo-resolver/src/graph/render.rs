@@ -108,7 +108,6 @@ impl Graph {
     }
 }
 
-/// One rendering of the tree: what it has written and where it has been.
 struct Printer<'a> {
     graph: &'a Graph,
     output: String,
@@ -120,7 +119,6 @@ struct Printer<'a> {
     max_depth: Option<usize>,
 }
 
-/// One node's place in the rendering.
 struct Branch<'a> {
     idx: NodeIndex,
     prefix: &'a str,
@@ -168,8 +166,8 @@ impl<'a> Printer<'a> {
         self.output
     }
 
-    /// The root's direct dependencies, grouped by the scope that declared
-    /// them and in the order the manifest sections appear.
+    // Grouped in the order the manifest's own sections appear, so the tree
+    // reads in the order the file does.
     fn sections(&self, root: NodeIndex) -> Vec<(&'static str, Vec<NodeIndex>)> {
         let mut compile = Vec::new();
         let mut test = Vec::new();

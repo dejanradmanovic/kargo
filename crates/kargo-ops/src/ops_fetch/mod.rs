@@ -62,7 +62,6 @@ pub enum Scope {
 }
 
 impl Scope {
-    /// Whether an artifact resolved in `scope` is one this fetch downloads.
     fn wants(self, scope: &str) -> bool {
         let dev = scope == DEV_SCOPE;
         match self {
@@ -75,6 +74,12 @@ impl Scope {
 
 /// Fetch all dependencies: resolve, download artifacts to the project cache,
 /// and update the lockfile.
+///
+/// # Errors
+///
+/// `KargoError::Manifest` if the manifest cannot be read, whatever resolution
+/// and the downloads report, and `KargoError::Lockfile` if `Kargo.lock` cannot
+/// be written.
 pub async fn fetch(project_root: &Path, opts: &FetchOptions) -> miette::Result<()> {
     let started = Instant::now();
     let manifest = Manifest::from_path(&project_root.join("Kargo.toml"))?;
@@ -139,7 +144,7 @@ pub async fn fetch(project_root: &Path, opts: &FetchOptions) -> miette::Result<(
     Ok(())
 }
 
-/// Walk the dependency graph under a spinner, naming conflicts under `-v`.
+// Spun while it walks, and conflicts are named only under `-v`.
 async fn resolve(request: &resolver::Request<'_>, verbose: bool) -> miette::Result<ResolutionResult> {
     let spinner = ui::spinner("Resolving dependencies...");
     let result = resolver::resolve(request).await?;
@@ -151,19 +156,14 @@ async fn resolve(request: &resolver::Request<'_>, verbose: bool) -> miette::Resu
     Ok(result)
 }
 
-/// What the tool-jar step contributed: the count the closing line reports, and
-/// the packages the lockfile records.
 struct Tools {
     count: u32,
     packages: Vec<ResolvedPackageInfo>,
 }
 
-/// The artifacts this fetch has to download, and what the cache could vouch
-/// for without one.
-///
-/// Both answers come out of one survey, which is why they are returned
-/// together: the corrupted jars it deleted are also jars to download, and the
-/// checksums it kept are what the lockfile records for the rest.
+// Both answers come out of one survey, which is why they are returned together:
+// the corrupted jars it deleted are also jars to download, and the checksums it
+// kept are what the lockfile records for the rest.
 fn selected<'a>(
     result: &'a ResolutionResult,
     cache: &LocalCache,
@@ -178,8 +178,8 @@ fn selected<'a>(
     (to_download, verified)
 }
 
-/// Download under a spinner: on a cold cache this is minutes of network with
-/// nothing else on the stream.
+// Spun: on a cold cache this is minutes of network with nothing else on the
+// stream.
 async fn download(
     request: &fetching::Request<'_>,
     verbose: bool,
@@ -190,14 +190,10 @@ async fn download(
     downloaded
 }
 
-/// Acquire the tool jars under a spinner, then record what is now cached.
-///
-/// Spun for the same reason resolution is: on a cold cache the JUnit launcher
-/// alone is several megabytes, and a wait with nothing on the stream is
-/// indistinguishable from a hang.
-///
-/// Recording after the download rather than beside it, so the digest written
-/// is of the jar that is now in the cache.
+// Spun for the same reason resolution is: on a cold cache the JUnit launcher
+// alone is several megabytes, and a wait with nothing on the stream is
+// indistinguishable from a hang. Recording happens after the download rather
+// than beside it, so the digest written is of the jar that is now in the cache.
 async fn provision_tools(request: &tools::Request<'_>, previous: Option<&Lockfile>) -> miette::Result<Tools> {
     let spinner = ui::spinner("Fetching tool jars...");
     let provisioned = tools::provision(request).await;
@@ -215,7 +211,6 @@ async fn provision_tools(request: &tools::Request<'_>, previous: Option<&Lockfil
     })
 }
 
-/// What a fetch did, as the closing line reports it.
 struct Summary {
     total: usize,
     downloaded: u32,
@@ -231,8 +226,8 @@ struct Summary {
 }
 
 impl Summary {
-    /// The closing line's message, counts first and duration last, the way
-    /// `build`, `check` and `test` close theirs.
+    // Counts first and duration last, the way `build`, `check` and `test` close
+    // theirs.
     fn line(&self, verbose: bool) -> Option<String> {
         let Summary {
             total,
@@ -256,11 +251,9 @@ impl Summary {
         None
     }
 
-    /// The tool jars, named only when this fetch had to get some.
-    ///
-    /// A `0 tool jars` on every warm fetch would be noise, and the number is
-    /// not comparable with the others: these are Kargo's own tooling, not
-    /// anything the project declared.
+    // Named only when this fetch had to get some: a `0 tool jars` on every warm
+    // fetch would be noise, and the number is not comparable with the others --
+    // these are Kargo's own tooling, not anything the project declared.
     fn tool_jars(&self) -> String {
         match self.tools {
             0 => String::new(),

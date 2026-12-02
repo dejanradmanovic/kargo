@@ -36,10 +36,8 @@ pub fn location(shell: &str) -> Option<Location> {
     locate(shell, &Dirs::from_env())
 }
 
-/// The base directories a location is built from.
-///
-/// A parameter rather than a lookup inside [`locate`] so the per-shell layout
-/// is testable without environment variables, which a parallel test run shares.
+// Passed in rather than looked up inside `locate`, so the per-shell layout is
+// testable without environment variables, which a parallel test run shares.
 struct Dirs {
     home: PathBuf,
     data: PathBuf,
@@ -74,16 +72,14 @@ fn locate(shell: &str, dirs: &Dirs) -> Option<Location> {
     }
 }
 
-/// A location the shell discovers by itself, with nothing left to activate.
 fn self_loading(path: PathBuf) -> Location {
     Location { path, activation: None }
 }
 
-/// `~/.zfunc/_kargo`, the convention rustup established.
-///
-/// The filename is not a choice: zsh finds a completion function by the file
-/// being named for it. And `compinit` builds the table from `fpath`, so an
-/// `fpath` line below it is read too late to register anything.
+// `~/.zfunc/_kargo`, the convention rustup established. The filename is not a
+// choice: zsh finds a completion function by the file being named for it. And
+// `compinit` builds the table from `fpath`, so an `fpath` line below it is read
+// too late to register anything.
 fn zsh(dirs: &Dirs) -> Location {
     Location {
         path: dirs.home.join(".zfunc").join("_kargo"),
@@ -116,8 +112,8 @@ fn elvish(dirs: &Dirs) -> Location {
     }
 }
 
-/// An XDG base directory, honoured only when absolute, as the spec requires a
-/// reader to treat a relative value as unset.
+// Honoured only when absolute: the spec requires a reader to treat a relative
+// value as unset.
 fn xdg(var: &str) -> Option<PathBuf> {
     let path = PathBuf::from(std::env::var_os(var)?);
     path.is_absolute().then_some(path)

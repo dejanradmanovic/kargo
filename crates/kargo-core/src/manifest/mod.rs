@@ -338,6 +338,11 @@ impl Manifest {
     /// Before parsing, `${env:VAR}` references in the manifest content are
     /// resolved using `.kargo.env` (if present alongside `Kargo.toml`) and
     /// process environment variables.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Manifest` if the file cannot be read or does not parse,
+    /// and whatever [`validate`](Self::validate) rejects.
     pub fn from_path(path: &Path) -> miette::Result<Self> {
         let content = std::fs::read_to_string(path).map_err(|e| kargo_util::errors::KargoError::Manifest {
             message: format!("Failed to read {}: {e}", path.display()),
@@ -353,6 +358,10 @@ impl Manifest {
     }
 
     /// Parse a `Kargo.toml` from a string (no interpolation).
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Manifest` if the content is not valid TOML for a manifest.
     pub fn parse_toml(content: &str) -> miette::Result<Self> {
         toml::from_str(content).map_err(|e| {
             kargo_util::errors::KargoError::Manifest {

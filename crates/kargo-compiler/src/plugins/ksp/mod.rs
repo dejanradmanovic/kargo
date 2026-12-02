@@ -21,7 +21,7 @@ const KSP_COMMON_DEPS_ARTIFACT: &str = "symbol-processing-common-deps";
 const INTELLIJ_COROUTINES_GROUP: &str = "org.jetbrains.intellij.deps.kotlinx";
 const INTELLIJ_COROUTINES_ARTIFACT: &str = "kotlinx-coroutines-core-jvm";
 
-/// Default IntelliJ coroutines version when POM lookup fails.
+// The fallback when the POM lookup that would name it fails.
 const INTELLIJ_COROUTINES_DEFAULT_VERSION: &str = "1.8.0-intellij-14";
 
 const KSP_PLUGIN_ID: &str = "com.google.devtools.ksp.symbol-processing";

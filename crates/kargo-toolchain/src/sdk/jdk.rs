@@ -120,8 +120,6 @@ pub fn jdk_major(version: &str) -> u32 {
     version.parse().unwrap_or(0)
 }
 
-/// Look for a JDK in `~/.kargo/jdks/`, preferring the highest version.
-/// If `min_major` is provided, only JDKs with version >= that value are returned.
 fn discover_managed_jdk(min_major: Option<u32>) -> Option<JdkInfo> {
     let dir = jdks_dir();
     let mut found: Vec<(PathBuf, JdkInfo)> = fs::read_dir(&dir)
@@ -168,8 +166,8 @@ pub fn validate_jdk(home: &Path) -> Option<JdkInfo> {
     })
 }
 
-/// Parse a version string from `java -version` stderr output.
-/// Example: `openjdk version "21.0.2" 2024-01-16` -> "21"
+// `openjdk version "21.0.2" 2024-01-16` yields "21": the major is what the rest
+// of the crate compares, and Java 8 and earlier spell it `1.8.0_392`.
 fn parse_java_version(output: &str) -> Option<String> {
     for line in output.lines() {
         if let Some(start) = line.find('"') {
@@ -236,6 +234,10 @@ fn common_jdk_paths() -> Vec<PathBuf> {
 }
 
 /// Prompt the user to choose a JDK distribution and install it.
+///
+/// # Errors
+///
+/// Whatever [`install_jdk`] reports for the distribution that was chosen.
 pub async fn prompt_and_install_jdk(java_target: &str) -> miette::Result<JdkInfo> {
     let distributions = [
         JdkDistribution::Temurin,
@@ -270,6 +272,11 @@ pub async fn prompt_and_install_jdk(java_target: &str) -> miette::Result<JdkInfo
 }
 
 /// Download and install a JDK into `~/.kargo/jdks/<dist>-<version>/`.
+///
+/// # Errors
+///
+/// `KargoError::Toolchain` if the distribution has no build for this OS and
+/// architecture, and whatever [`install_jdk_from`] reports.
 pub async fn install_jdk(java_version: &str, distribution: JdkDistribution) -> miette::Result<JdkInfo> {
     let url = jdk_download_url(java_version, distribution)?;
     install_jdk_from(&url, java_version, distribution).await
@@ -280,6 +287,12 @@ pub async fn install_jdk(java_version: &str, distribution: JdkDistribution) -> m
 /// The URL is a parameter rather than being derived inside, so the download,
 /// extraction and flattening can be driven against a local server; nothing
 /// about them depends on the archive coming from a vendor.
+///
+/// # Errors
+///
+/// `KargoError::Network` if the archive cannot be fetched, and
+/// `KargoError::Toolchain` or `KargoError::Io` if it cannot be extracted into
+/// place or holds no recognisable JDK home.
 pub async fn install_jdk_from(url: &str, java_version: &str, distribution: JdkDistribution) -> miette::Result<JdkInfo> {
     let dir_name = format!(
         "{}-{}",
@@ -402,6 +415,13 @@ pub fn list_installed_jdks() -> Vec<JdkInfo> {
 }
 
 /// Remove a Kargo-managed JDK by major version (e.g., "21").
+///
+/// Returns how many were removed, so asking for a version that is not
+/// installed is `Ok(0)` rather than an error.
+///
+/// # Errors
+///
+/// `KargoError::Io` if a matching directory cannot be removed.
 pub fn remove_jdk(major_version: &str) -> miette::Result<u32> {
     let dir = jdks_dir();
     let mut removed = 0u32;
@@ -436,7 +456,6 @@ pub fn remove_jdk(major_version: &str) -> miette::Result<u32> {
     Ok(removed)
 }
 
-/// If a directory contains exactly one child directory, promote its contents.
 fn flatten_jdk_dir(dir: &Path) -> miette::Result<()> {
     let entries: Vec<_> = fs::read_dir(dir)
         .map_err(KargoError::Io)?

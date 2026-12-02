@@ -53,6 +53,10 @@ impl Snapshot {
 }
 
 /// Parse an artifact-level `maven-metadata.xml` that lists available versions.
+///
+/// # Errors
+///
+/// `KargoError::MavenMetadata` if the XML is malformed.
 pub fn parse(xml: &str) -> miette::Result<Metadata> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
@@ -102,6 +106,10 @@ pub fn parse(xml: &str) -> miette::Result<Metadata> {
 }
 
 /// Parse a version-level `maven-metadata.xml` for SNAPSHOT timestamp resolution.
+///
+/// # Errors
+///
+/// `KargoError::MavenMetadata` if the XML is malformed.
 pub fn parse_snapshot(xml: &str) -> miette::Result<Snapshot> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);

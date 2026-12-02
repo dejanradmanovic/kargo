@@ -163,6 +163,12 @@ pub(crate) async fn prepare(ctx: &crate::BuildContext, opts: &BuildOptions) -> m
 }
 
 /// Run the full build pipeline.
+///
+/// # Errors
+///
+/// Whatever loading the context, preparing the generated sources, compiling
+/// and packaging report: a missing toolchain, a dependency that cannot be
+/// fetched, code that does not compile, or a jar that cannot be written.
 pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<BuildResult> {
     let start = Instant::now();
 
@@ -220,10 +226,8 @@ pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<Bu
     Ok(result_of(ctx, output_jar))
 }
 
-/// Assemble the result, handing the context's owned fields to the caller.
-///
-/// `build` returns before compiling when there is nothing to compile, and the
-/// two exits must agree on what they hand back.
+// `build` returns before compiling when there is nothing to compile, and the
+// two exits must agree on what they hand back.
 fn result_of(ctx: crate::BuildContext, output_jar: Option<PathBuf>) -> BuildResult {
     BuildResult {
         target: ctx.target,
@@ -240,7 +244,6 @@ fn result_of(ctx: crate::BuildContext, output_jar: Option<PathBuf>) -> BuildResu
     }
 }
 
-/// The closing lines of a build: what was done, where the jar landed, timings.
 fn report_outcome(
     phase: Phase<'_>,
     compilation: &compile::CompilationOutput,
@@ -259,16 +262,13 @@ fn report_outcome(
     }
 }
 
-/// What the `Finished` line says: what was done, for which target and profile,
-/// and how long it took.
-///
-/// A build that compiled nothing says `up-to-date` rather than `0 source
-/// file(s)`, so a no-op build does not read as one that found no sources.
-///
-/// The count is the unit's size, which under the default backend is also what
-/// was recompiled. The build-tools backend recompiles a subset it decides on
-/// itself, so the line says `incremental` rather than letting the count be
-/// read as the work done.
+// A build that compiled nothing says `up-to-date` rather than `0 source
+// file(s)`, so a no-op build does not read as one that found no sources.
+//
+// The count is the unit's size, which under the default backend is also what was
+// recompiled. The build-tools backend recompiles a subset it decides on itself,
+// so the line says `incremental` rather than letting the count be read as the
+// work done.
 fn outcome_summary(phase: Phase<'_>, compilation: &compile::CompilationOutput, elapsed: Duration) -> String {
     let what = work_done(
         compilation.compiled,
@@ -284,7 +284,6 @@ fn outcome_summary(phase: Phase<'_>, compilation: &compile::CompilationOutput, e
     )
 }
 
-/// The first phrase of the `Finished` line.
 fn work_done(compiled: bool, sources: usize, incremental: bool) -> String {
     if !compiled {
         return "up-to-date".to_string();

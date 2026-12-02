@@ -57,10 +57,8 @@ pub(super) fn package_output(
     }
 }
 
-/// Create the output directory and run the JDK's `jar` into it.
-///
-/// Spun while it runs: `jar` is a JVM launch over every class the compile
-/// produced, which is long enough to be worth attributing.
+// Spun while it runs: `jar` is a JVM launch over every class the compile
+// produced, which is long enough to be worth attributing.
 fn write_jar(phase: Phase<'_>, jar: &str, jar_path: &Path) -> miette::Result<Option<PathBuf>> {
     let ctx = phase.ctx;
     if let Some(output_dir) = jar_path.parent() {
@@ -78,18 +76,14 @@ fn write_jar(phase: Phase<'_>, jar: &str, jar_path: &Path) -> miette::Result<Opt
     })
 }
 
-/// The jar a previous build left, for a build that wrote none of its own.
 fn existing(jar_path: &Path) -> Option<PathBuf> {
     jar_path.is_file().then(|| jar_path.to_path_buf())
 }
 
-/// Empty the staged resources, keeping the directory itself — `kargo run` and
-/// `kargo test` put it on the classpath, and [`copy_resources`] needs it to
-/// copy into.
-///
-/// Copying never removes, so without this a resource deleted from the source
-/// tree stays staged and keeps being packaged for the life of the build
-/// directory.
+// The directory itself stays: `kargo run` and `kargo test` put it on the
+// classpath, and `copy_resources` needs it to copy into. Copying never removes,
+// so without this a resource deleted from the source tree stays staged and keeps
+// being packaged for the life of the build directory.
 fn clear(resources_dir: &Path) {
     let _ = std::fs::remove_dir_all(resources_dir);
     if let Err(e) = std::fs::create_dir_all(resources_dir) {
@@ -97,7 +91,6 @@ fn clear(resources_dir: &Path) {
     }
 }
 
-/// The resources going into the jar, against the ones already in it.
 struct Resources {
     fp_dir: PathBuf,
     unit_name: String,
@@ -118,12 +111,9 @@ impl Resources {
         }
     }
 
-    /// Whether the jar holds other resources than the source tree does.
-    ///
-    /// A missing marker counts as changed: it means no build has recorded what
-    /// it packaged, and reading that as "unchanged" would leave a project
-    /// upgrading into this fix with the bug for as long as it only edited
-    /// resources.
+    // A missing marker counts as changed: it means no build has recorded what
+    // it packaged, and reading that as "unchanged" would leave a project that
+    // only edits resources packaging a stale jar indefinitely.
     fn changed(&self) -> bool {
         self.packaged.as_deref() != Some(self.roots.as_str())
     }

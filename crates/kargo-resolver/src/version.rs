@@ -34,7 +34,8 @@ enum Segment {
     Text(String),
 }
 
-/// Well-known Maven qualifiers with defined ordering.
+// Declaration order is the precedence: the derived `Ord` is what sorts a
+// qualifier against another.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 enum QualifierKind {
     Alpha,

@@ -38,8 +38,9 @@ fn builder_with_env() {
 fn builder_with_cwd() {
     let tmp = tempfile::TempDir::new().unwrap();
 
-    // Write a marker file and verify the command can see it from the cwd.
-    // This avoids path comparison issues on Windows (8.3 short names, UNC prefixes).
+    // Asserted through a marker the child can see rather than by comparing
+    // paths: on Windows a temp path comes back with 8.3 short names or a UNC
+    // prefix, and neither compares equal to what was asked for.
     let marker = tmp.path().join("kargo_cwd_test.marker");
     std::fs::write(&marker, "ok").unwrap();
 

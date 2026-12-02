@@ -99,6 +99,5 @@ fn prune_cleans_empty_parent_dirs() {
     let pruned = cache.prune(&keep);
     assert_eq!(pruned, 1);
 
-    // The entire org/removed/gone directory tree should be gone
     assert!(!cache.artifact_dir("org.removed", "gone", "1.0").exists());
 }

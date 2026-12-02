@@ -17,6 +17,11 @@ pub struct RemoveOptions {
 }
 
 /// Remove a dependency from `Kargo.toml` using format-preserving edits.
+///
+/// # Errors
+///
+/// `KargoError::Manifest` if the manifest cannot be read, parsed or written
+/// back, or does not declare the dependency in the section named.
 pub fn remove_dependency(manifest_path: &Path, opts: &RemoveOptions) -> miette::Result<()> {
     let content = std::fs::read_to_string(manifest_path).map_err(|e| kargo_util::errors::KargoError::Manifest {
         message: format!("Failed to read {}: {e}", manifest_path.display()),
@@ -46,7 +51,6 @@ pub fn remove_dependency(manifest_path: &Path, opts: &RemoveOptions) -> miette::
     std::fs::write(manifest_path, doc.to_string()).map_err(|e| kargo_util::errors::KargoError::Io(e).into())
 }
 
-/// Navigate a TOML document path and remove the leaf key.
 fn remove_key_at(doc: &mut DocumentMut, path: &[&str]) -> bool {
     if path.is_empty() {
         return false;

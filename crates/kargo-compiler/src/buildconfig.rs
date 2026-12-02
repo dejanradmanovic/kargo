@@ -29,6 +29,10 @@ pub struct BuildConfig<'a> {
 }
 
 /// Generate a `BuildConfig.kt` file in the given directory.
+///
+/// # Errors
+///
+/// `KargoError::Io` if the directory or the file cannot be written.
 pub fn generate(output_dir: &Path, config: &BuildConfig<'_>) -> miette::Result<std::path::PathBuf> {
     let BuildConfig {
         kotlin_package,

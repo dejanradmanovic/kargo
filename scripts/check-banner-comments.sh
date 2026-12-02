@@ -17,7 +17,12 @@ set -u
 # when this landed, with no false positives:
 #   a rule of dashes            // ------------------------------
 #   a labelled divider          // -- parse_diagnostic_line ------
-BANNERS='^[[:space:]]*//[[:space:]]*-{3,}|^[[:space:]]*//[[:space:]]*-+[[:space:]]*[[:alnum:]_].*-{3,}'
+#
+# The label is anything at all, not an identifier: the first version of this
+# required `[[:alnum:]_]` after the dashes, which let `// -- `kargo test` ---`
+# and `// -- --why ---` through. What makes a banner a banner is the rule of
+# dashes closing it, whatever is written in the middle.
+BANNERS='^[[:space:]]*//[[:space:]]*-{3,}|^[[:space:]]*//[[:space:]]*-+[[:space:]]*[^-[:space:]].*-{3,}'
 
 found=$(grep -rnE "$BANNERS" crates --include='*.rs' || true)
 

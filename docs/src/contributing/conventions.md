@@ -213,10 +213,21 @@ in which case `rust-version` and the README prerequisites move together.
 
 ## Documentation comments
 
-Public items get a doc comment. Modules get a `//!` header saying what the module
-is for. `missing_docs` is a hard gate, so this is checked rather than asked for;
-the modules that still carry a `#![allow(missing_docs)]` baseline are the ones
-waiting on [#131](https://github.com/dejanradmanovic/kargo/issues/131).
+Public items get a doc comment, and only public items: a `///` on a private
+helper is a reason that belongs either on the `pub` caller or in a `//` at the
+line it explains. Modules get a `//!` header saying what the module is for.
+`missing_docs` is a hard gate, so the public half is checked rather than asked
+for; the modules that still carry a `#![allow(missing_docs)]` baseline are the
+ones waiting on [#131](https://github.com/dejanradmanovic/kargo/issues/131).
+`missing_docs_in_private_items` is deliberately off — it is the inverse of this
+rule.
+
+Three sections are checked too, each exactly where it applies:
+`missing_errors_doc` asks a documented `pub fn` returning `Result` for
+`# Errors`, `missing_panics_doc` asks one that can panic for `# Panics`, and
+`missing_safety_doc` asks an `unsafe fn` for `# Safety`. Say what the caller
+can act on — which variant, and what it means — rather than restating the
+signature.
 
 ```rust
 //! Target-agnostic compiler dispatch.

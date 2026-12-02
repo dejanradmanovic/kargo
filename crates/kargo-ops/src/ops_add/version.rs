@@ -51,14 +51,12 @@ pub(super) async fn latest_release(manifest: &Manifest, group: &str, artifact: &
     .into())
 }
 
-/// The release a metadata document advertises, never a snapshot.
-///
-/// `<release>` rather than `<latest>`: `latest` can name a staged snapshot,
-/// and a version written into a manifest has to be one a plain `kargo build`
-/// will resolve. A repository that omits `<release>` falls back to the newest
-/// non-snapshot entry in `<versions>` for the same reason -- falling back to
-/// `<latest>`, as `ops_outdated` does when merely *reporting* an upgrade,
-/// would write the snapshot this is avoiding.
+// `<release>` rather than `<latest>`: `latest` can name a staged snapshot, and
+// a version written into a manifest has to be one a plain `kargo build` will
+// resolve. A repository that omits `<release>` falls back to the newest
+// non-snapshot entry in `<versions>` for the same reason -- falling back to
+// `<latest>`, as `ops_outdated` does when merely reporting an upgrade, would
+// write the snapshot this is avoiding.
 fn advertised_release(xml: &str) -> Option<String> {
     let meta = metadata::parse(xml).ok()?;
     if let Some(release) = meta.release.filter(|v| !is_snapshot(v)) {
@@ -73,8 +71,8 @@ fn is_snapshot(version: &str) -> bool {
     version.ends_with("-SNAPSHOT")
 }
 
-/// The repositories that were asked, for an error that has to let the reader
-/// tell a typo from a repository they forgot to configure.
+// Named in the error, so the reader can tell a typo from a repository they
+// forgot to configure.
 fn named(repos: &[Repository]) -> String {
     if repos.is_empty() {
         return "no repositories".to_string();

@@ -75,10 +75,8 @@ pub(crate) fn previous_sources(existing: Option<&Lockfile>) -> HashMap<String, S
     previous(existing, |pkg| pkg.source.clone())
 }
 
-/// One optional field of the previous lockfile, indexed by coordinate.
-///
-/// The key carries the version, so a package resolved at a new version finds
-/// nothing here -- which is the point: the old entry describes a different jar.
+// The key carries the version, so a package resolved at a new version finds
+// nothing here -- which is the point: the old entry describes a different jar.
 fn previous<F>(existing: Option<&Lockfile>, field: F) -> HashMap<String, String>
 where
     F: Fn(&LockedPackage) -> Option<String>,

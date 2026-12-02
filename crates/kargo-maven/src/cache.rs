@@ -111,7 +111,6 @@ impl LocalCache {
         coordinate_dir(&self.store, group, artifact, version)
     }
 
-    /// The first of the store and the overlays holding this file.
     fn find(&self, group: &str, artifact: &str, version: &str, filename: &str) -> Option<PathBuf> {
         std::iter::once(&self.store)
             .chain(&self.overlays)
@@ -140,6 +139,11 @@ impl LocalCache {
     /// Lands through a temporary file and a rename. The store is machine-wide,
     /// so two checkouts can be building at the same moment and a reader of
     /// this path must never see a prefix of a jar.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Io` if the coordinate's directory cannot be created, or if
+    /// the temporary file cannot be written or renamed into place.
     pub fn put(
         &self,
         group: &str,
@@ -156,12 +160,20 @@ impl LocalCache {
     }
 
     /// Store a POM file in the cache.
+    ///
+    /// # Errors
+    ///
+    /// As [`put`](Self::put).
     pub fn put_pom(&self, group: &str, artifact: &str, version: &str, pom_xml: &str) -> miette::Result<PathBuf> {
         let filename = format!("{artifact}-{version}.pom");
         self.put(group, artifact, version, &filename, pom_xml.as_bytes())
     }
 
     /// Store a JAR file in the cache.
+    ///
+    /// # Errors
+    ///
+    /// As [`put`](Self::put).
     pub fn put_jar(
         &self,
         group: &str,
@@ -183,6 +195,11 @@ impl LocalCache {
     }
 
     /// Fetch or download a POM, using cache when available.
+    ///
+    /// # Errors
+    ///
+    /// If the download fails, or if the POM arrived but cannot be stored.
+    /// A repository that does not have it is `Ok(None)`, not an error.
     pub async fn fetch_pom(
         &self,
         client: &reqwest::Client,
@@ -238,17 +255,15 @@ impl LocalCache {
     }
 }
 
-/// Write `data` to `path` via a temporary file in the same directory.
-///
-/// The rename is the point: a concurrent reader sees either the file that was
-/// already there or the whole of the new one. Same directory, so the rename
-/// stays within one filesystem; a name carrying the process id and a counter,
-/// so two processes storing the same artifact cannot share a temporary.
-///
-/// Windows refuses to rename over a file another process holds open. The
-/// destination already being a file of this length is that case rather than a
-/// failure: a coordinate names one immutable artifact, so whoever won the race
-/// wrote these same bytes.
+// The rename is the point: a concurrent reader sees either the file that was
+// already there or the whole of the new one. Same directory, so the rename stays
+// within one filesystem; a name carrying the process id and a counter, so two
+// processes storing the same artifact cannot share a temporary.
+//
+// Windows refuses to rename over a file another process holds open. The
+// destination already being a file of this length is that case rather than a
+// failure: a coordinate names one immutable artifact, so whoever won the race
+// wrote these same bytes.
 fn write_whole_or_not_at_all(path: &Path, data: &[u8]) -> Result<(), kargo_util::errors::KargoError> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -281,21 +296,17 @@ pub fn shared_store() -> PathBuf {
     kargo_util::dirs_path().join("cache")
 }
 
-/// A project's own artifact directory.
 fn project_dependencies(project_root: &Path) -> PathBuf {
     project_root.join(".kargo").join("dependencies")
 }
 
-/// `<root>/<group as path>/<artifact>/<version>`, the Maven layout.
 fn coordinate_dir(root: &Path, group: &str, artifact: &str, version: &str) -> PathBuf {
     root.join(group.replace('.', "/")).join(artifact).join(version)
 }
 
-/// Walk the cache tree, pruning the version directories not in `keep`.
-///
-/// The layout is `<root>/<group-path>/<artifact>/<version>/`, so a directory
-/// holding files is a version directory and the coordinate is read back from
-/// its depth below the root.
+// The layout is `<root>/<group-path>/<artifact>/<version>/`, so a directory
+// holding files is a version directory and the coordinate is read back from its
+// depth below the root.
 fn collect_version_dirs(root: &Path, current: &Path, keep: &HashSet<Coordinate>, removed: &mut u32) {
     let Ok(entries) = fs::read_dir(current) else {
         return;
@@ -318,11 +329,8 @@ fn collect_version_dirs(root: &Path, current: &Path, keep: &HashSet<Coordinate>,
     }
 }
 
-/// Remove one version directory unless something still resolves to it.
-/// Returns whether it was removed.
-///
-/// A directory holding only a POM is left alone: the resolver caches POMs for
-/// versions that lose "nearest wins", and those are harmless.
+// A directory holding only a POM is left alone: the resolver caches POMs for
+// versions that lose "nearest wins", and those are harmless.
 fn prune_version_dir(root: &Path, path: &Path, keep: &HashSet<Coordinate>) -> bool {
     let Some(coordinate) = reconstruct_coordinate(root, path) else {
         return false;
@@ -337,8 +345,8 @@ fn prune_version_dir(root: &Path, path: &Path, keep: &HashSet<Coordinate>) -> bo
     true
 }
 
-/// Whether the directory holds any file, which is what marks it as a version
-/// directory rather than a group or artifact level above one.
+// Holding a file is what marks a directory as a version directory rather than a
+// group or artifact level above one.
 fn holds_a_file(dir: &Path) -> bool {
     fs::read_dir(dir)
         .map(|entries| entries.flatten().any(|e| e.path().is_file()))
@@ -355,10 +363,8 @@ fn holds_a_jar(dir: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Remove a group or artifact directory left empty by pruning its children.
-///
-/// A directory that cannot be read is treated as empty, which is what the
-/// removal attempt then reports.
+// A directory that cannot be read is treated as empty, which is what the
+// removal attempt then reports.
 fn remove_if_empty(dir: &Path) {
     let empty = fs::read_dir(dir)
         .map(|mut entries| entries.next().is_none())
@@ -372,10 +378,8 @@ fn remove_if_empty(dir: &Path) {
     }
 }
 
-/// Reconstruct `(group, artifact, version)` from a cache path.
-///
-/// Path: `<root>/org/jetbrains/kotlin/kotlin-stdlib/2.3.0`
-/// Result: `("org.jetbrains.kotlin", "kotlin-stdlib", "2.3.0")`
+// `<root>/org/jetbrains/kotlin/kotlin-stdlib/2.3.0` reads back as
+// `("org.jetbrains.kotlin", "kotlin-stdlib", "2.3.0")`.
 fn reconstruct_coordinate(root: &Path, version_dir: &Path) -> Option<Coordinate> {
     let rel = version_dir.strip_prefix(root).ok()?;
     let components: Vec<_> = rel

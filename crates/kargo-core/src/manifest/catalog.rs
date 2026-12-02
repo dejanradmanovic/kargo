@@ -49,14 +49,11 @@ pub struct CatalogPlugin {
     pub version_ref: Option<String>,
 }
 
-/// Either `version = "1.2.3"` or `version.ref = "name"`.
-///
-/// A dotted key inside an inline table is a nested table to TOML, so the form
-/// the manifest reference documents --
-/// `{ group = "…", artifact = "…", version.ref = "ktor" }` -- arrives here as
-/// a map. Deserializing it straight into `Option<String>` failed with
-/// "invalid type: map, expected a string", which is what a user following the
-/// docs used to get.
+// Either `version = "1.2.3"` or `version.ref = "name"`. A dotted key inside an
+// inline table is a nested table to TOML, so the form the manifest reference
+// documents -- `{ group = "…", artifact = "…", version.ref = "ktor" }` --
+// arrives here as a map, and deserializing it straight into `Option<String>`
+// failed with "invalid type: map, expected a string".
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 enum WireVersion {
@@ -88,8 +85,6 @@ struct WireCatalogPlugin {
     version: Option<WireVersion>,
 }
 
-/// Split a wire `version` into a literal and a reference, keeping an
-/// already-parsed `"version.ref"` key if there was one.
 fn split_version(version: Option<WireVersion>, version_ref: Option<String>) -> (Option<String>, Option<String>) {
     match version {
         Some(WireVersion::Literal(v)) => (Some(v), version_ref),

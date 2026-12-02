@@ -76,6 +76,13 @@ pub struct BuildContext {
 
 impl BuildContext {
     /// Load all project metadata and resolve build configuration.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Manifest` if there is no readable `Kargo.toml`,
+    /// `KargoError::Usage` if it declares no target by the requested name, and
+    /// whatever the lockfile and preflight steps report about a missing
+    /// toolchain, SDK or dependency.
     pub async fn load(
         project_dir: &Path,
         target: Option<&str>,
@@ -124,10 +131,9 @@ impl BuildContext {
     }
 }
 
-/// The target to build: the one asked for, else the manifest's first, else JVM.
-///
-/// A name the project does not declare is an error listing what it does, since
-/// the usual cause is a typo or a target that was never added.
+// The one asked for, else the manifest's first, else JVM. A name the project
+// does not declare is an error listing what it does, since the usual cause is a
+// typo or a target that was never added.
 fn requested_target(manifest: &Manifest, requested: Option<&str>) -> miette::Result<KotlinTarget> {
     let name = requested
         .or_else(|| manifest.targets.keys().next().map(String::as_str))
@@ -144,8 +150,6 @@ fn requested_target(manifest: &Manifest, requested: Option<&str>) -> miette::Res
     })
 }
 
-/// The profile to build with: the one named, else `release` for `--release`,
-/// else `dev`.
 fn profile_name(requested: Option<&str>, release: bool) -> String {
     match (requested, release) {
         (Some(name), _) => name.to_string(),
@@ -154,8 +158,6 @@ fn profile_name(requested: Option<&str>, release: bool) -> String {
     }
 }
 
-/// The profile's settings: the manifest's `[profile.<name>]` if it declares
-/// one, else the built-in defaults for `release` or `dev`.
 fn resolved_profile(manifest: &Manifest, name: &str) -> kargo_core::profile::Profile {
     manifest.profile.get(name).cloned().unwrap_or_else(|| {
         if name == "release" {
@@ -166,7 +168,6 @@ fn resolved_profile(manifest: &Manifest, name: &str) -> kargo_core::profile::Pro
     })
 }
 
-/// The directories a build writes into, created.
 struct Directories {
     build: PathBuf,
     classes: PathBuf,
@@ -175,10 +176,8 @@ struct Directories {
 }
 
 impl Directories {
-    /// Create `build/<target>/<profile>` and the three directories under it.
-    ///
-    /// The compiler and the annotation processors are told these paths rather
-    /// than asked to create them, so they have to exist first.
+    // The compiler and the annotation processors are told these paths rather
+    // than asked to create them, so they have to exist first.
     fn create(project_dir: &Path, target: &KotlinTarget, profile_name: &str) -> miette::Result<Self> {
         let build = project_dir.join("build").join(target.kebab_name()).join(profile_name);
 

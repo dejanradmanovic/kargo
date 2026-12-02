@@ -197,7 +197,6 @@ fn inverted_tree() {
         },
     );
 
-    // Inverted tree for b should show a, then root
     let inv = g.print_inverted_tree("org.b:b");
     assert!(inv.contains("org.b:b:1.0"));
     assert!(inv.contains("org.a:a:1.0"));
@@ -219,7 +218,6 @@ fn inverted_tree_partial_key() {
         },
     );
 
-    // Should resolve by artifact name alone
     let inv = g.print_inverted_tree("a");
     assert!(inv.contains("org.a:a:1.0"));
     assert!(inv.contains("com.example:app:1.0"));
@@ -240,7 +238,6 @@ fn find_path_partial_key() {
         },
     );
 
-    // Should find path using just artifact name
     let path = g.find_path("my-lib").unwrap();
     assert_eq!(path.len(), 2);
     assert_eq!(path[1].artifact, "my-lib");

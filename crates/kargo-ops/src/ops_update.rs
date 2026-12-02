@@ -15,7 +15,6 @@ use kargo_resolver::version;
 use kargo_util::ui;
 use toml_edit::{DocumentMut, Item, Value};
 
-/// How many metadata requests to have in flight at once.
 const MAX_CONCURRENT_CHECKS: usize = 8;
 
 /// Options for `kargo update`.
@@ -101,11 +100,9 @@ pub fn apply_updates(doc: &mut DocumentMut, updates: &[UpdateEntry]) {
     }
 }
 
-/// A dependency a check could move, as the manifest declares it.
-///
-/// These five always travel together, and the `section` is what decides where
-/// a new version is written back -- a candidate without it could be applied to
-/// the wrong manifest key.
+// These five always travel together, and the `section` is what decides where a
+// new version is written back -- a candidate without it could be applied to the
+// wrong manifest key.
 struct Candidate {
     /// The key this dependency is written under in `Kargo.toml`.
     key: String,
@@ -117,6 +114,12 @@ struct Candidate {
 }
 
 /// Update dependencies in `Kargo.toml` to their latest versions, then re-resolve.
+///
+/// # Errors
+///
+/// `KargoError::Manifest` if the manifest cannot be read or written back,
+/// `KargoError::Network` on the first metadata request that fails, and
+/// whatever the re-resolve reports.
 pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result<()> {
     let started = Instant::now();
     let manifest_path = project_root.join("Kargo.toml");
@@ -156,10 +159,8 @@ pub async fn update(project_root: &Path, opts: &UpdateOptions) -> miette::Result
     Ok(())
 }
 
-/// Ask every candidate's repositories what the newest acceptable version is.
-///
-/// One request per dependency, run concurrently under a semaphore: they are
-/// independent and network-bound, and a project can declare dozens.
+// One request per dependency, run concurrently under a semaphore: they are
+// independent and network-bound, and a project can declare dozens.
 async fn find_updates(manifest: &Manifest, opts: &UpdateOptions) -> miette::Result<Vec<UpdateEntry>> {
     let repos = resolver::build_repos(manifest);
     let client = download::build_client()?;
@@ -196,10 +197,8 @@ async fn find_updates(manifest: &Manifest, opts: &UpdateOptions) -> miette::Resu
     Ok(updates)
 }
 
-/// The dependencies this invocation should check, `--dep` applied.
-///
-/// The Kotlin version from `[package]` is checked alongside the declared
-/// dependencies, since it is upgraded the same way.
+// `--dep` applied. The Kotlin version from `[package]` is checked alongside the
+// declared dependencies, since it is upgraded the same way.
 fn candidates(manifest: &Manifest, opts: &UpdateOptions) -> Vec<Candidate> {
     let mut candidates: Vec<Candidate> = collect_updatable_deps(manifest)
         .into_iter()
@@ -229,11 +228,9 @@ fn candidates(manifest: &Manifest, opts: &UpdateOptions) -> Vec<Candidate> {
     }
 }
 
-/// The newest acceptable version from the first repository that knows the
-/// artifact, or `None` when it is already current.
-///
-/// A repository that has never heard of the artifact is skipped; the first one
-/// that answers settles it, because that is the one resolution will use.
+// A repository that has never heard of the artifact is skipped; the first one
+// that answers settles it, because that is the one resolution will use. `None`
+// means the dependency is already current.
 async fn newer_version(
     client: &reqwest::Client,
     repos: &[kargo_maven::repository::Repository],
@@ -267,7 +264,6 @@ async fn newer_version(
     Ok(None)
 }
 
-/// Write the new versions back, preserving the file's comments and layout.
 fn rewrite_manifest(manifest_path: &Path, updates: &[UpdateEntry]) -> miette::Result<()> {
     let content = std::fs::read_to_string(manifest_path).map_err(|e| kargo_util::errors::KargoError::Manifest {
         message: format!("Failed to read Kargo.toml: {e}"),
@@ -282,10 +278,9 @@ fn rewrite_manifest(manifest_path: &Path, updates: &[UpdateEntry]) -> miette::Re
     Ok(())
 }
 
-/// Select the best version to update to.
-///
-/// Without `--major`, stays within the same major version.
-/// Prefers the release/latest marker, falls back to the highest from the versions list.
+// Without `--major`, stays within the same major version. Prefers the
+// release/latest marker and falls back to the highest entry in the versions
+// list.
 fn find_best_update(current: &str, release: &Option<String>, versions: &[String], allow_major: bool) -> Option<String> {
     let current_v = version::Version::parse(current);
     let current_major: Option<u64> = current.split('.').next().and_then(|s| s.parse().ok());
@@ -339,7 +334,6 @@ fn find_best_update(current: &str, release: &Option<String>, versions: &[String]
     candidates.first().map(|(v, _)| v.to_string())
 }
 
-/// Collect updatable direct dependencies: `(toml_key, group, artifact, version, section)`.
 fn collect_updatable_deps(manifest: &Manifest) -> Vec<(String, String, String, String, String)> {
     use kargo_core::dependency::{Dependency, MavenCoordinate};
 

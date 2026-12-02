@@ -16,12 +16,11 @@ use kargo_core::target::KotlinTarget;
 use kargo_toolchain::version::KotlinVersion;
 use kargo_util::ui;
 
-/// The oldest Kotlin whose Build Tools API the shim is written against.
-///
-/// 2.3 publishes an API of an earlier generation -- `CompilationService` and
-/// configuration objects rather than 2.4's toolchain-and-builder shape -- and
-/// the two have no common surface worth a second shim. The API is experimental
-/// in Kotlin itself, so this floor is expected to move.
+// The oldest Kotlin whose Build Tools API the shim is written against. 2.3
+// publishes an API of an earlier generation -- `CompilationService` and
+// configuration objects rather than 2.4's toolchain-and-builder shape -- and the
+// two have no common surface worth a second shim. The API is experimental in
+// Kotlin itself, so this floor is expected to move.
 const MINIMUM_KOTLIN: (u64, u64) = (2, 4);
 
 /// The daemon this build may compile in, or `None` for a fresh JVM.
@@ -42,10 +41,8 @@ pub(super) fn daemon(ctx: &crate::BuildContext) -> Option<Daemon> {
     }))
 }
 
-/// Why this build is not a candidate for the backend, or `None` when it is.
-///
-/// Checked before anything is fetched: the implementation is a 58MB download,
-/// and on an older Kotlin the shim would not compile against the API anyway.
+// Checked before anything is fetched: the implementation is a 58MB download,
+// and on an older Kotlin the shim would not compile against the API anyway.
 fn not_a_candidate(backend: CompilerBackend, target: KotlinTarget, kotlin: &KotlinVersion) -> Option<String> {
     if backend != CompilerBackend::BuildTools {
         return Some("the configured backend is the kotlinc launcher".to_string());
@@ -99,11 +96,9 @@ pub(super) async fn provision(
     or_fallback(buildtools::provision::ensure(request).await)
 }
 
-/// The provisioned backend, or `None` after saying why there is none.
-///
-/// A failure here is worth announcing, unlike the quiet skips above: the user
-/// has reason to expect the faster path, and what went wrong is usually
-/// actionable -- a cache that needs `kargo fetch`, or a JDK without `javac`.
+// A failure here is worth announcing, unlike the quiet skips above: the user has
+// reason to expect the faster path, and what went wrong is usually actionable --
+// a cache that needs `kargo fetch`, or a JDK without `javac`.
 fn or_fallback(provisioned: miette::Result<buildtools::Toolchain>) -> Option<buildtools::Toolchain> {
     match provisioned {
         Ok(toolchain) => Some(toolchain),

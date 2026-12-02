@@ -41,7 +41,6 @@ pub(super) async fn ensure_dev_dependencies(
     Ok(fetched)
 }
 
-/// The dev-dependency coordinates with no jar in the cache.
 fn missing_dev_jars(lockfile: &Lockfile, cache: &LocalCache) -> Vec<(String, String, String)> {
     lockfile
         .package

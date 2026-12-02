@@ -19,8 +19,6 @@ fn entry(key: &str, group: &str, artifact: &str, old: &str, new: &str, section: 
     }
 }
 
-// -- --dep filtering -------------------------------------------------------
-
 #[test]
 fn dep_filter_accepts_the_manifest_key() {
     assert!(dep_filter_matches(

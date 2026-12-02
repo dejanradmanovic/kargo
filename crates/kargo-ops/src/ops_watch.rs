@@ -14,10 +14,9 @@ use tokio::sync::mpsc::UnboundedReceiver as Receiver;
 use crate::ops_build::{self, BuildOptions};
 use crate::ops_run::{self, Program, Stop};
 
-/// How long to wait for a burst of saves to settle.
-///
-/// An editor writes a file in several operations, and a formatter-on-save adds
-/// more; without this each one would start its own build.
+// How long to wait for a burst of saves to settle. An editor writes a file in
+// several operations, and a formatter-on-save adds more; without this each one
+// would start its own build.
 const DEBOUNCE: Duration = Duration::from_millis(300);
 
 /// What a session does on each change.
@@ -68,14 +67,12 @@ pub async fn cycle(project_dir: &Path, signals: &mut Signals, options: &Options)
     stop(program).await;
 }
 
-/// What a cycle leaves running between changes, and which may end by itself.
-///
-/// The cycle does not care what it is racing the file watcher against, only
-/// that the thing it started will end one day and will say so when it does.
-/// [`Program`] is the only one in production; a test substitutes a bare future
-/// and exercises the race without starting a process.
+// What a cycle leaves running between changes, and which may end by itself. The
+// cycle does not care what it is racing the file watcher against, only that the
+// thing it started will end one day and will say so when it does. `Program` is
+// the only one in production; a test substitutes a bare future and exercises the
+// race without starting a process.
 trait Running {
-    /// Resolve once it has ended, having reported how.
     fn ended(&mut self) -> impl std::future::Future<Output = ()>;
 }
 
@@ -85,14 +82,13 @@ impl Running for Program {
     }
 }
 
-/// Wait for the next change, reporting the program's exit the moment it
-/// happens. False when the session is over and no further change can arrive.
-///
-/// Racing the change against the program's end is what makes a crash visible.
-/// Waiting on the channel alone would leave a program that died looking
-/// exactly like one still serving, until some later save happened to reveal it
-/// -- and that save is the one moment the developer is thinking about their
-/// edit rather than the program.
+// False when the session is over and no further change can arrive.
+//
+// Racing the change against the program's end is what makes a crash visible.
+// Waiting on the channel alone would leave a program that died looking exactly
+// like one still serving, until some later save happened to reveal it -- and
+// that save is the one moment the developer is thinking about their edit rather
+// than the program.
 async fn next_change<R: Running>(signals: &mut Signals, program: &mut Option<R>) -> bool {
     loop {
         let Some(running) = program.as_mut() else {
@@ -115,12 +111,10 @@ async fn next_change<R: Running>(signals: &mut Signals, program: &mut Option<R>)
     }
 }
 
-/// Build, then start the program and hand it back still running.
-///
-/// The program is not awaited: a server never exits, and waiting for one here
-/// left the watcher dead to every change that followed. The "Watching" line
-/// comes before the program starts so that the program's own output is the
-/// last thing on screen, where a developer looks for it.
+// The program is not awaited: a server never exits, and waiting for one here
+// left the watcher dead to every change that followed. The "Watching" line comes
+// before the program starts so that the program's own output is the last thing
+// on screen, where a developer looks for it.
 async fn run_cycle(project_dir: &Path, options: &Options) -> Option<Program> {
     let built = build(project_dir, options.verbose).await;
     ui::status("Watching", "for changes...");
@@ -131,8 +125,8 @@ async fn run_cycle(project_dir: &Path, options: &Options) -> Option<Program> {
     start(project_dir, options.verbose).await
 }
 
-/// Build the project, reporting a failure instead of propagating it: a session
-/// has to outlive a broken build, since fixing it is the next change.
+// Reports a failure instead of propagating it: a session has to outlive a broken
+// build, since fixing it is the next change.
 async fn build(project_dir: &Path, verbose: bool) -> bool {
     let options = BuildOptions {
         verbose,
@@ -148,7 +142,7 @@ async fn build(project_dir: &Path, verbose: bool) -> bool {
     }
 }
 
-/// Start the program, reporting a failure the same way.
+// Reports a failure the same way.
 async fn start(project_dir: &Path, verbose: bool) -> Option<Program> {
     let options = ops_run::Options {
         verbose,
@@ -164,7 +158,6 @@ async fn start(project_dir: &Path, verbose: bool) -> Option<Program> {
     }
 }
 
-/// Stop the program the previous cycle started, if it is still up.
 async fn stop(program: Option<Program>) {
     if let Some(mut program) = program {
         if let Err(e) = program.stop().await {
@@ -173,11 +166,9 @@ async fn stop(program: Option<Program>) {
     }
 }
 
-/// The local time, to the second.
-///
-/// Every cycle is stamped with it: a session clears the screen on each change,
-/// so without the time there is nothing to say whether the build on screen is
-/// the one the last save triggered or the one before it.
+// Every cycle is stamped with the local time: a session clears the screen on
+// each change, so without it there is nothing to say whether the build on screen
+// is the one the last save triggered or the one before it.
 fn local_time() -> String {
     chrono::Local::now().format("%H:%M:%S").to_string()
 }

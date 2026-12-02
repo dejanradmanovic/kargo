@@ -39,12 +39,9 @@ async fn main() {
     }
 }
 
-/// Make miette's reporter follow `--color`, and drop its box-drawing
-/// characters on a stream that may not encode them.
-///
-/// miette decides both for itself, so without this an error stays coloured
-/// under `--color never` while every other line obeys the flag. Must run after
-/// [`kargo_util::ui::init`], which is what settles the colour question.
+// miette decides colour and box-drawing for itself, so without this an error
+// stays coloured under `--color never` while every other line obeys the flag.
+// Must run after `kargo_util::ui::init`, which settles the colour question.
 fn install_error_handler() {
     let color = console::colors_enabled_stderr();
     let unicode = console::Term::stderr().features().wants_emoji();
@@ -55,10 +52,8 @@ fn install_error_handler() {
     }));
 }
 
-/// Map a failure onto its process exit status.
-///
-/// Anything that is not a [`KargoError`] — a `miette!` bail, a foreign error
-/// with no conversion — exits [`EXIT_FAILURE`].
+// Anything that is not a `KargoError` -- a `miette!` bail, a foreign error with
+// no conversion -- exits `EXIT_FAILURE`.
 fn exit_code(report: &miette::Report) -> i32 {
     report
         .downcast_ref::<KargoError>()

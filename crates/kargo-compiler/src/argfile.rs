@@ -18,6 +18,10 @@ use kargo_util::errors::KargoError;
 /// argument that hands the file to a compiler.
 ///
 /// Creates the parent directory if it is missing.
+///
+/// # Errors
+///
+/// `KargoError::Io` if the parent directory or the file cannot be written.
 pub fn write(path: &Path, args: &[String]) -> Result<String, KargoError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(KargoError::Io)?;

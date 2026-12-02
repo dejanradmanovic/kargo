@@ -25,6 +25,11 @@ impl KotlinVersion {
     }
 
     /// Read the `kotlin` field from a `Kargo.toml` at the given path.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Toolchain` if the file cannot be read, does not parse, or
+    /// names a version that is not semver.
     pub fn from_manifest(path: &Path) -> miette::Result<Self> {
         let content = std::fs::read_to_string(path).map_err(|e| kargo_util::errors::KargoError::Toolchain {
             message: format!("Failed to read {}: {e}", path.display()),

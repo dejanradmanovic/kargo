@@ -35,10 +35,8 @@ pub(super) fn classify_failure(
     }
 }
 
-/// The line of output that best describes a processor failure, if any.
-///
-/// javac prefixes a relayed diagnostic with its own `error:` and the file
-/// position, so what the processor wrote follows the *last* prefix on the line.
+// javac prefixes a relayed diagnostic with its own `error:` and the file
+// position, so what the processor wrote follows the last prefix on the line.
 fn processor_error_summary(output: &str) -> Option<String> {
     let mut tagged = None;
     let mut exception = None;
@@ -74,7 +72,6 @@ fn processor_error_summary(output: &str) -> Option<String> {
     tagged.or(exception).or(first)
 }
 
-/// Name the processor a failure belongs to.
 fn attribute(
     output: &str,
     summary: &str,
@@ -148,8 +145,7 @@ pub(super) fn unloadable_processor(
     })
 }
 
-/// The declared processor that registered a processor class, by the JAR the
-/// class was found in.
+// Matched by the JAR the class was found in.
 fn owner_of_class(
     class: &str,
     processors: &[&ProcessorInfo],
@@ -166,7 +162,6 @@ fn owner_of_class(
         .map(|p| describe(p))
 }
 
-/// Whether a token from a processor's own diagnostics identifies this processor.
 fn matches_token(processor: &ProcessorInfo, token: &str) -> bool {
     let token = token.trim().to_ascii_lowercase();
     if token.is_empty() {

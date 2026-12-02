@@ -134,6 +134,10 @@ fn parse_processor(name: &str, dep: &Dependency, kind: ProcessorKind) -> Option<
 /// against a mirror or an authenticated internal repository resolved and built
 /// but could not fetch its tool jars -- the JUnit launcher, the KSP jars, a
 /// compiler plugin -- and failed naming a URL the manifest never mentions.
+///
+/// # Errors
+///
+/// As [`provision_maven_jar`].
 pub async fn ensure_maven_jar(
     cache: &LocalCache,
     repos: &[Repository],
@@ -158,6 +162,12 @@ pub struct Provisioned {
 /// Split out for the lockfile's sake: a tool jar is recorded with the `tool`
 /// scope, and `source` is one of the two fields that recording it exists to
 /// fill in.
+///
+/// # Errors
+///
+/// `KargoError::Network` if a repository could not be reached, or
+/// `KargoError::Io` if the jar arrived but cannot be cached. A jar no
+/// repository has is `Ok(None)` and a warning.
 pub async fn provision_maven_jar(
     cache: &LocalCache,
     repos: &[Repository],
@@ -185,7 +195,12 @@ pub async fn provision_maven_jar(
     Ok(None)
 }
 
-/// Fetch processor JARs from Maven Central if not already cached.
+/// Fetch processor JARs from the project's repositories if not already cached.
+///
+/// # Errors
+///
+/// As [`provision_maven_jar`], for the first processor whose jar cannot be
+/// fetched.
 pub async fn ensure_processor_jars(
     processors: &[ProcessorInfo],
     cache: &LocalCache,

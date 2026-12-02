@@ -10,14 +10,13 @@ use std::path::{Path, PathBuf};
 
 use kargo_util::errors::KargoError;
 
-/// The file recording the settings the state was built under.
-///
-/// Beside the working directory rather than inside it: the implementation owns
-/// that directory and clears it whenever it compiles non-incrementally, which
-/// took the marker with it and made every build look like the first.
+// Records the settings the state was built under, beside the working directory
+// rather than inside it: the implementation owns that directory and clears it
+// whenever it compiles non-incrementally, which took the marker with it and
+// made every build look like the first.
 const SETTINGS_FILE: &str = "kargo-settings";
 
-/// The subdirectory handed to the implementation, which it owns outright.
+// Handed to the implementation, which owns it outright.
 const WORK_DIR: &str = "work";
 
 /// Where one unit's incremental state lives.
@@ -48,6 +47,11 @@ pub fn storage_dir(project_dir: &Path, target: &str, profile: &str, unit_name: &
 ///   `kargo clean` or a hand-deleted `build/` took those away, compiling
 ///   incrementally against the caches would leave the output holding only the
 ///   files this build happened to touch.
+///
+/// # Errors
+///
+/// `KargoError::Io` if stale state cannot be discarded, or if the working
+/// directory and the settings file cannot be written.
 pub fn prepare(dir: &Path, settings: &str, output_dir: &Path) -> miette::Result<PathBuf> {
     if let Some(reason) = staleness(dir, settings, output_dir) {
         tracing::debug!("discarding incremental state at {}: {reason}", dir.display());
@@ -60,7 +64,7 @@ pub fn prepare(dir: &Path, settings: &str, output_dir: &Path) -> miette::Result<
     Ok(work)
 }
 
-/// Why the state at `dir` cannot be used, or `None` when it can.
+// Answers why the state at `dir` cannot be used; `None` means it can.
 fn staleness(dir: &Path, settings: &str, output_dir: &Path) -> Option<String> {
     if !dir.is_dir() {
         return None;
@@ -82,6 +86,10 @@ fn staleness(dir: &Path, settings: &str, output_dir: &Path) -> Option<String> {
 ///
 /// Called directly when something outside the compiler replaces the output --
 /// a build cache restore puts classes there that the caches never saw.
+///
+/// # Errors
+///
+/// `KargoError::Io` if the directory cannot be removed.
 pub fn discard(dir: &Path) -> miette::Result<()> {
     if dir.exists() {
         std::fs::remove_dir_all(dir).map_err(KargoError::Io)?;
