@@ -48,7 +48,7 @@ impl Unpacked {
     }
 }
 
-/// Expand `archive` into `dest`, or report what is already there.
+/// Expand `archive` into `dest`.
 ///
 /// # Errors
 ///
@@ -71,7 +71,7 @@ pub fn unpack(archive: &Path, dest: &Path) -> miette::Result<Unpacked> {
     })
 }
 
-/// The directory an `.aar` is expanded into: `foo-1.0.aar` into `foo-1.0-aar/`.
+/// Where an `.aar` is expanded: `foo-1.0.aar` into `foo-1.0-aar/`.
 pub fn dir_beside(archive: &Path) -> PathBuf {
     let stem = archive.file_stem().unwrap_or_default().to_string_lossy();
     let parent = archive.parent().unwrap_or(Path::new("."));
@@ -84,8 +84,6 @@ fn staging_dir(dest: &Path) -> miette::Result<tempfile::TempDir> {
     tempfile::tempdir_in(parent).map_err(|e| KargoError::Io(e).into())
 }
 
-// Losing the rename race is not a failure: whoever won it expanded the same
-// immutable archive.
 fn land(staging: tempfile::TempDir, dest: &Path) {
     let staged = staging.keep();
     if fs::rename(&staged, dest).is_err() {

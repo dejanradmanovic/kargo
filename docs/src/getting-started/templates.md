@@ -151,16 +151,14 @@ src/
 └── test/kotlin/
 ```
 
-`MainActivity` extends `AppCompatActivity`, so the template declares
-`androidx.appcompat:appcompat` and Google's Maven repository alongside it —
-AndroidX is not published to Maven Central.
+The template declares `androidx.appcompat:appcompat` and Google's Maven
+repository, which is where AndroidX is published.
 
 Kargo locates your Android SDK through `ANDROID_HOME`, `ANDROID_SDK_ROOT`, or
 `ANDROID_SDK` in [`.kargo.env`](../guide/secrets.md), and installs the platform for
-`compile-sdk` if it is missing. That platform's `android.jar` is what
-`android.os.Bundle` and the rest of `android.*` resolve against.
+`compile-sdk` if it is missing.
 
-> **Status:** 🟡 The Android target compiles Kotlin against the platform JAR and
+> **Status:** 🟡 The Android target compiles Kotlin against the Android SDK and
 > `.aar` dependencies. Resource compilation, manifest merging, and APK or AAB
 > packaging are [planned](../status.md).
 

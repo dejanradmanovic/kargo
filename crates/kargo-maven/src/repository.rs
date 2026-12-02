@@ -10,7 +10,7 @@ pub const GOOGLE_MAVEN_URL: &str = "https://maven.google.com";
 
 pub use kargo_core::dependency::JAR_PACKAGING;
 
-/// The filename a coordinate's packaged artifact has.
+/// The filename for a coordinate under a given extension.
 pub fn filename(artifact: &str, version: &str, classifier: Option<&str>, extension: &str) -> String {
     match classifier {
         Some(c) => format!("{artifact}-{version}-{c}.{extension}"),

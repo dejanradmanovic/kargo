@@ -61,9 +61,7 @@ pub(crate) fn assemble_unit(phase: Phase<'_>) -> CompilationUnit {
             compile_classpath.push(jar);
         }
     }
-    // Compiled against, never packaged, so it goes last. The target is asked
-    // because a multiplatform project resolves a platform while building its
-    // JVM target.
+    // Compiled against, never packaged.
     if ctx.target.is_android() {
         if let Some(ref platform) = ctx.preflight.android_platform {
             compile_classpath.push(platform.jar.clone());
@@ -401,8 +399,6 @@ mod tests {
         );
     }
 
-    /// `import android.os.Bundle` resolves against nothing else, so the
-    /// platform JAR has to reach the unit the compiler is handed.
     #[test]
     fn an_android_unit_compiles_against_the_platform_jar() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
@@ -426,9 +422,6 @@ mod tests {
         );
     }
 
-    /// A multiplatform project declaring `[targets.android]` resolves a
-    /// platform while building its JVM target, and the JVM classpath must not
-    /// pick it up.
     #[test]
     fn a_jvm_unit_leaves_the_platform_jar_off_its_classpath() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");

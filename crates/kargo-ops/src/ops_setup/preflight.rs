@@ -28,7 +28,7 @@ pub struct PreflightResult {
     pub java_target: String,
     /// Present only when a target needs it.
     pub android_sdk: Option<sdk::AndroidSdkInfo>,
-    /// The `compile-sdk` platform, present whenever `android_sdk` is.
+    /// The `compile-sdk` platform.
     pub android_platform: Option<sdk::Platform>,
     /// Present only when an Apple target needs it.
     pub xcode: Option<sdk::XcodeInfo>,
@@ -52,7 +52,6 @@ pub async fn preflight(project_dir: &Path) -> miette::Result<PreflightResult> {
     let java_target = declared_java_target(&manifest);
     let required: u32 = java_target.parse().unwrap_or(21);
 
-    // The order these run in is the order a user hears about what is missing.
     let toolchain = require_toolchain(&manifest, &config).await?;
     let jdk = require_jdk(
         sdk::discover_jdk_for_target(configured_jdk, required),
@@ -155,7 +154,6 @@ fn require_android(
     if !sdk::has_platform(&info, compile_sdk) {
         sdk::ensure_android_components(&info, compile_sdk)?;
     }
-    // Reads the disk, not the inventory taken before the install above.
     let platform = sdk::require_platform(&info, compile_sdk)?;
     Ok((info, platform))
 }

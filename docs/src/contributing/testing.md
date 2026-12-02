@@ -175,7 +175,7 @@ a root `tests/*.rs` compiles into nothing. The targets share one harness in
 | `e2e_sample_projects` | Artifacts, the build cache, `--release`, `clean`, `run`, `test`, lockfile regeneration | `jvm-sample`, `ksp-sample`, plus every sample's lockfile |
 | `e2e_annotation_processing` | KAPT and KSP: generated sources, stubs, processor options, processor errors, stale output | `kapt-sample`, `mixed-ap-sample` |
 | `e2e_reporting_commands` | `check`, `tree` and its modes, `fetch --verify`, and the informational commands | `jvm-sample` |
-| `e2e_android` | The platform JAR on the compile classpath, an `.aar` resolved, locked and unpacked, and `compile-sdk` in the fingerprint | `kargo new --template android` |
+| `e2e_android` | The Android SDK on the classpath, `.aar` dependencies, `compile-sdk` in the fingerprint | `kargo new --template android` |
 
 Each needs Maven Central, a Kotlin toolchain, and a JDK, so each is opt-in and
 `cargo test` skips them with a note:
@@ -187,14 +187,8 @@ KARGO_E2E=1 cargo test -p kargo-cli --test e2e_reporting_commands
 KARGO_E2E=1 cargo test -p kargo-cli --test e2e_android
 ```
 
-`e2e_android` is gated twice over: it also skips unless `ANDROID_HOME` or
-`ANDROID_SDK_ROOT` names an SDK with an installed platform — two of them, for
-the test that moves `compile-sdk`. Each test points `compile-sdk` at a level it
-has seen on disk rather than at the template's default, so a machine without
-that default skips rather than triggering an `sdkmanager` download. It
-scaffolds the `android` template rather than reading a sample from
-`tests/projects/`, because what it is testing is that the one command which
-creates an Android project produces a project that builds.
+`e2e_android` also needs an installed Android platform, two for the
+`compile-sdk` test, and skips without one.
 
 Each test copies its sample into a temporary directory — including the sample's
 `.kargo/` dependency cache, so a developer who has run the samples once pays no
@@ -223,9 +217,6 @@ Three things make that leg predictable, and each is load-bearing:
 - Tests run with `--test-threads=1`. Each one spawns a Kotlin compile, and
   several JVMs at once on a four-core runner buy wall-clock with memory
   pressure.
-- The Android target reads the runner image's own SDK through `ANDROID_HOME`,
-  and skips with a note if the image stops shipping one — so a dropped SDK
-  costs coverage rather than a red build.
 
 A sample project is a test input, so changing one changes what CI asserts. If a
 change to `tests/projects/` is intended, commit the regenerated `Kargo.lock`

@@ -133,7 +133,7 @@ impl LocalCache {
         self.find(group, artifact, version, &filename)
     }
 
-    /// The cached file for a locked package, under the packaging it recorded.
+    /// The cached file for a locked package.
     pub fn get_locked(&self, pkg: &kargo_core::lockfile::LockedPackage) -> Option<PathBuf> {
         self.get_artifact(&pkg.group, &pkg.name, &pkg.version, pkg.packaging())
     }
@@ -155,7 +155,6 @@ impl LocalCache {
         let Some(archive) = self.get_artifact(group, artifact, version, aar::PACKAGING) else {
             return Ok(None);
         };
-        // An overlay is read from and never written to.
         let dest = match archive.starts_with(&self.store) {
             true => aar::dir_beside(&archive),
             false => aar::dir_beside(&self.unpack_target(group, artifact, version)),
@@ -163,7 +162,7 @@ impl LocalCache {
         aar::unpack(&archive, &dest).map(Some)
     }
 
-    // The path the archive would have had in the store, whether or not it is there.
+    // The path the archive would have had in the store, whether or not it is there
     fn unpack_target(&self, group: &str, artifact: &str, version: &str) -> PathBuf {
         self.artifact_dir(group, artifact, version)
             .join(repository::filename(artifact, version, None, aar::PACKAGING))

@@ -162,8 +162,7 @@ fn classpath_entry(path: &Path) -> Option<String> {
     if path.is_dir() {
         return Some(format!("{name}:{}", digest::tree(path)));
     }
-    // Every API level publishes one `android.jar`, under `android-<level>`, so
-    // a file name alone does not identify a file.
+    // Every API level publishes one `android.jar`, under `android-<level>`.
     let parent = path.parent().and_then(Path::file_name)?.to_string_lossy().to_string();
     Some(format!("{parent}/{name}"))
 }

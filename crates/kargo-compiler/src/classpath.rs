@@ -27,8 +27,7 @@ pub struct Classpath {
     /// KAPT and KSP each get only their own scope: a processor classpath that
     /// carries the other tool's JARs changes which processors are discovered.
     pub kapt_jars: Vec<PathBuf>,
-    /// The Android libraries on the classpath, as they were unpacked. Their
-    /// `classes.jar` is already in `compile_jars`.
+    /// The Android libraries on the classpath, as they were unpacked.
     pub aars: Vec<aar::Unpacked>,
 }
 
@@ -88,7 +87,6 @@ pub fn assemble(project_root: &Path, lockfile: &Lockfile) -> Classpath {
     }
 }
 
-// An uncached package contributes nothing: that is the state before a fetch.
 fn compiled_classes(cache: &LocalCache, pkg: &LockedPackage, aars: &mut Vec<aar::Unpacked>) -> Option<PathBuf> {
     if pkg.packaging() != aar::PACKAGING {
         return cache.get_jar(&pkg.group, &pkg.name, &pkg.version, None);

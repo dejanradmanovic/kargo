@@ -38,8 +38,6 @@ const MAX_CONCURRENT_FETCHES: usize = 8;
 // released on their own schedule and must keep their own versions.
 const KOTLIN_RELEASE_GROUP: &str = "org.jetbrains.kotlin";
 
-// A range naming exactly one version is that version. Read at the one place a
-// declared version enters the walk, so nothing downstream sees a range.
 fn resolve_hard_pin(declared: &str) -> String {
     crate::version::Range::parse(declared)
         .and_then(|range| range.pinned().map(ToString::to_string))
@@ -224,7 +222,6 @@ impl<'a> Walk<'a> {
         }
     }
 
-    // A POM no repository served leaves the coordinate as a jar.
     fn packaging_of(&self, entry: &QueueEntry) -> String {
         let declared = self
             .poms

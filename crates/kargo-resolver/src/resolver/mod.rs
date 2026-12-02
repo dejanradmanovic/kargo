@@ -44,7 +44,7 @@ pub struct ResolvedArtifact {
     pub version: String,
     /// `compile`, `test`, `ksp` or `kapt`: which classpaths it belongs on.
     pub scope: String,
-    /// What it publishes, as `dependency::artifact_packaging` reduces it.
+    /// Packaging to record in the lockfile.
     pub packaging: String,
     /// URL of the repository it was found in, if that is known.
     ///

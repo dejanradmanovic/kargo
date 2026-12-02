@@ -68,27 +68,19 @@ java-target = "17"
 `[toolchain]`, `ANDROID_SDK` in `.kargo.env`, `ANDROID_HOME`, or
 `ANDROID_SDK_ROOT`, and installs the required platform if missing.
 
-`platforms/android-<compile-sdk>/android.jar` goes on the compile classpath, so
-`android.*` resolves. It is compiled against and never packaged, the way a
-`provided` dependency is, and it is part of the build fingerprint: moving
-`compile-sdk` recompiles. A platform the SDK does not have is an error naming it
-and the `kargo toolchain install --android <level>` that fixes it, rather than a
-screen of unresolved `android.*` references from the compiler.
+`android.*` resolves against the `compile-sdk` platform. If it is not
+installed, Kargo says so and names the `kargo toolchain install --android`
+that fixes it.
 
-A dependency whose POM says `<packaging>aar</packaging>` — every AndroidX
-library — is fetched as an `.aar`, checksummed and recorded in `Kargo.lock` like
-any jar, and unpacked beside itself in the artifact cache. Its `classes.jar`
-goes on the compile classpath; its `res/`, `AndroidManifest.xml`, `R.txt` and
-`proguard.txt` are kept for the resource and manifest steps. AndroidX is
-published only to Google's Maven, so a project that uses it declares that
-repository:
+`.aar` dependencies work like jars. AndroidX is published only to Google's
+Maven, so declare it:
 
 ```toml
 [repositories]
 google = "https://maven.google.com"
 ```
 
-> **Status:** 🟡 Compiles Kotlin against the platform JAR and `.aar`
+> **Status:** 🟡 Compiles Kotlin against the Android SDK and `.aar`
 > dependencies. Resource compilation, manifest merging, and APK or AAB
 > packaging are planned.
 

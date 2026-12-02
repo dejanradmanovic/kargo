@@ -14,10 +14,6 @@ use std::path::{Path, PathBuf};
 use kargo_util::errors::KargoError;
 
 /// Android build-tools revision installed alongside the compile-sdk platform.
-///
-/// Kept in step with `kargo_core::defaults::DEFAULT_ANDROID_COMPILE_SDK`
-/// (kargo-toolchain does not depend on kargo-core, so the value is mirrored
-/// here rather than imported).
 pub const DEFAULT_BUILD_TOOLS_VERSION: &str = "36.1.0";
 
 /// Information about a discovered Android SDK.
@@ -103,7 +99,7 @@ pub struct Platform {
     pub jar: PathBuf,
 }
 
-/// The platform JAR for an API level, whether or not it is installed.
+/// Path to an API level's `android.jar`.
 pub fn platform_jar(home: &Path, compile_sdk: u32) -> PathBuf {
     home.join("platforms")
         .join(format!("android-{compile_sdk}"))
@@ -114,8 +110,7 @@ pub fn platform_jar(home: &Path, compile_sdk: u32) -> PathBuf {
 ///
 /// # Errors
 ///
-/// `KargoError::Toolchain` naming the platform and the command that installs
-/// it, when the SDK has no `android.jar` for this API level.
+/// `KargoError::Toolchain` when the SDK has no `android.jar` for this level.
 pub fn require_platform(info: &AndroidSdkInfo, compile_sdk: u32) -> miette::Result<Platform> {
     let jar = platform_jar(&info.home, compile_sdk);
     if !jar.is_file() {

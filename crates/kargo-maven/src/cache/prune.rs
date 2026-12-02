@@ -63,7 +63,6 @@ fn holds_a_file(dir: &Path) -> bool {
         .unwrap_or(false)
 }
 
-// An Android library publishes an `.aar` and no jar.
 fn holds_an_artifact(dir: &Path) -> bool {
     fs::read_dir(dir)
         .map(|entries| {
