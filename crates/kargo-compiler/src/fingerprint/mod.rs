@@ -30,9 +30,8 @@ pub struct Fingerprint {
 ///
 /// Layout: `<project>/.kargo/fingerprints/<target>/<profile>/`
 pub fn storage_dir(project_dir: &Path, target: &str, profile: &str) -> PathBuf {
-    project_dir
-        .join(".kargo")
-        .join("fingerprints")
+    kargo_core::project::Metadata::Fingerprints
+        .path(project_dir)
         .join(target)
         .join(profile)
 }

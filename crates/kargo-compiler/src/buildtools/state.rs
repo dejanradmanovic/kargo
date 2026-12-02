@@ -22,13 +22,12 @@ const WORK_DIR: &str = "work";
 /// Where one unit's incremental state lives.
 ///
 /// Beside the fingerprints rather than inside `build/`, for the reason
-/// [`fingerprint::storage_dir`](crate::fingerprint::storage_dir) is: a partial
-/// clean of the output must not take the state with it, and `kargo clean`
-/// removes both.
+/// [`fingerprint::storage_dir`](crate::fingerprint::storage_dir) is: `build/`
+/// holds compilation output alone. `kargo clean` reclaims both, and a variant
+/// clean reclaims this subtree for that variant.
 pub fn storage_dir(project_dir: &Path, target: &str, profile: &str, unit_name: &str) -> PathBuf {
-    project_dir
-        .join(".kargo")
-        .join("incremental")
+    kargo_core::project::Metadata::Incremental
+        .path(project_dir)
         .join(target)
         .join(profile)
         .join(unit_name)

@@ -11,11 +11,12 @@ fn populate(path: &Path) {
 }
 
 #[test]
-fn clean_removes_the_whole_build_directory_and_the_fingerprints() {
+fn clean_removes_the_whole_build_directory_and_the_metadata_describing_it() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     let project = tmp.path();
     populate(&project.join("build").join("jvm").join("dev"));
     populate(&project.join(".kargo").join("fingerprints"));
+    populate(&project.join(".kargo").join("incremental").join("jvm").join("dev"));
     populate(&project.join(".kargo").join("dependencies"));
 
     let result = clean(project, None).expect("cleaning a temp project succeeds");
@@ -30,9 +31,28 @@ fn clean_removes_the_whole_build_directory_and_the_fingerprints() {
         "stale fingerprints would let the next build skip compilation"
     );
     assert!(
+        !project.join(".kargo").join("incremental").exists(),
+        "no other command reclaims the incremental state, so a clean that leaves it leaves it for good"
+    );
+    assert!(
         project.join(".kargo").join("dependencies").exists(),
         "`clean` must not discard downloaded dependencies — that is `cache clean`"
     );
+}
+
+#[test]
+fn clean_reclaims_metadata_left_behind_by_a_hand_deleted_build_directory() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let project = tmp.path();
+    populate(&project.join(".kargo").join("incremental").join("jvm").join("dev"));
+
+    let result = clean(project, None).expect("cleaning a temp project succeeds");
+
+    assert!(
+        matches!(result, CleanResult::AllCleaned),
+        "`nothing to clean` has to mean nothing is left, not just that build/ had gone"
+    );
+    assert!(!project.join(".kargo").join("incremental").exists());
 }
 
 #[test]
@@ -86,6 +106,27 @@ fn clean_with_an_unbuilt_variant_reports_it_as_not_found() {
     assert!(
         project.join("build").join("jvm").join("dev").exists(),
         "nothing else may be touched when the named variant is absent"
+    );
+}
+
+#[test]
+fn clean_with_a_variant_removes_that_variants_incremental_state() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let project = tmp.path();
+    let state = project.join(".kargo").join("incremental").join("jvm");
+    populate(&project.join("build").join("jvm").join("dev"));
+    populate(&state.join("dev").join("main"));
+    populate(&state.join("release").join("main"));
+
+    clean(project, Some("jvm/dev")).expect("cleaning one variant succeeds");
+
+    assert!(
+        !state.join("dev").exists(),
+        "the state describes output that has just gone, so the next build discards it unread"
+    );
+    assert!(
+        state.join("release").exists(),
+        "a sibling variant's state has to survive, or a dev clean costs the release build its incremental compilation"
     );
 }
 

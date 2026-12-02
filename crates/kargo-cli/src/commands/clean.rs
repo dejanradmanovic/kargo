@@ -14,7 +14,7 @@ pub fn exec(variant: Option<&str>) -> Result<()> {
     })?;
 
     match ops_clean::clean(&project_root, variant)? {
-        CleanResult::AllCleaned => ui::status_success("Cleaned", "build directory"),
+        CleanResult::AllCleaned => ui::status_success("Cleaned", "build directory and compiler metadata"),
         CleanResult::VariantCleaned(v) => ui::status_success("Cleaned", &format!("variant `{v}`")),
         CleanResult::VariantNotFound(v) => {
             ui::status_warn("Warning", &format!("variant `{v}` build directory does not exist"))

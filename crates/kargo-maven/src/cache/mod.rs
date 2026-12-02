@@ -351,7 +351,7 @@ pub fn shared_store() -> PathBuf {
 }
 
 fn project_dependencies(project_root: &Path) -> PathBuf {
-    project_root.join(".kargo").join("dependencies")
+    kargo_core::project::Metadata::Dependencies.path(project_root)
 }
 
 fn coordinate_dir(root: &Path, group: &str, artifact: &str, version: &str) -> PathBuf {
