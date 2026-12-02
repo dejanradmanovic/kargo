@@ -48,6 +48,7 @@ Last reviewed against the source tree at version **0.2.0**.
 | [`kargo clean`](reference/commands.md#kargo-clean) | 🟢 | |
 | [`kargo watch`](reference/commands.md#kargo-watch) | 🟢 | |
 | [Incremental compilation](design/incremental.md) | 🟢 | Fingerprint-based unit skipping. |
+| [Parallel compilation](design/lifecycle.md#7-compile) | ⚪ | Single-threaded. One unit per build, and `-Xbackend-threads` is unsafe in the supported Kotlin versions, so `[build] jobs` bounds nothing. |
 | [Local build cache](guide/build-cache.md) | 🟢 | `kargo cache stats` / `clean` / `push`. |
 | [Remote build cache](guide/build-cache.md#remote-cache) | ⚪ | `[cache]` keys parse; no transport yet. |
 | [Build profiles](guide/profiles.md) | 🟢 | `dev` and `release`, plus custom profiles. |
