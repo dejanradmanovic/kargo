@@ -1,7 +1,8 @@
 //! Repository URL construction, and parsing a repository entry out of a manifest.
 
+use kargo_core::dependency::{AAR_PACKAGING, JAR_PACKAGING};
 use kargo_core::manifest::RepositoryEntry;
-use kargo_maven::repository::Repository;
+use kargo_maven::repository::{self, Repository, MAVEN_CENTRAL_URL};
 
 #[test]
 fn coordinate_path_replaces_dots() {
@@ -62,4 +63,39 @@ fn from_entry_detailed_with_auth() {
     let repo = Repository::from_entry("nexus", &entry);
     assert!(repo.has_auth());
     assert_eq!(repo.username.as_deref(), Some("user"));
+}
+
+#[test]
+fn an_android_library_is_fetched_as_an_aar() {
+    let repo = Repository::maven_central();
+
+    assert_eq!(
+        repo.artifact_url("androidx.appcompat", "appcompat", "1.7.0", AAR_PACKAGING),
+        format!("{MAVEN_CENTRAL_URL}/androidx/appcompat/appcompat/1.7.0/appcompat-1.7.0.aar"),
+        "asking for a jar would 404 on every Android library"
+    );
+}
+
+#[test]
+fn the_jar_url_is_the_artifact_url_under_jar_packaging() {
+    let repo = Repository::google();
+
+    assert_eq!(
+        repo.jar_url("com.google.guava", "guava", "33.0.0", None),
+        repo.artifact_url("com.google.guava", "guava", "33.0.0", JAR_PACKAGING),
+        "one naming rule serves both, so a cache lookup cannot spell a filename \
+         differently from the download that stored it"
+    );
+}
+
+#[test]
+fn a_filename_carries_the_classifier_before_the_extension() {
+    assert_eq!(
+        repository::filename("guava", "33.0.0", Some("sources"), JAR_PACKAGING),
+        "guava-33.0.0-sources.jar"
+    );
+    assert_eq!(
+        repository::filename("appcompat", "1.7.0", None, AAR_PACKAGING),
+        "appcompat-1.7.0.aar"
+    );
 }

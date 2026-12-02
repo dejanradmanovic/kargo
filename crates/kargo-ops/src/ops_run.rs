@@ -362,15 +362,10 @@ mod tests {
                 },
                 java_target: "21".to_string(),
                 android_sdk: None,
+                android_platform: None,
                 xcode: None,
             },
-            classpath: Classpath {
-                compile_jars: Vec::new(),
-                test_jars: Vec::new(),
-                processor_jars: Vec::new(),
-                ksp_jars: Vec::new(),
-                kapt_jars: Vec::new(),
-            },
+            classpath: Classpath::default(),
             discovered: DiscoveredSources {
                 main_sources: Vec::new(),
                 test_sources: Vec::new(),

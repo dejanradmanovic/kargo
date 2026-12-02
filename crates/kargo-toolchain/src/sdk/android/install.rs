@@ -1,4 +1,4 @@
-//! Android SDK discovery, installation, and component management.
+//! Putting an Android SDK and its components on the machine.
 
 use std::fs;
 use std::io::IsTerminal;
@@ -7,90 +7,11 @@ use std::process::Command;
 
 use dialoguer::Select;
 use kargo_util::errors::KargoError;
-
-use crate::download;
 use kargo_util::ui;
 
-/// Android build-tools revision installed alongside the compile-sdk platform.
-///
-/// Kept in step with `kargo_core::defaults::DEFAULT_ANDROID_COMPILE_SDK`
-/// (kargo-toolchain does not depend on kargo-core, so the value is mirrored
-/// here rather than imported).
-pub const DEFAULT_BUILD_TOOLS_VERSION: &str = "36.1.0";
+use crate::download;
 
-/// Information about a discovered Android SDK.
-#[derive(Debug, Clone)]
-pub struct AndroidSdkInfo {
-    /// The SDK root, which is what `ANDROID_HOME` points at.
-    pub home: PathBuf,
-    /// Whether `cmdline-tools/latest` is there. Without it nothing further
-    /// can be installed, so an SDK missing them needs manual setup.
-    pub has_cmdline_tools: bool,
-    /// The API levels installed, e.g. `[34, 35]`. A build needs the one its
-    /// `compile-sdk` names.
-    pub installed_platforms: Vec<u32>,
-    /// The build-tools versions installed, which supply `aapt2` and `d8`.
-    pub installed_build_tools: Vec<String>,
-}
-
-/// Root for Kargo-managed Android SDK.
-pub fn managed_android_sdk_dir() -> PathBuf {
-    kargo_util::dirs_path().join("android-sdk")
-}
-
-/// Discover an installed Android SDK and inventory its components.
-pub fn discover_android_sdk() -> Option<AndroidSdkInfo> {
-    let candidates: Vec<PathBuf> = [
-        std::env::var("ANDROID_HOME").ok().map(PathBuf::from),
-        std::env::var("ANDROID_SDK_ROOT").ok().map(PathBuf::from),
-        Some(managed_android_sdk_dir()),
-        dirs_home().map(|h| h.join("Android/Sdk")),
-        dirs_home().map(|h| h.join("Library/Android/sdk")),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-
-    for dir in candidates {
-        if dir.is_dir() {
-            return Some(inventory_android_sdk(&dir));
-        }
-    }
-    None
-}
-
-fn inventory_android_sdk(home: &Path) -> AndroidSdkInfo {
-    let has_cmdline = home.join("cmdline-tools").is_dir();
-
-    let mut installed_platforms: Vec<u32> = fs::read_dir(home.join("platforms"))
-        .into_iter()
-        .flatten()
-        .filter_map(|e| {
-            let name = e.ok()?.file_name().to_string_lossy().to_string();
-            name.strip_prefix("android-")?.parse().ok()
-        })
-        .collect();
-    installed_platforms.sort();
-
-    let mut installed_build_tools: Vec<String> = fs::read_dir(home.join("build-tools"))
-        .into_iter()
-        .flatten()
-        .filter_map(|e| Some(e.ok()?.file_name().to_string_lossy().to_string()))
-        .collect();
-    installed_build_tools.sort();
-
-    AndroidSdkInfo {
-        home: home.to_path_buf(),
-        has_cmdline_tools: has_cmdline,
-        installed_platforms,
-        installed_build_tools,
-    }
-}
-
-/// Check if the Android SDK has the required compile-sdk platform installed.
-pub fn has_platform(info: &AndroidSdkInfo, compile_sdk: u32) -> bool {
-    info.installed_platforms.contains(&compile_sdk)
-}
+use super::{inventory, managed_android_sdk_dir, AndroidSdkInfo, DEFAULT_BUILD_TOOLS_VERSION};
 
 /// Ensure the required compile-sdk platform (and build-tools) are installed.
 ///
@@ -231,7 +152,7 @@ pub async fn install_android_sdk_from(cmdline_url: &str, compile_sdk: u32) -> mi
     install_packages(&sdk_home, compile_sdk)?;
 
     ui::status("Installed", &format!("Android SDK at {}", sdk_home.display()));
-    Ok(inventory_android_sdk(&sdk_home))
+    Ok(inventory(&sdk_home))
 }
 
 async fn unpack_cmdline_tools(cmdline_url: &str, sdk_home: &Path) -> miette::Result<()> {
@@ -241,7 +162,7 @@ async fn unpack_cmdline_tools(cmdline_url: &str, sdk_home: &Path) -> miette::Res
 
     let dest = sdk_home.join("cmdline-tools").join("latest");
     kargo_util::fs::ensure_dir(&dest).map_err(KargoError::Io)?;
-    super::extract_zip_to(&zip_path, &dest)?;
+    crate::sdk::extract_zip_to(&zip_path, &dest)?;
     flatten_wrapper_dir(&dest)
 }
 
@@ -378,109 +299,10 @@ fn android_sdk_instructions(compile_sdk: u32) -> Vec<String> {
     ]
 }
 
-fn dirs_home() -> Option<PathBuf> {
-    std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .ok()
-        .map(PathBuf::from)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Build an SDK fixture tree: platform directories, build-tools
-    /// directories, and optionally `cmdline-tools`.
-    fn sdk_tree(home: &Path, platforms: &[&str], build_tools: &[&str], cmdline: bool) {
-        for p in platforms {
-            fs::create_dir_all(home.join("platforms").join(p)).expect("writable");
-        }
-        for b in build_tools {
-            fs::create_dir_all(home.join("build-tools").join(b)).expect("writable");
-        }
-        if cmdline {
-            fs::create_dir_all(home.join("cmdline-tools").join("latest")).expect("writable");
-        }
-    }
-
-    #[test]
-    fn the_inventory_reads_platforms_and_build_tools_off_disk() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        sdk_tree(tmp.path(), &["android-34", "android-35"], &["34.0.0", "35.0.0"], true);
-
-        let info = inventory_android_sdk(tmp.path());
-
-        assert_eq!(info.home, tmp.path());
-        assert_eq!(info.installed_platforms, vec![34, 35]);
-        assert_eq!(
-            info.installed_build_tools,
-            vec!["34.0.0".to_string(), "35.0.0".to_string()]
-        );
-        assert!(info.has_cmdline_tools);
-    }
-
-    #[test]
-    fn the_inventory_sorts_platforms_numerically() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        // Directory order is arbitrary, and `android-9` sorts after `android-35`
-        // as a string, so only a numeric sort gives a usable list.
-        sdk_tree(tmp.path(), &["android-35", "android-9", "android-34"], &[], false);
-
-        let info = inventory_android_sdk(tmp.path());
-
-        assert_eq!(
-            info.installed_platforms,
-            vec![9, 34, 35],
-            "`has_platform` and the summary both read this list"
-        );
-    }
-
-    #[test]
-    fn the_inventory_ignores_directories_that_are_not_platforms() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        sdk_tree(
-            tmp.path(),
-            &["android-35", "android-UpsideDownCake", "sources", "android-"],
-            &[],
-            false,
-        );
-
-        let info = inventory_android_sdk(tmp.path());
-
-        assert_eq!(
-            info.installed_platforms,
-            vec![35],
-            "a preview platform has no numeric level, and `sources` is not a \
-             platform at all"
-        );
-    }
-
-    #[test]
-    fn an_sdk_with_no_components_inventories_as_empty() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-
-        let info = inventory_android_sdk(tmp.path());
-
-        assert!(
-            info.installed_platforms.is_empty() && info.installed_build_tools.is_empty(),
-            "an unreadable platforms/ directory is an empty inventory, not a failure"
-        );
-        assert!(
-            !info.has_cmdline_tools,
-            "without cmdline-tools there is no sdkmanager to install with"
-        );
-    }
-
-    #[test]
-    fn cmdline_tools_are_detected_on_their_own() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        sdk_tree(tmp.path(), &[], &[], true);
-
-        assert!(
-            inventory_android_sdk(tmp.path()).has_cmdline_tools,
-            "a freshly unpacked cmdline-tools has no platforms yet"
-        );
-    }
+    use std::path::Path;
 
     #[test]
     fn the_sdkmanager_sits_under_cmdline_tools_latest_bin() {

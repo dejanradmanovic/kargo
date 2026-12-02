@@ -15,7 +15,11 @@ min-sdk = {{android_min_sdk}}
 target-sdk = {{android_target_sdk}}
 compile-sdk = {{android_compile_sdk}}
 
+[repositories]
+google = "https://maven.google.com"
+
 [dependencies]
+appcompat = "androidx.appcompat:appcompat:{{androidx_appcompat_version}}"
 
 [dev-dependencies]
 """

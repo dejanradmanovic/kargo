@@ -56,6 +56,7 @@ pub fn resolution_to_lockfile_packages(
                 source: sources.get(&coord_key).cloned(),
                 checksum: checksums.get(&coord_key).cloned(),
                 targets: vec![],
+                packaging: Some(a.packaging.clone()).filter(|p| p != kargo_core::dependency::JAR_PACKAGING),
                 dependencies: a
                     .dependencies
                     .iter()
@@ -107,6 +108,7 @@ mod tests {
             source: source.map(str::to_string),
             scope: Some(scope.into()),
             targets: vec![],
+            packaging: None,
             dependencies: vec![],
         }
     }
@@ -122,6 +124,7 @@ mod tests {
                     artifact: (*name).into(),
                     version: "1.0.0".into(),
                     scope: (*scope).into(),
+                    packaging: kargo_core::dependency::JAR_PACKAGING.to_string(),
                     source: String::new(),
                     checksum: None,
                     dependencies: vec![],

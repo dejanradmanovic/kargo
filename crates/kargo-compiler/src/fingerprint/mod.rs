@@ -157,14 +157,14 @@ fn hash_settings(hasher: &mut Sha256, unit: &CompilationUnit, kotlin_version: &s
 
 fn classpath_entry(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_string_lossy().to_string();
-    // A resolved JAR carries its version in its name, so the name stands in
-    // for the bytes. A directory is named by a constant this build wrote, so
-    // only its contents identify it -- the test unit compiles against
-    // `classes` by directory.
+    // A directory is named by a constant this build wrote, so only its
+    // contents identify it.
     if path.is_dir() {
         return Some(format!("{name}:{}", digest::tree(path)));
     }
-    Some(name)
+    // Every API level publishes one `android.jar`, under `android-<level>`.
+    let parent = path.parent().and_then(Path::file_name)?.to_string_lossy().to_string();
+    Some(format!("{parent}/{name}"))
 }
 
 fn hash_processor_jars(hasher: &mut Sha256, unit: &CompilationUnit) {

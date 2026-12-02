@@ -71,6 +71,7 @@ fn locking(group: &str, artifact: &str, version: &str) -> Lockfile {
             source: None,
             scope: None,
             targets: Vec::new(),
+            packaging: None,
             dependencies: Vec::new(),
         }],
     }

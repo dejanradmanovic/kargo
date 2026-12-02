@@ -44,6 +44,8 @@ pub struct ResolvedArtifact {
     pub version: String,
     /// `compile`, `test`, `ksp` or `kapt`: which classpaths it belongs on.
     pub scope: String,
+    /// Packaging to record in the lockfile.
+    pub packaging: String,
     /// URL of the repository it was found in, if that is known.
     ///
     /// Resolution does not know: a POM may have come from the cache, and the
@@ -107,6 +109,7 @@ pub async fn resolve(request: &Request<'_>) -> miette::Result<ResolutionResult> 
         artifact: manifest.package.name.clone(),
         version: manifest.package.version.clone(),
         scope: "compile".to_string(),
+        packaging: kargo_maven::repository::JAR_PACKAGING.to_string(),
     };
 
     let mut walk = walk::Walk::new(
@@ -297,6 +300,7 @@ fn build_artifact_list(graph: &Graph) -> Vec<ResolvedArtifact> {
             artifact: node.artifact.clone(),
             version: node.version.clone(),
             scope: node.scope.clone(),
+            packaging: node.packaging.clone(),
             source: String::new(),
             checksum: None,
             dependencies: deps,
@@ -361,6 +365,7 @@ kotlin = "2.3.0"
                 source: None,
                 scope: None,
                 targets: vec![],
+                packaging: None,
                 dependencies: vec![],
             }],
         };
@@ -392,6 +397,7 @@ kotlin = "2.3.0"
             source: None,
             scope: None,
             targets: vec![],
+            packaging: None,
             dependencies: deps
                 .iter()
                 .map(|(g, a, v)| kargo_core::lockfile::LockedDependencyRef {

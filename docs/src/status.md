@@ -56,7 +56,7 @@ Last reviewed against the source tree at version **0.2.0**.
 | [KAPT annotation processing](guide/manifest.md#annotation-processing) | 🟢 | Stubs, `[kapt-options]`, and processor-named errors all work, and KAPT runs alongside KSP in one build. Every pass is a full pass — no incremental processing — and javac options have no manifest key. |
 | [`--timings`](reference/commands.md#kargo-build) | 🟢 | Text output. The HTML timeline is planned. |
 | [JVM target](reference/targets.md#jvm) | 🟢 | |
-| [Android JVM target](reference/targets.md#android) | 🟡 | Compiles as a JVM target; no resource or manifest merging. |
+| [Android JVM target](reference/targets.md#android) | 🟡 | Compiles against `android.jar` and `.aar` dependencies; no resource or manifest merging. |
 | [JS target](reference/targets.md#javascript) | 🟡 | Compiler backend exists; not reachable from a multi-target build yet. |
 | [Native targets](reference/targets.md#native) | 🟡 | Compiler backend exists; not reachable from a multi-target build yet. |
 | [WebAssembly targets](reference/targets.md#webassembly) | ⚪ | |

@@ -3,6 +3,23 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Maven's default `<packaging>`.
+pub const JAR_PACKAGING: &str = "jar";
+
+/// The `<packaging>` an Android library declares.
+pub const AAR_PACKAGING: &str = "aar";
+
+/// The packaging a coordinate's file is published under.
+///
+/// Not always the declared `<packaging>`: `bundle`, `maven-plugin` and `ejb`
+/// all publish a jar, and asking for `guava-33.0.0-jre.bundle` gets a 404.
+pub fn artifact_packaging(declared: &str) -> &'static str {
+    match declared {
+        AAR_PACKAGING => AAR_PACKAGING,
+        _ => JAR_PACKAGING,
+    }
+}
+
 /// A dependency specification in Kargo.toml.
 ///
 /// Supports both shorthand (`"group:artifact:version"`) and detailed forms.

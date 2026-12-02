@@ -175,6 +175,15 @@ fn new_android_project() {
         !manifest.contains("[targets.jvm]"),
         "android-only should not have jvm target"
     );
+
+    assert!(
+        manifest.contains("androidx.appcompat:appcompat:"),
+        "the scaffolded activity's own superclass is undeclared:\n{manifest}"
+    );
+    assert!(
+        manifest.contains("https://maven.google.com"),
+        "AndroidX is published only to Google's Maven, not to Central:\n{manifest}"
+    );
 }
 
 #[test]

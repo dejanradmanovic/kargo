@@ -260,6 +260,16 @@ impl Range {
         }
     }
 
+    /// The one version this range admits, when it admits exactly one.
+    ///
+    /// `None` for a wider range, which needs a version listing resolution does
+    /// not fetch.
+    pub fn pinned(&self) -> Option<&str> {
+        let (lower, upper) = (self.lower.as_ref()?, self.upper.as_ref()?);
+        let pinned = lower.inclusive && upper.inclusive && lower.version == upper.version;
+        pinned.then_some(lower.version.original.as_str())
+    }
+
     /// Check if a version satisfies this range.
     pub fn contains(&self, version: &Version) -> bool {
         if let Some(ref lower) = self.lower {

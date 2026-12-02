@@ -53,6 +53,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: scripts/check-banner-comments.sh
 
+      - name: Check the comment budget
+        if: ${{ !cancelled() }}
+        run: scripts/check-comment-budget.sh
+
       - name: Check for issue references in comments
         if: ${{ !cancelled() }}
         run: scripts/check-issue-references.sh

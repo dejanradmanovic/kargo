@@ -1269,6 +1269,7 @@ dependencies = [
  "tokio",
  "tracing",
  "wiremock",
+ "zip",
 ]
 
 [[package]]

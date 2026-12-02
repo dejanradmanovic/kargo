@@ -119,6 +119,9 @@ versions are immutable. See [Publishing](../guide/publishing.md).
 Each omission trades expressiveness for a build that produces the same output
 tomorrow as it does today.
 
+A range naming exactly one version — `[2.6.1]` — is resolved, since it is an
+exact version. A wider range is not.
+
 ## Next
 
 - [Dependency Resolution](resolution.md)

@@ -392,6 +392,7 @@ mod tests {
                 },
                 java_target: "21".to_string(),
                 android_sdk: None,
+                android_platform: None,
                 xcode: None,
                 toolchain: toolchain.clone(),
             };
@@ -420,13 +421,7 @@ mod tests {
                 classes_dir,
                 resources_dir,
                 generated_dir,
-                classpath: Classpath {
-                    compile_jars: vec![],
-                    test_jars: vec![],
-                    processor_jars: vec![],
-                    ksp_jars: vec![],
-                    kapt_jars: vec![],
-                },
+                classpath: Classpath::default(),
                 env,
                 discovered: DiscoveredSources {
                     main_sources: vec![],

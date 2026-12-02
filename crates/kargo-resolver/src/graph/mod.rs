@@ -20,6 +20,8 @@ pub struct ResolvedNode {
     pub version: String,
     /// The scope the node was resolved in: `compile`, `test`, `ksp` or `kapt`.
     pub scope: String,
+    /// What the coordinate publishes.
+    pub packaging: String,
 }
 
 impl ResolvedNode {

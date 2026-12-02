@@ -120,6 +120,19 @@ impl Pom {
             .or(self.parent.as_ref().map(|p| p.group_id.as_str()))
     }
 
+    /// What this artifact publishes: for example `jar`, `aar` or `pom`.
+    ///
+    /// The declared word, not the file extension: put it through
+    /// [`artifact_packaging`](kargo_core::dependency::artifact_packaging) to
+    /// decide which file to fetch. Not inherited from the parent, as in Maven.
+    pub fn packaging(&self) -> &str {
+        self.packaging
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .unwrap_or(crate::repository::JAR_PACKAGING)
+    }
+
     /// Effective version (falls back to parent).
     pub fn effective_version(&self) -> Option<&str> {
         self.version

@@ -34,6 +34,7 @@ fn locked(group: &str, name: &str, scope: &str) -> kargo_core::lockfile::LockedP
         source: None,
         scope: Some(scope.to_string()),
         targets: Vec::new(),
+        packaging: None,
         dependencies: Vec::new(),
     }
 }

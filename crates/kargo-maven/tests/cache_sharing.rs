@@ -7,6 +7,7 @@
 
 use std::collections::HashSet;
 
+use kargo_core::dependency::AAR_PACKAGING;
 use kargo_maven::cache::{self, LocalCache};
 
 const GROUP: &str = "io.ktor";
@@ -77,6 +78,39 @@ fn the_store_is_machine_wide_and_a_project_is_only_an_overlay() {
         second.has_artifact(GROUP, ARTIFACT, VERSION),
         "and the jar another checkout is reading is still there"
     );
+
+    an_overlaid_aar_is_expanded_into_the_store(&vendored);
+}
+
+fn an_overlaid_aar_is_expanded_into_the_store(vendored: &std::path::Path) {
+    LocalCache::new(vendored)
+        .put_artifact("androidx.appcompat", "appcompat", "1.7.0", AAR_PACKAGING, &aar_bytes())
+        .expect("the project directory is writable");
+
+    let expanded = LocalCache::shared(vendored)
+        .unpack_aar("androidx.appcompat", "appcompat", "1.7.0")
+        .expect("the overlay's archive unpacks")
+        .expect("the archive is in the overlay");
+
+    assert!(
+        expanded.root.starts_with(cache::shared_store()),
+        "the expansion must land in the store, not in the directory a lookup \
+         promised not to write to: {}",
+        expanded.root.display()
+    );
+    assert!(
+        expanded.classes.is_some(),
+        "and it holds the classes.jar a compile classpath needs"
+    );
+}
+
+fn aar_bytes() -> Vec<u8> {
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    writer
+        .start_file("classes.jar", zip::write::SimpleFileOptions::default())
+        .expect("an entry");
+    std::io::Write::write_all(&mut writer, b"not really a jar").expect("the entry is writable");
+    writer.finish().expect("the archive closes").into_inner()
 }
 
 /// An artifact arrives whole or not at all.

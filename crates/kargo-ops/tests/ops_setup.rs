@@ -30,6 +30,7 @@ fn preflight_result() -> PreflightResult {
         },
         java_target: "21".to_string(),
         android_sdk: None,
+        android_platform: None,
         xcode: None,
     }
 }

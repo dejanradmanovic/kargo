@@ -32,6 +32,7 @@ fn artifact(group: &str, name: &str, version: &str) -> ResolvedArtifact {
         artifact: name.into(),
         version: version.into(),
         scope: "compile".into(),
+        packaging: kargo_core::dependency::JAR_PACKAGING.to_string(),
         source: "central".into(),
         checksum: None,
         dependencies: vec![],
@@ -59,6 +60,7 @@ fn locked(group: &str, name: &str, version: &str, checksum: Option<&str>) -> Loc
         source: None,
         scope: None,
         targets: vec![],
+        packaging: None,
         dependencies: vec![],
     }
 }
@@ -312,5 +314,31 @@ fn resolution_version_requests_are_not_needed_to_build_lock_packages() {
     assert_eq!(
         packages[0].version, "2.0.0",
         "only the resolved version reaches the lockfile"
+    );
+}
+
+#[test]
+fn resolution_to_lockfile_packages_records_only_a_non_jar_packaging() {
+    let mut appcompat = artifact("androidx.appcompat", "appcompat", "1.7.0");
+    appcompat.packaging = kargo_core::dependency::AAR_PACKAGING.to_string();
+    let result = resolution(vec![appcompat, artifact("com.google.guava", "guava", "33.0.0")]);
+
+    let packages = resolution_to_lockfile_packages(&result, &HashMap::new(), &HashMap::new());
+    let packaging = |name: &str| {
+        packages
+            .iter()
+            .find(|p| p.artifact == name)
+            .and_then(|p| p.packaging.clone())
+    };
+
+    assert_eq!(
+        packaging("appcompat").as_deref(),
+        Some("aar"),
+        "without it a build would ask the repository for a jar that does not exist"
+    );
+    assert_eq!(
+        packaging("guava"),
+        None,
+        "a jar entry stays the line it has always been"
     );
 }

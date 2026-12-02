@@ -13,6 +13,7 @@ fn round_trip_serialize_deserialize() {
             source: Some("maven".to_string()),
             scope: None,
             targets: vec![],
+            packaging: None,
             dependencies: vec![LockedDependencyRef {
                 name: "annotations".to_string(),
                 group: "org.jetbrains".to_string(),
@@ -55,6 +56,7 @@ fn generate_sorted_lockfile() {
             source: None,
             checksum: None,
             targets: vec![],
+            packaging: None,
             dependencies: vec![],
         },
         ResolvedPackageInfo {
@@ -65,6 +67,7 @@ fn generate_sorted_lockfile() {
             source: None,
             checksum: None,
             targets: vec![],
+            packaging: None,
             dependencies: vec![("org.z".into(), "z-lib".into(), "1.0".into())],
         },
     ];
@@ -89,6 +92,7 @@ fn generate_round_trips_through_toml() {
         source: Some("https://repo.maven.apache.org/maven2".to_string()),
         checksum: Some("abc123".to_string()),
         targets: vec!["jvm".to_string()],
+        packaging: None,
         dependencies: vec![],
     }]);
 
@@ -109,6 +113,7 @@ fn is_up_to_date_check() {
             source: None,
             scope: None,
             targets: vec![],
+            packaging: None,
             dependencies: vec![],
         }],
     };
@@ -128,6 +133,7 @@ fn locked_version_lookup() {
             source: None,
             scope: None,
             targets: vec![],
+            packaging: None,
             dependencies: vec![],
         }],
     };
@@ -151,6 +157,7 @@ fn a_lockfile_written_to_disk_reads_back_identically() {
             source: Some("https://repo.maven.apache.org/maven2".into()),
             scope: Some("compile".into()),
             targets: vec![],
+            packaging: None,
             dependencies: vec![],
         }],
     };
@@ -244,6 +251,7 @@ fn serializing_round_trips_through_a_string() {
             source: None,
             scope: None,
             targets: vec!["jvm".into()],
+            packaging: None,
             dependencies: vec![],
         }],
     };
@@ -278,6 +286,7 @@ fn a_populated_lockfile_reports_its_package_count() {
                 source: None,
                 scope: None,
                 targets: vec![],
+                packaging: None,
                 dependencies: vec![],
             },
             LockedPackage {
@@ -288,6 +297,7 @@ fn a_populated_lockfile_reports_its_package_count() {
                 source: None,
                 scope: None,
                 targets: vec![],
+                packaging: None,
                 dependencies: vec![],
             },
         ],
@@ -307,6 +317,7 @@ fn scoped(name: &str, scope: Option<&str>) -> LockedPackage {
         source: None,
         scope: scope.map(str::to_string),
         targets: vec![],
+        packaging: None,
         dependencies: vec![],
     }
 }
@@ -352,4 +363,52 @@ fn every_resolution_scope_is_a_dependency() {
         );
         assert!(!lockfile.package[0].is_tool(), "{scope:?} is not a tool jar");
     }
+}
+
+#[test]
+fn a_jar_entry_writes_no_packaging_line() {
+    let lockfile = Lockfile {
+        package: vec![scoped("lib", Some("compile"))],
+    };
+
+    let text = lockfile.to_string_pretty().expect("the lockfile serializes");
+
+    assert!(
+        !text.contains("packaging"),
+        "a jar is what an absent field means, so recording it would churn every \
+         lockfile already committed:\n{text}"
+    );
+    assert_eq!(
+        lockfile.package[0].packaging(),
+        "jar",
+        "and a reader still gets an answer"
+    );
+}
+
+#[test]
+fn an_aar_entry_round_trips_its_packaging() {
+    let mut appcompat = scoped("appcompat", Some("compile"));
+    appcompat.packaging = Some("aar".into());
+    let lockfile = Lockfile {
+        package: vec![appcompat],
+    };
+
+    let text = lockfile.to_string_pretty().expect("the lockfile serializes");
+    let parsed: Lockfile = toml::from_str(&text).expect("and parses back");
+
+    assert_eq!(
+        parsed.package[0].packaging(),
+        "aar",
+        "the field decides which file a build fetches and what it puts on the \
+         classpath, so it has to survive the file:\n{text}"
+    );
+}
+
+#[test]
+fn a_lockfile_without_the_field_still_parses() {
+    let text = "[[package]]\nname = \"lib\"\ngroup = \"com.example\"\nversion = \"1.0.0\"\n";
+
+    let parsed: Lockfile = toml::from_str(text).expect("an older lockfile is still a lockfile");
+
+    assert_eq!(parsed.package[0].packaging(), "jar");
 }

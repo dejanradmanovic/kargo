@@ -22,7 +22,12 @@ fn cached_checksums(result: &resolver::ResolutionResult, cache: &LocalCache) -> 
         .iter()
         .filter_map(|artifact| {
             cache
-                .get_jar(&artifact.group, &artifact.artifact, &artifact.version, None)
+                .get_artifact(
+                    &artifact.group,
+                    &artifact.artifact,
+                    &artifact.version,
+                    &artifact.packaging,
+                )
                 .map(|jar_path| {
                     let key = format!("{}:{}:{}", artifact.group, artifact.artifact, artifact.version);
                     (key, jar_path)

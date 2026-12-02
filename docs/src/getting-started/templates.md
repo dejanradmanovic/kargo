@@ -151,13 +151,16 @@ src/
 └── test/kotlin/
 ```
 
+The template declares `androidx.appcompat:appcompat` and Google's Maven
+repository, which is where AndroidX is published.
+
 Kargo locates your Android SDK through `ANDROID_HOME`, `ANDROID_SDK_ROOT`, or
 `ANDROID_SDK` in [`.kargo.env`](../guide/secrets.md), and installs the platform for
 `compile-sdk` if it is missing.
 
-> **Status:** 🟡 The Android target compiles Kotlin as a JVM target today.
-> Resource compilation, manifest merging, and APK or AAB packaging are
-> [planned](../status.md).
+> **Status:** 🟡 The Android target compiles Kotlin against the Android SDK and
+> `.aar` dependencies. Resource compilation, manifest merging, and APK or AAB
+> packaging are [planned](../status.md).
 
 ## Choosing between them
 

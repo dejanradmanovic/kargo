@@ -28,6 +28,8 @@ pub struct PreflightResult {
     pub java_target: String,
     /// Present only when a target needs it.
     pub android_sdk: Option<sdk::AndroidSdkInfo>,
+    /// The `compile-sdk` platform.
+    pub android_platform: Option<sdk::Platform>,
     /// Present only when an Apple target needs it.
     pub xcode: Option<sdk::XcodeInfo>,
 }
@@ -50,17 +52,22 @@ pub async fn preflight(project_dir: &Path) -> miette::Result<PreflightResult> {
     let java_target = declared_java_target(&manifest);
     let required: u32 = java_target.parse().unwrap_or(21);
 
+    let toolchain = require_toolchain(&manifest, &config).await?;
+    let jdk = require_jdk(
+        sdk::discover_jdk_for_target(configured_jdk, required),
+        configured_jdk,
+        java_target,
+    )?;
+    let android = match manifest.targets.get("android") {
+        Some(target) => Some(require_android(sdk::discover_android_sdk(), target.compile_sdk)?),
+        None => None,
+    };
+
     Ok(PreflightResult {
-        toolchain: require_toolchain(&manifest, &config).await?,
-        jdk: require_jdk(
-            sdk::discover_jdk_for_target(configured_jdk, required),
-            configured_jdk,
-            java_target,
-        )?,
-        android_sdk: match manifest.targets.get("android") {
-            Some(target) => Some(require_android_sdk(sdk::discover_android_sdk(), target.compile_sdk)?),
-            None => None,
-        },
+        toolchain,
+        jdk,
+        android_platform: android.as_ref().map(|(_, platform)| platform.clone()),
+        android_sdk: android.map(|(info, _)| info),
         xcode: match wants_apple(&manifest) {
             true => Some(require_xcode(sdk::discover_xcode())?),
             false => None,
@@ -131,10 +138,10 @@ fn missing_jdk(any: Option<&sdk::JdkInfo>, java_target: &str) -> KargoError {
     }
 }
 
-fn require_android_sdk(
+fn require_android(
     discovered: Option<sdk::AndroidSdkInfo>,
     declared_compile_sdk: Option<u32>,
-) -> miette::Result<sdk::AndroidSdkInfo> {
+) -> miette::Result<(sdk::AndroidSdkInfo, sdk::Platform)> {
     let compile_sdk = declared_compile_sdk.unwrap_or(DEFAULT_ANDROID_COMPILE_SDK);
 
     let info = discovered.ok_or_else(|| KargoError::Toolchain {
@@ -147,7 +154,8 @@ fn require_android_sdk(
     if !sdk::has_platform(&info, compile_sdk) {
         sdk::ensure_android_components(&info, compile_sdk)?;
     }
-    Ok(info)
+    let platform = sdk::require_platform(&info, compile_sdk)?;
+    Ok((info, platform))
 }
 
 fn require_xcode(discovered: Option<sdk::XcodeInfo>) -> miette::Result<sdk::XcodeInfo> {
@@ -199,6 +207,14 @@ pub fn preflight_summary_lines(result: &PreflightResult) -> Vec<String> {
         lines.push(format!(
             "Android SDK at {} (platforms: {platforms})",
             android.home.display()
+        ));
+    }
+
+    if let Some(ref platform) = result.android_platform {
+        lines.push(format!(
+            "Android platform android-{} at {}",
+            platform.api,
+            platform.jar.display()
         ));
     }
 
@@ -357,7 +373,7 @@ mod tests {
 
     #[test]
     fn a_missing_android_sdk_names_the_compile_sdk_it_was_needed_for() {
-        let err = require_android_sdk(None, Some(33)).expect_err("an android target cannot build without the SDK");
+        let err = require_android(None, Some(33)).expect_err("an android target cannot build without the SDK");
         let message = err.to_string();
 
         assert!(
@@ -370,18 +386,57 @@ mod tests {
         );
     }
 
+    /// An SDK tree with one platform's `android.jar` in it, which is the only
+    /// part of a platform that preflight insists on.
+    fn android_sdk_with(home: &Path, platforms: &[u32]) -> sdk::AndroidSdkInfo {
+        for level in platforms {
+            write(&sdk::platform_jar(home, *level), b"not really a jar");
+        }
+        sdk::AndroidSdkInfo {
+            home: home.to_path_buf(),
+            has_cmdline_tools: true,
+            installed_platforms: platforms.to_vec(),
+            installed_build_tools: vec!["34.0.0".to_string()],
+        }
+    }
+
     #[test]
     fn an_android_sdk_with_the_platform_already_there_is_used_as_is() {
-        let installed = sdk::AndroidSdkInfo {
-            home: PathBuf::from("/opt/android"),
-            has_cmdline_tools: true,
-            installed_platforms: vec![34],
-            installed_build_tools: vec!["34.0.0".to_string()],
-        };
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let installed = android_sdk_with(tmp.path(), &[34]);
 
-        let info = require_android_sdk(Some(installed), Some(34)).expect("the platform is installed");
+        let (info, platform) = require_android(Some(installed), Some(34)).expect("the platform is installed");
 
-        assert_eq!(info.home, PathBuf::from("/opt/android"));
+        assert_eq!(info.home, tmp.path());
+        assert_eq!(
+            (platform.api, platform.jar),
+            (34, sdk::platform_jar(tmp.path(), 34)),
+            "the build compiles against this jar, so preflight is where it is resolved"
+        );
+    }
+
+    /// The failure the ticket is about: without `android.jar` every
+    /// `android.*` import is unresolved, and a hundred such diagnostics do not
+    /// say which platform is missing.
+    #[test]
+    fn an_sdk_without_the_platform_jar_fails_before_the_compiler_runs() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let mut installed = android_sdk_with(tmp.path(), &[34]);
+        // The directory listing claims 36; only 34 has a jar behind it.
+        installed.installed_platforms.push(36);
+
+        let message = require_android(Some(installed), Some(36))
+            .expect_err("a platform with no android.jar cannot be compiled against")
+            .to_string();
+
+        assert!(
+            message.contains("android.jar for compile-sdk 36"),
+            "the message has to name the platform that is missing: {message}"
+        );
+        assert!(
+            message.contains("kargo toolchain install --android 36"),
+            "the next step is a command, so the error gives it: {message}"
+        );
     }
 
     #[test]

@@ -12,7 +12,7 @@ use kargo_core::dependency::MavenCoordinate;
 use kargo_maven::cache::LocalCache;
 use kargo_maven::pom::effective::Source;
 use kargo_maven::pom::{Dependency, Pom};
-use kargo_maven::repository::Repository;
+use kargo_maven::repository::{self, Repository};
 use reqwest::Client;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -37,6 +37,12 @@ const MAX_CONCURRENT_FETCHES: usize = 8;
 // Deliberately not `org.jetbrains.kotlinx`: coroutines and serialization are
 // released on their own schedule and must keep their own versions.
 const KOTLIN_RELEASE_GROUP: &str = "org.jetbrains.kotlin";
+
+fn resolve_hard_pin(declared: &str) -> String {
+    crate::version::Range::parse(declared)
+        .and_then(|range| range.pinned().map(ToString::to_string))
+        .unwrap_or_else(|| declared.to_string())
+}
 
 /// Where POMs come from, and the limit on asking for them at once.
 pub(super) struct Repos<'a> {
@@ -196,6 +202,7 @@ impl<'a> Walk<'a> {
             artifact: entry.artifact.clone(),
             version: entry.version.clone(),
             scope: entry.scope.clone(),
+            packaging: self.packaging_of(&entry),
         });
         self.link(&entry, node);
 
@@ -213,6 +220,14 @@ impl<'a> Walk<'a> {
                 self.queue.push_back(child);
             }
         }
+    }
+
+    fn packaging_of(&self, entry: &QueueEntry) -> String {
+        let declared = self
+            .poms
+            .get(&entry.coord_key())
+            .map_or(repository::JAR_PACKAGING, Pom::packaging);
+        kargo_core::dependency::artifact_packaging(declared).to_string()
     }
 
     // The override is what `kargo tree --conflicts` exists to print, and it
@@ -322,6 +337,7 @@ impl<'a> Walk<'a> {
         if declared.is_empty() {
             return None;
         }
+        let declared = resolve_hard_pin(&declared);
 
         let dep_key = format!("{}:{}", dep.group_id, dep.artifact_id);
         let (resolved, overridden) = self.answer(&dep_key, &dep.group_id, &declared);

@@ -36,3 +36,23 @@ fn maven_coordinate_display_roundtrip() {
 fn dependency_scope_default_is_compile() {
     assert_eq!(dependency::Scope::default(), dependency::Scope::Compile);
 }
+
+#[test]
+fn a_packaging_that_is_really_a_jar_resolves_to_jar() {
+    for declared in ["jar", "bundle", "maven-plugin", "ejb", "eclipse-plugin", "pom", ""] {
+        assert_eq!(
+            dependency::artifact_packaging(declared),
+            "jar",
+            "`{declared}` names a jar, so that is the file to fetch"
+        );
+    }
+}
+
+#[test]
+fn an_android_library_keeps_its_own_packaging() {
+    assert_eq!(
+        dependency::artifact_packaging("aar"),
+        "aar",
+        "the one packaging Kargo fetches and unpacks differently"
+    );
+}

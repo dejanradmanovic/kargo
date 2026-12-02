@@ -68,8 +68,21 @@ java-target = "17"
 `[toolchain]`, `ANDROID_SDK` in `.kargo.env`, `ANDROID_HOME`, or
 `ANDROID_SDK_ROOT`, and installs the required platform if missing.
 
-> **Status:** 🟡 Compiles Kotlin as a JVM target. Resource compilation, manifest
-> merging, and APK or AAB packaging are planned.
+`android.*` resolves against the `compile-sdk` platform. If it is not
+installed, Kargo says so and names the `kargo toolchain install --android`
+that fixes it.
+
+`.aar` dependencies work like jars. AndroidX is published only to Google's
+Maven, so declare it:
+
+```toml
+[repositories]
+google = "https://maven.google.com"
+```
+
+> **Status:** 🟡 Compiles Kotlin against the Android SDK and `.aar`
+> dependencies. Resource compilation, manifest merging, and APK or AAB
+> packaging are planned.
 
 ## javascript
 

@@ -167,7 +167,7 @@ running over real sources.
 It lives in `crates/kargo-cli/tests/`, driving the built binary through
 `assert_cmd` like every other CLI test. There is no separate workspace member
 for it and no root-level tier: the root `Cargo.toml` is a virtual workspace, so
-a root `tests/*.rs` compiles into nothing. Two targets share one harness in
+a root `tests/*.rs` compiles into nothing. The targets share one harness in
 `crates/kargo-cli/tests/support/`:
 
 | Target | Covers | Samples |
@@ -175,15 +175,20 @@ a root `tests/*.rs` compiles into nothing. Two targets share one harness in
 | `e2e_sample_projects` | Artifacts, the build cache, `--release`, `clean`, `run`, `test`, lockfile regeneration | `jvm-sample`, `ksp-sample`, plus every sample's lockfile |
 | `e2e_annotation_processing` | KAPT and KSP: generated sources, stubs, processor options, processor errors, stale output | `kapt-sample`, `mixed-ap-sample` |
 | `e2e_reporting_commands` | `check`, `tree` and its modes, `fetch --verify`, and the informational commands | `jvm-sample` |
+| `e2e_android` | The Android SDK on the classpath, `.aar` dependencies, `compile-sdk` in the fingerprint | `kargo new --template android` |
 
-Both need Maven Central, a Kotlin toolchain, and a JDK, so both are opt-in and
+Each needs Maven Central, a Kotlin toolchain, and a JDK, so each is opt-in and
 `cargo test` skips them with a note:
 
 ```bash
 KARGO_E2E=1 cargo test -p kargo-cli --test e2e_sample_projects
 KARGO_E2E=1 cargo test -p kargo-cli --test e2e_annotation_processing
 KARGO_E2E=1 cargo test -p kargo-cli --test e2e_reporting_commands
+KARGO_E2E=1 cargo test -p kargo-cli --test e2e_android
 ```
+
+`e2e_android` also needs an installed Android platform, two for the
+`compile-sdk` test, and skips without one.
 
 Each test copies its sample into a temporary directory — including the sample's
 `.kargo/` dependency cache, so a developer who has run the samples once pays no
@@ -194,7 +199,7 @@ any change to the build pipeline, the build cache, or resolution output.
 
 ### In CI
 
-The `End-to-end` job in `.github/workflows/ci.yml` runs both targets on every
+The `End-to-end` job in `.github/workflows/ci.yml` runs every target on every
 pull request and every push to `main`. It is deliberately **one ubuntu leg**,
 not the three-OS matrix the rest of the suite uses: it downloads a compiler,
 spawns JVMs, and talks to Maven Central, so the matrix would triple the slowest
