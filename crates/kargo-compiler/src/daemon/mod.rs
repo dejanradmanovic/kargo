@@ -113,6 +113,10 @@ pub struct Daemon {
     pub idle: Duration,
     /// Extra JVM arguments for the daemon process, if any are configured.
     pub jvm_args: Vec<String>,
+    /// What it holds, in the words a report would use. Written into the run
+    /// directory when the daemon is started, since the key that names that
+    /// directory is a digest and says nothing.
+    pub description: String,
 }
 
 impl Daemon {
@@ -126,32 +130,27 @@ impl Daemon {
             run_dir,
             idle: DEFAULT_IDLE,
             jvm_args: Vec::new(),
+            description: String::new(),
         }
     }
 
-    /// The daemon for one identity, with Kargo's own lifecycle, and its run
-    /// directory marked with what it is for.
-    ///
-    /// The marker is written here rather than when the daemon starts, because
-    /// the daemon is started by the implementation inside the shim and Kargo
-    /// never holds a handle to it. A marker for a daemon that then failed to
-    /// start costs a line in a report, which is why writing it is not allowed
-    /// to fail a build.
+    /// The daemon for one identity, with Kargo's own lifecycle.
     pub fn for_identity(identity: &Identity<'_>) -> Self {
-        let run_dir = identity.run_dir();
-        if let Err(e) = mark(&run_dir, &identity.describe()) {
-            tracing::debug!("could not record what {} holds: {e}", run_dir.display());
-        }
-
         Self {
-            run_dir,
+            run_dir: identity.run_dir(),
             idle: DEFAULT_IDLE,
             jvm_args: identity.jvm_args.to_vec(),
+            description: identity.describe(),
         }
     }
 }
 
-fn mark(run_dir: &Path, description: &str) -> miette::Result<()> {
+/// Record what a run directory holds, beside the daemon that holds it.
+///
+/// Written when the daemon is started, which is the only moment Kargo knows
+/// both the directory and what went into it. A marker that cannot be written
+/// costs a line in a report, so it is never worth failing a build over.
+pub fn mark(run_dir: &Path, description: &str) -> miette::Result<()> {
     std::fs::create_dir_all(run_dir).map_err(KargoError::Io)?;
     std::fs::write(run_dir.join(MARKER), description).map_err(KargoError::Io)?;
     Ok(())

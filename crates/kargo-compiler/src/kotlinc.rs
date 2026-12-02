@@ -359,6 +359,69 @@ fn split_location(location: &str) -> (Option<String>, Option<u32>) {
 mod tests {
     use super::*;
 
+    /// A distribution `lib/` holding the jars a daemon needs, or all but one.
+    fn distribution(root: &std::path::Path, complete: bool) -> PathBuf {
+        let lib = root.join("lib");
+        std::fs::create_dir_all(&lib).expect("the temp dir is writable");
+        let jars = [
+            "kotlin-daemon-client.jar",
+            "kotlin-compiler.jar",
+            "kotlin-stdlib.jar",
+            "kotlin-daemon.jar",
+        ];
+        for jar in jars {
+            if !complete && jar == "kotlin-daemon.jar" {
+                continue;
+            }
+            std::fs::write(lib.join(jar), b"jar").expect("the temp dir is writable");
+        }
+        root.to_path_buf()
+    }
+
+    fn compiler(home: PathBuf) -> JvmCompiler {
+        JvmCompiler::new(
+            KotlinTarget::Jvm,
+            ToolchainPaths {
+                home,
+                version: kargo_toolchain::version::KotlinVersion::new(2, 3, 0),
+                kotlinc: PathBuf::from("kotlinc"),
+                kotlin_native: None,
+            },
+            PathBuf::from("/jdks/25"),
+            "21".to_string(),
+        )
+    }
+
+    fn daemon(run_dir: PathBuf) -> Daemon {
+        Daemon::at(run_dir)
+    }
+
+    #[test]
+    fn a_distribution_with_the_daemon_jars_compiles_in_a_daemon() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let home = distribution(tmp.path(), true);
+
+        let compiler = compiler(home).with_daemon(daemon(tmp.path().join("rd")));
+
+        assert!(
+            compiler.daemon.is_some(),
+            "the jars are there, so the build gets a warm compiler"
+        );
+    }
+
+    #[test]
+    fn a_distribution_missing_a_daemon_jar_falls_back_to_the_launcher() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let home = distribution(tmp.path(), false);
+
+        let compiler = compiler(home).with_daemon(daemon(tmp.path().join("rd")));
+
+        assert!(
+            compiler.daemon.is_none(),
+            "failing a build over a missing daemon jar would be worse than compiling it slowly"
+        );
+    }
+
     /// The severities, paired with the marker `kotlinc` writes for each.
     const SEVERITIES: [(DiagnosticSeverity, &str); 3] = [
         (DiagnosticSeverity::Error, "error"),

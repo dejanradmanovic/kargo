@@ -247,3 +247,52 @@ impl CommandBuilder {
         cmd
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A program name no machine has, so the spawn fails after everything
+    /// around it has happened.
+    const MISSING: &str = "kargo-no-such-program-exists";
+
+    #[test]
+    fn logging_creates_the_directory_before_spawning() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let log = tmp.path().join("nested").join("deeper").join("run.log");
+
+        let failed = CommandBuilder::new(MISSING).exec_logging_to(&log);
+
+        assert!(failed.is_err(), "there is no such program to run");
+        assert!(
+            log.is_file(),
+            "the child is handed this file, so it cannot be conditional on the directory: {}",
+            log.display()
+        );
+    }
+
+    #[test]
+    fn starting_a_long_lived_child_creates_its_log_directory_too() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let log = tmp.path().join("daemon").join("kargo-daemon.log");
+
+        let failed = CommandBuilder::new(MISSING).start_logging_to(&log);
+
+        assert!(failed.is_err(), "there is no such program to start");
+        assert!(log.is_file(), "a daemon's log has to exist before it writes to it");
+    }
+
+    #[test]
+    fn a_command_carries_its_arguments_and_environment() {
+        let built = CommandBuilder::new("prog")
+            .arg("--one")
+            .args(["--two", "--three"])
+            .env("KARGO_TEST", "1")
+            .cwd("/tmp")
+            .command();
+
+        let args: Vec<String> = built.get_args().map(|a| a.to_string_lossy().to_string()).collect();
+        assert_eq!(args, vec!["--one", "--two", "--three"], "in the order they were given");
+        assert_eq!(built.get_current_dir(), Some(Path::new("/tmp")));
+    }
+}

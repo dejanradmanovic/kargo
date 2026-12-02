@@ -78,4 +78,5 @@ crates/kargo-toolchain/src/install.rs flatten_single_child
 crates/kargo-toolchain/src/sdk/android.rs inventory_android_sdk
 crates/kargo-toolchain/src/sdk/jdk.rs parse_java_version
 crates/kargo-toolchain/src/sdk/mod.rs extract_zip_to
+crates/kargo-util/src/process.rs spawn_without_inheriting_stdio
 crates/kargo-util/src/ui.rs Level

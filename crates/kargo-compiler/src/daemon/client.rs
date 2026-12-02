@@ -185,6 +185,9 @@ fn start(invocation: &Invocation<'_>) -> miette::Result<()> {
     std::fs::create_dir_all(run_dir).map_err(KargoError::Io)?;
     let initiator = run_dir.join(INITIATOR);
     std::fs::write(&initiator, b"kargo").map_err(KargoError::Io)?;
+    if let Err(e) = super::mark(run_dir, &invocation.daemon.description) {
+        tracing::debug!("could not record what {} holds: {e}", run_dir.display());
+    }
 
     let mut cmd = kargo_util::process::CommandBuilder::new(invocation.java().to_string_lossy().to_string());
     for arg in invocation.start_args(&initiator) {
@@ -328,6 +331,7 @@ mod tests {
             run_dir: PathBuf::from("/home/.kargo/daemon/abc123"),
             idle: Duration::from_secs(900),
             jvm_args: vec![],
+            description: "Kotlin 2.4.21, JDK at /jdks/25".to_string(),
         }
     }
 

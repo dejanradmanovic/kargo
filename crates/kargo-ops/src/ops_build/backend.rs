@@ -121,6 +121,27 @@ fn or_fallback(provisioned: miette::Result<buildtools::Toolchain>) -> Option<bui
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_build_gets_a_daemon_scoped_to_its_toolchain() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+
+        let daemon = daemon(&ctx).expect("the daemon is on unless something says otherwise");
+
+        assert!(
+            daemon
+                .description
+                .contains(&ctx.preflight.toolchain.version.to_string()),
+            "a daemon holds one compiler, and the report has to say which: {}",
+            daemon.description
+        );
+        assert!(
+            daemon.run_dir.starts_with(kargo_util::dirs_path().join("daemon")),
+            "it lives under the Kargo home, where `cache stats` looks for it: {}",
+            daemon.run_dir.display()
+        );
+    }
+
     fn kotlin(major: u64, minor: u64) -> KotlinVersion {
         KotlinVersion::new(major, minor, 0)
     }

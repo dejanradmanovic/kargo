@@ -123,25 +123,46 @@ fn clean_at(cache_root: &Path, project_dir: Option<&Path>) -> miette::Result<Vec
 /// whatever was running.
 pub async fn stop_daemon() -> miette::Result<()> {
     let live = daemon::live();
-    if live.is_empty() {
-        ui::status_info("Daemon", "not running");
-        return Ok(());
-    }
+    let tools = if live.is_empty() { None } else { daemon_tools().await };
 
-    let Some(tools) = daemon_tools().await else {
-        // Nothing to run the client with. The daemons are still named, since
-        // "something is running and I cannot stop it" is the useful answer.
-        ui::status_warn("Daemon", "no Kotlin toolchain and JDK to stop it with");
-        for description in daemon::running() {
-            ui::detail(&description);
+    match plan(&live, tools.is_some()) {
+        Stop::Nothing => ui::status_info("Daemon", "not running"),
+        Stop::Unstoppable => {
+            // Still named: "something is running and I cannot stop it" is the
+            // useful answer.
+            ui::status_warn("Daemon", "no Kotlin toolchain and JDK to stop it with");
+            for description in daemon::running() {
+                ui::detail(&description);
+            }
         }
-        return Ok(());
-    };
-
-    for run_dir in live {
-        stop_one(&tools, &run_dir);
+        Stop::These(dirs) => {
+            let tools = tools.unwrap_or_default();
+            for run_dir in dirs {
+                stop_one(&tools, run_dir);
+            }
+        }
     }
     Ok(())
+}
+
+/// What a stop has to do, given what was found.
+#[derive(Debug, PartialEq, Eq)]
+enum Stop<'a> {
+    /// No daemon is running.
+    Nothing,
+    /// One is, and there is nothing to stop it with.
+    Unstoppable,
+    /// Stop the daemon in each of these run directories.
+    These(&'a [PathBuf]),
+}
+
+/// Decide between those three.
+fn plan<'a>(live: &'a [PathBuf], have_tools: bool) -> Stop<'a> {
+    match (live.is_empty(), have_tools) {
+        (true, _) => Stop::Nothing,
+        (false, false) => Stop::Unstoppable,
+        (false, true) => Stop::These(live),
+    }
 }
 
 /// A toolchain and a JDK to run the daemon client with.
@@ -175,8 +196,6 @@ fn stop_one(tools: &(PathBuf, PathBuf), run_dir: &Path) {
         cmd = cmd.arg(arg);
     }
 
-    // The client exits 0 whether or not it found anything, so what it said is
-    // the only thing that knows.
     match cmd.exec() {
         Ok(output) => {
             let said = format!(
@@ -184,15 +203,24 @@ fn stop_one(tools: &(PathBuf, PathBuf), run_dir: &Path) {
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
             );
-            if daemon::client::stopped(&said) {
-                ui::status_success("Stopped", &daemon::describe(run_dir));
-            } else {
-                ui::status_info("Daemon", "not running");
-            }
+            report_stop(run_dir, &said);
             // Either way the run files describe a daemon that is gone.
             daemon::client::forget_stale(run_dir);
         }
         Err(e) => ui::status_warn("Daemon", &format!("could not be stopped: {e}")),
+    }
+}
+
+/// Report one stop, from what the client said rather than how it exited.
+///
+/// The client exits 0 whether or not it found a daemon, so reporting `Stopped`
+/// on the status would claim to have stopped something on a machine where
+/// nothing was running.
+fn report_stop(run_dir: &Path, said: &str) {
+    if daemon::client::stopped(said) {
+        ui::status_success("Stopped", &daemon::describe(run_dir));
+    } else {
+        ui::status_info("Daemon", "not running");
     }
 }
 
@@ -438,6 +466,37 @@ mod tests {
             found.to_string_lossy().contains("kotlin-working"),
             "the broken directory must not be returned: {}",
             found.display()
+        );
+    }
+
+    #[test]
+    fn nothing_running_is_nothing_to_stop() {
+        assert_eq!(
+            plan(&[], true),
+            Stop::Nothing,
+            "a stop on a machine with no daemon has to say so rather than claim a stop"
+        );
+    }
+
+    #[test]
+    fn a_daemon_with_nothing_to_stop_it_with_is_still_reported() {
+        let live = [PathBuf::from("/rd/abc")];
+
+        assert_eq!(
+            plan(&live, false),
+            Stop::Unstoppable,
+            "`something is running and I cannot stop it` is the useful answer, not silence"
+        );
+    }
+
+    #[test]
+    fn every_live_run_directory_is_stopped() {
+        let live = [PathBuf::from("/rd/abc"), PathBuf::from("/rd/def")];
+
+        assert_eq!(
+            plan(&live, true),
+            Stop::These(&live),
+            "one daemon per compiler version, so a machine that built two projects has two"
         );
     }
 

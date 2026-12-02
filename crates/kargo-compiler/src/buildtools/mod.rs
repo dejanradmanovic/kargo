@@ -106,6 +106,16 @@ impl Toolchain {
         let settings = crate::fingerprint::settings_hash(job.unit, job.kotlin_version);
         let work_dir = state::prepare(&job.state_dir(), &settings, output_dir)?;
 
+        if let Some(daemon) = &self.daemon {
+            // The API starts the daemon itself, inside the shim, so this is
+            // the only place that knows both its run directory and what went
+            // into it -- and without the record `kargo cache stats` can only
+            // print the digest that names the directory.
+            if let Err(e) = crate::daemon::mark(&daemon.run_dir, &daemon.description) {
+                tracing::debug!("could not record what {} holds: {e}", daemon.run_dir.display());
+            }
+        }
+
         // The same arguments `kotlinc` would be given, minus the sources and
         // the destination: the API takes both as parameters of its own, and
         // warns that `-d` becomes an error in Kotlin 2.5. Everything else has

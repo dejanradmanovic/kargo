@@ -101,6 +101,7 @@ mod tests {
             run_dir: PathBuf::from("/home/.kargo/daemon/2.4.21"),
             idle: std::time::Duration::from_secs(900),
             jvm_args: vec!["-Xmx2g".to_string()],
+            description: "Kotlin 2.4.21, JDK at /jdks/25".to_string(),
         }
     }
 
