@@ -44,7 +44,7 @@ fn the_android_template_builds_against_the_platform_and_an_aar() {
 
     let again = kargo_ok(&dir, &["build"]);
     assert!(
-        again.combined().contains("up-to-date"),
+        again.combined().contains("up-to-date [android"),
         "an unchanged project must not recompile:\n{}",
         again.combined()
     );
@@ -92,7 +92,7 @@ fn moving_the_compile_sdk_recompiles() {
     let moved = kargo_ok(&dir, &["build"]);
 
     assert!(
-        !moved.combined().contains("up-to-date"),
+        !moved.combined().contains("up-to-date [android"),
         "compile-sdk moved from android-{} to android-{}, which is a different set of \
          classes to compile against:\n{}",
         installed[0],
