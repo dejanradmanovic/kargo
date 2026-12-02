@@ -173,3 +173,74 @@ fn project_version_interpolation() {
     assert_eq!(pom.dependencies[0].group_id, "org.example");
     assert_eq!(pom.dependencies[0].version.as_deref(), Some("3.0.0"));
 }
+
+/// What decides whether a build fetches a `.jar` or an `.aar`.
+#[test]
+fn an_android_library_declares_aar_packaging() {
+    let xml = r#"<?xml version="1.0"?>
+<project>
+    <groupId>androidx.appcompat</groupId>
+    <artifactId>appcompat</artifactId>
+    <version>1.7.0</version>
+    <packaging>aar</packaging>
+</project>"#;
+
+    assert_eq!(pom::parse(xml).unwrap().packaging(), "aar");
+}
+
+#[test]
+fn a_pom_that_says_nothing_about_packaging_is_a_jar() {
+    let xml = r#"<?xml version="1.0"?>
+<project>
+    <artifactId>lib</artifactId>
+</project>"#;
+
+    assert_eq!(
+        pom::parse(xml).unwrap().packaging(),
+        "jar",
+        "Maven's own default, which is what lets every reader treat the field as present"
+    );
+}
+
+#[test]
+fn a_blank_packaging_element_is_a_jar_too() {
+    let xml = r#"<?xml version="1.0"?>
+<project>
+    <artifactId>lib</artifactId>
+    <packaging>  </packaging>
+</project>"#;
+
+    assert_eq!(
+        pom::parse(xml).unwrap().packaging(),
+        "jar",
+        "an empty element would otherwise name a file with a bare trailing dot"
+    );
+}
+
+/// Maven does not inherit `<packaging>`, and a POM under an `aar` parent that
+/// says nothing is still a jar. Inheriting it would send every sibling of an
+/// Android library after an archive that does not exist.
+#[test]
+fn packaging_is_not_inherited_from_the_parent() {
+    let child = r#"<?xml version="1.0"?>
+<project>
+    <parent>
+        <groupId>androidx.appcompat</groupId>
+        <artifactId>appcompat-parent</artifactId>
+        <version>1.7.0</version>
+    </parent>
+    <artifactId>appcompat-resources</artifactId>
+</project>"#;
+    let parent = r#"<?xml version="1.0"?>
+<project>
+    <groupId>androidx.appcompat</groupId>
+    <artifactId>appcompat-parent</artifactId>
+    <version>1.7.0</version>
+    <packaging>aar</packaging>
+</project>"#;
+
+    let mut pom = pom::parse(child).unwrap();
+    pom.apply_parent(&pom::parse(parent).unwrap());
+
+    assert_eq!(pom.packaging(), "jar");
+}

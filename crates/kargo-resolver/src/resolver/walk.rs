@@ -12,7 +12,7 @@ use kargo_core::dependency::MavenCoordinate;
 use kargo_maven::cache::LocalCache;
 use kargo_maven::pom::effective::Source;
 use kargo_maven::pom::{Dependency, Pom};
-use kargo_maven::repository::Repository;
+use kargo_maven::repository::{self, Repository};
 use reqwest::Client;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -196,6 +196,7 @@ impl<'a> Walk<'a> {
             artifact: entry.artifact.clone(),
             version: entry.version.clone(),
             scope: entry.scope.clone(),
+            packaging: self.packaging_of(&entry),
         });
         self.link(&entry, node);
 
@@ -213,6 +214,16 @@ impl<'a> Walk<'a> {
                 self.queue.push_back(child);
             }
         }
+    }
+
+    // A POM no repository served leaves the coordinate as a jar: that is
+    // Maven's own default for a POM that says nothing, and the fetch reports
+    // the artifact as missing either way.
+    fn packaging_of(&self, entry: &QueueEntry) -> String {
+        self.poms
+            .get(&entry.coord_key())
+            .map_or(repository::JAR_PACKAGING, Pom::packaging)
+            .to_string()
     }
 
     // The override is what `kargo tree --conflicts` exists to print, and it

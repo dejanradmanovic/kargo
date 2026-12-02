@@ -48,9 +48,12 @@ pub(super) async fn download_all(request: &Request<'_>, verbose: bool) -> miette
 
     for artifact in &request.artifacts {
         let key = coord_key(artifact);
-        let group = artifact.group.clone();
-        let name = artifact.artifact.clone();
-        let version = artifact.version.clone();
+        let coord = Coord {
+            group: artifact.group.clone(),
+            artifact: artifact.artifact.clone(),
+            version: artifact.version.clone(),
+            packaging: artifact.packaging.clone(),
+        };
         let repos = request.repos.to_vec();
         let client = request.client.clone();
         let cache = request.cache.clone();
@@ -58,7 +61,7 @@ pub(super) async fn download_all(request: &Request<'_>, verbose: bool) -> miette
 
         tasks.spawn(async move {
             let _permit = permit.acquire().await;
-            fetch_one(&client, &repos, &cache, (&group, &name, &version))
+            fetch_one(&client, &repos, &cache, &coord)
                 .await
                 .map(|fetched| fetched.map(|fetched| (key, fetched)))
         });
@@ -89,13 +92,26 @@ pub(super) async fn download_all(request: &Request<'_>, verbose: bool) -> miette
     Ok(checksums)
 }
 
+/// One coordinate to download, and the `<packaging>` that says which file.
+struct Coord {
+    group: String,
+    artifact: String,
+    version: String,
+    packaging: String,
+}
+
 async fn fetch_one(
     client: &Client,
     repos: &[Repository],
     cache: &LocalCache,
-    coord: (&str, &str, &str),
+    coord: &Coord,
 ) -> miette::Result<Option<Fetched>> {
-    let (group, name, version) = coord;
+    let Coord {
+        group,
+        artifact: name,
+        version,
+        packaging,
+    } = coord;
 
     // Said here rather than at the download, because this is the layer that
     // knows which coordinate is missing and which cache it is missing from.
@@ -110,11 +126,12 @@ async fn fetch_one(
     let mut failures = Vec::new();
 
     for repo in repos {
-        let url = repo.jar_url(group, name, version, None);
+        let url = repo.artifact_url(group, name, version, packaging);
         match download::artifact(client, repo, &url, &format!("{name}:{version}")).await {
             Ok(Some(data)) => {
                 kargo_maven::checksum::verify(client, repo, &url, &data).await?;
-                cache.put_jar(group, name, version, None, &data)?;
+                cache.put_artifact(group, name, version, packaging, &data)?;
+                unpack_if_android(cache, coord)?;
                 return Ok(Some(Fetched {
                     checksum: sha256_bytes(&data),
                     source: repo.url.clone(),
@@ -140,6 +157,18 @@ async fn fetch_one(
     Ok(None)
 }
 
+// Expanded as it arrives rather than when a build first needs it, so the
+// cached state of an `.aar` is the same whether the fetch was its own command
+// or the one a build runs: `classes.jar` is a path on disk either way.
+fn unpack_if_android(cache: &LocalCache, coord: &Coord) -> miette::Result<()> {
+    if coord.packaging != kargo_maven::aar::PACKAGING {
+        return Ok(());
+    }
+    cache
+        .unpack_aar(&coord.group, &coord.artifact, &coord.version)
+        .map(|_| ())
+}
+
 fn warn_about_missing(artifacts: &[&ResolvedArtifact], downloaded: &HashMap<String, Fetched>) {
     for artifact in artifacts {
         if downloaded.contains_key(&coord_key(artifact)) {
@@ -152,5 +181,138 @@ fn warn_about_missing(artifacts: &[&ResolvedArtifact], downloaded: &HashMap<Stri
                 artifact.group, artifact.artifact, artifact.version
             ),
         );
+    }
+}
+
+// `fetch_one` is what decides which file a coordinate's download asks for, and
+// it is private: the module above it is `mod fetching;`, declared without
+// `pub`.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::io::Write;
+
+    use kargo_core::dependency::{AAR_PACKAGING, JAR_PACKAGING};
+    use kargo_core::manifest::RepositoryEntry;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const GROUP: &str = "androidx.appcompat";
+    const ARTIFACT: &str = "appcompat";
+    const VERSION: &str = "1.7.0";
+
+    fn coord(packaging: &str) -> Coord {
+        Coord {
+            group: GROUP.to_string(),
+            artifact: ARTIFACT.to_string(),
+            version: VERSION.to_string(),
+            packaging: packaging.to_string(),
+        }
+    }
+
+    fn archive_bytes() -> Vec<u8> {
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, bytes) in [
+            ("AndroidManifest.xml", &b"<manifest/>"[..]),
+            ("classes.jar", &b"not really a jar"[..]),
+        ] {
+            writer.start_file(name, options).expect("an entry");
+            writer.write_all(bytes).expect("the entry is writable");
+        }
+        writer.finish().expect("the archive closes").into_inner()
+    }
+
+    /// A repository serving the archive at its Maven layout, and 404 for
+    /// everything else — the checksum sidecars included, which is the "no
+    /// checksum published" case the protocol allows.
+    async fn serving(body: Vec<u8>, filename: &str) -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!("/androidx/appcompat/appcompat/1.7.0/{filename}")))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn repos(server: &MockServer) -> Vec<Repository> {
+        vec![Repository::from_entry("mock", &RepositoryEntry::Url(server.uri()))]
+    }
+
+    #[tokio::test]
+    async fn an_aar_is_downloaded_under_its_own_extension_and_unpacked() {
+        let server = serving(archive_bytes(), "appcompat-1.7.0.aar").await;
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let cache = LocalCache::from_root(tmp.path().to_path_buf());
+        let client = download::build_client().expect("the client builder is given no invalid option");
+
+        let fetched = fetch_one(&client, &repos(&server), &cache, &coord(AAR_PACKAGING))
+            .await
+            .expect("the repository serves the archive")
+            .expect("and it arrived");
+
+        assert_eq!(fetched.source, server.uri(), "the lockfile records who served it");
+        assert!(
+            !fetched.checksum.is_empty(),
+            "the archive is hashed exactly as a jar is, so `Kargo.lock` can lock it"
+        );
+        assert!(
+            cache
+                .get_artifact(GROUP, ARTIFACT, VERSION, AAR_PACKAGING)
+                .is_some_and(|p| p.extension().is_some_and(|e| e == "aar")),
+            "asking for a jar would have 404ed, and storing it as one would hide it \
+             from every later lookup"
+        );
+        assert!(
+            cache
+                .get_aar(GROUP, ARTIFACT, VERSION)
+                .is_some_and(|unpacked| unpacked.classes.is_some()),
+            "unpacking happens as the archive arrives, so a build finds classes.jar \
+             on disk whether the fetch was its own command or the one a build runs"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_jar_is_still_downloaded_as_a_jar() {
+        let server = serving(b"not really a jar".to_vec(), "appcompat-1.7.0.jar").await;
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let cache = LocalCache::from_root(tmp.path().to_path_buf());
+        let client = download::build_client().expect("the client builder is given no invalid option");
+
+        fetch_one(&client, &repos(&server), &cache, &coord(JAR_PACKAGING))
+            .await
+            .expect("the repository serves the jar")
+            .expect("and it arrived");
+
+        assert!(
+            cache.get_jar(GROUP, ARTIFACT, VERSION, None).is_some(),
+            "the ordinary case has to keep working unchanged"
+        );
+        assert!(
+            cache.get_aar(GROUP, ARTIFACT, VERSION).is_none(),
+            "and nothing was unpacked, since there is no archive"
+        );
+    }
+
+    /// A repository that has neither is not a failure: the resolution can name
+    /// an artifact that publishes no file at all, and the caller reports it.
+    #[tokio::test]
+    async fn a_coordinate_no_repository_serves_is_not_an_error() {
+        let server = serving(Vec::new(), "nothing-at-all").await;
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let cache = LocalCache::from_root(tmp.path().to_path_buf());
+        let client = download::build_client().expect("the client builder is given no invalid option");
+
+        let fetched = fetch_one(&client, &repos(&server), &cache, &coord(AAR_PACKAGING))
+            .await
+            .expect("a 404 sends the caller to the next repository, not to an error");
+
+        assert!(fetched.is_none());
     }
 }

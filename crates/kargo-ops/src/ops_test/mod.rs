@@ -223,15 +223,13 @@ mod tests {
                     },
                     java_target: "21".to_string(),
                     android_sdk: None,
+                    android_platform: None,
                     xcode: None,
                     toolchain,
                 },
                 classpath: Classpath {
-                    compile_jars: vec![],
                     test_jars,
-                    processor_jars: vec![],
-                    ksp_jars: vec![],
-                    kapt_jars: vec![],
+                    ..Classpath::default()
                 },
                 discovered: DiscoveredSources {
                     main_sources: vec![],

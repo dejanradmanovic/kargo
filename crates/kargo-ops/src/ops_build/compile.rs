@@ -61,6 +61,18 @@ pub(crate) fn assemble_unit(phase: Phase<'_>) -> CompilationUnit {
             compile_classpath.push(jar);
         }
     }
+    // Last, and only when this build is the Android target's: every
+    // `android.*` class the platform provides is compiled against and never
+    // packaged, so it belongs behind the project's own dependencies the way a
+    // `provided` dependency does. Preflight has already failed the build if
+    // the platform is not installed -- and the target is asked as well as the
+    // platform, because a multiplatform project declaring `[targets.android]`
+    // resolves one while building another.
+    if ctx.target.is_android() {
+        if let Some(ref platform) = ctx.preflight.android_platform {
+            compile_classpath.push(platform.jar.clone());
+        }
+    }
 
     let mut compiler_args = ctx.profile.compiler_args.clone();
     detect_compiler_plugins(&ctx.lockfile, &ctx.preflight.toolchain.home, &mut compiler_args);
@@ -390,6 +402,54 @@ mod tests {
         assert!(
             !done.compiled,
             "a unit the fingerprint says is current produces nothing, which is what makes the              build report `up-to-date` instead of a file count"
+        );
+    }
+
+    /// `import android.os.Bundle` resolves against nothing else, so the
+    /// platform JAR has to reach the unit the compiler is handed.
+    #[test]
+    fn an_android_unit_compiles_against_the_platform_jar() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let mut ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        ctx.target = kargo_core::target::KotlinTarget::Android;
+        ctx.preflight.android_platform = Some(kargo_toolchain::sdk::Platform {
+            api: 36,
+            jar: tmp.path().join("platforms").join("android-36").join("android.jar"),
+        });
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+
+        let unit = assemble_unit(fixture::phase(&ctx, &cache, &opts));
+
+        assert_eq!(
+            unit.classpath.last(),
+            ctx.preflight.android_platform.as_ref().map(|p| &p.jar),
+            "the platform is compiled against and never packaged, so it goes behind \
+             the project's own dependencies: {:?}",
+            unit.classpath
+        );
+    }
+
+    /// A multiplatform project declaring `[targets.android]` resolves a
+    /// platform while building its JVM target, and the JVM classpath must not
+    /// pick it up.
+    #[test]
+    fn a_jvm_unit_leaves_the_platform_jar_off_its_classpath() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let mut ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        ctx.preflight.android_platform = Some(kargo_toolchain::sdk::Platform {
+            api: 36,
+            jar: tmp.path().join("platforms").join("android-36").join("android.jar"),
+        });
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+
+        let unit = assemble_unit(fixture::phase(&ctx, &cache, &opts));
+
+        assert!(
+            !unit.classpath.iter().any(|p| p.ends_with("android.jar")),
+            "a JVM target compiles against no Android platform: {:?}",
+            unit.classpath
         );
     }
 

@@ -80,10 +80,10 @@ fn is_missing_from_cache(pkg: &LockedPackage, cache: &LocalCache) -> bool {
         return false;
     }
 
-    cache.get_jar(&pkg.group, &pkg.name, &pkg.version, None).is_none()
+    cache.get_locked(pkg).is_none()
 }
 
-// Entries without a recorded checksum, or without a cached JAR, are skipped
+// Entries without a recorded checksum, or with nothing cached, are skipped
 // rather than failed.
 fn verify_cached_checksums(project_dir: &Path, lockfile: &kargo_core::lockfile::Lockfile) -> miette::Result<()> {
     let cache = kargo_maven::cache::LocalCache::shared(project_dir);
@@ -96,7 +96,7 @@ fn verify_cached_checksums(project_dir: &Path, lockfile: &kargo_core::lockfile::
             _ => continue,
         };
 
-        let jar_path = match cache.get_jar(&pkg.group, &pkg.name, &pkg.version, None) {
+        let jar_path = match cache.get_locked(pkg) {
             Some(p) => p,
             None => continue,
         };
@@ -181,6 +181,7 @@ mod tests {
             source: None,
             scope: None,
             targets: vec![],
+            packaging: None,
             dependencies: vec![],
         }
     }

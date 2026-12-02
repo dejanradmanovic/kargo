@@ -313,3 +313,86 @@ fn archive(jar: &Path) -> zip::ZipArchive<fs::File> {
 pub fn lockfile_text(path: &Path) -> String {
     read(path).replace("\r\n", "\n")
 }
+
+/// The Android SDK root, from the environment variables Kargo itself reads.
+pub fn android_sdk_root() -> Option<PathBuf> {
+    ["ANDROID_HOME", "ANDROID_SDK_ROOT"]
+        .into_iter()
+        .filter_map(|var| std::env::var(var).ok())
+        .map(PathBuf::from)
+        .find(|root| root.join("platforms").is_dir())
+}
+
+/// The API levels whose `android.jar` is installed, highest first.
+///
+/// The jar rather than the directory, because that is the file a build
+/// compiles against and an interrupted `sdkmanager` leaves the directory
+/// without it.
+pub fn installed_android_platforms() -> Vec<u32> {
+    let Some(root) = android_sdk_root() else {
+        return Vec::new();
+    };
+    let mut levels: Vec<u32> = fs::read_dir(root.join("platforms"))
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let level: u32 = name.strip_prefix("android-")?.parse().ok()?;
+            entry.path().join("android.jar").is_file().then_some(level)
+        })
+        .collect();
+    levels.sort_unstable_by(|a, b| b.cmp(a));
+    levels
+}
+
+/// Point a scaffolded project's `compile-sdk` at a given API level.
+///
+/// The template writes the current default, which the machine running the test
+/// may not have installed — and preflight would then install it, turning a
+/// build test into a several-hundred-megabyte SDK download. The Android tests
+/// therefore name a level they have already seen on disk.
+pub fn set_compile_sdk(project: &Path, level: u32) {
+    let manifest = project.join("Kargo.toml");
+    let edited: Vec<String> = read(&manifest)
+        .lines()
+        .map(|line| match line.trim_start().starts_with("compile-sdk") {
+            true => format!("compile-sdk = {level}"),
+            false => line.to_string(),
+        })
+        .collect();
+    write(
+        &manifest,
+        &format!(
+            "{}
+",
+            edited.join(
+                "
+"
+            )
+        ),
+    );
+}
+
+/// Return early from the calling test unless `KARGO_E2E` is set and the
+/// Android SDK has at least `$platforms` installed platforms.
+///
+/// A target that wants this declares the module as `#[macro_use] mod support;`.
+/// Every target links its own copy of this module, so the targets that do not
+/// use it are not leaving a macro unused in any meaningful sense -- the same
+/// reason the module carries `#![allow(dead_code)]`.
+#[allow(unused_macros)]
+macro_rules! require_android_platforms {
+    ($name:expr, $platforms:expr) => {
+        require_e2e!($name);
+        if $crate::support::installed_android_platforms().len() < $platforms {
+            eprintln!(
+                "skipping {}: needs {} installed Android platform(s), found {:?} (set ANDROID_HOME)",
+                $name,
+                $platforms,
+                $crate::support::installed_android_platforms()
+            );
+            return;
+        }
+    };
+}

@@ -46,7 +46,7 @@ fn missing_dev_jars(lockfile: &Lockfile, cache: &LocalCache) -> Vec<(String, Str
         .package
         .iter()
         .filter(|pkg| pkg.scope.as_deref() == Some(DEV_SCOPE))
-        .filter(|pkg| cache.get_jar(&pkg.group, &pkg.name, &pkg.version, None).is_none())
+        .filter(|pkg| cache.get_locked(pkg).is_none())
         .map(|pkg| (pkg.group.clone(), pkg.name.clone(), pkg.version.clone()))
         .collect()
 }
@@ -66,6 +66,7 @@ mod tests {
             source: None,
             scope: scope.map(str::to_string),
             targets: vec![],
+            packaging: None,
             dependencies: vec![],
         }
     }

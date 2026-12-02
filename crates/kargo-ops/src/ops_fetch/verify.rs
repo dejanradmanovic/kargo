@@ -12,17 +12,18 @@ use kargo_util::ui;
 struct Checkable {
     /// `group:artifact:version`, which the report names.
     key: String,
-    jar: PathBuf,
+    /// The cached file, under whichever packaging the lockfile recorded.
+    artifact: PathBuf,
     expected: String,
 }
 
-/// Verify that all cached JARs match their lockfile checksums.
+/// Verify that every cached artifact matches its lockfile checksum.
 ///
 /// # Errors
 ///
 /// `KargoError::Lockfile` if `Kargo.lock` cannot be read, `KargoError::Io` if
-/// a jar cannot be hashed, and `KargoError::Checksum` naming every jar whose
-/// digest disagrees.
+/// an artifact cannot be hashed, and `KargoError::Checksum` naming every one
+/// whose digest disagrees.
 pub fn verify_checksums(project_root: &Path) -> miette::Result<()> {
     let lockfile = Lockfile::from_path(&project_root.join("Kargo.lock"))?;
     let cache = LocalCache::shared(project_root);
@@ -52,18 +53,18 @@ pub fn verify_checksums(project_root: &Path) -> miette::Result<()> {
     Ok(())
 }
 
-// Checkable means a checksum was recorded and the jar is in the cache. Anything
-// else is skipped rather than failed.
+// Checkable means a checksum was recorded and the artifact is in the cache.
+// Anything else is skipped rather than failed.
 fn checkable(lockfile: &Lockfile, cache: &LocalCache) -> Vec<Checkable> {
     lockfile
         .package
         .iter()
         .filter_map(|pkg| {
             let expected = pkg.checksum.clone().filter(|c| !c.is_empty())?;
-            let jar = cache.get_jar(&pkg.group, &pkg.name, &pkg.version, None)?;
+            let artifact = cache.get_locked(pkg)?;
             Some(Checkable {
                 key: format!("{}:{}:{}", pkg.group, pkg.name, pkg.version),
-                jar,
+                artifact,
                 expected,
             })
         })
@@ -90,12 +91,12 @@ fn check_all(checkable: &[Checkable]) -> miette::Result<Vec<String>> {
     Ok(mismatches)
 }
 
-// `None` when the jar matches; otherwise the report line describing how it does
-// not.
+// `None` when the artifact matches; otherwise the report line describing how it
+// does not.
 fn check(item: &Checkable) -> miette::Result<Option<String>> {
     let actual =
-        kargo_util::hash::sha256_file_streaming(&item.jar).map_err(|e| kargo_util::errors::KargoError::Fs {
-            message: format!("Failed to read cached JAR {}: {e}", item.key),
+        kargo_util::hash::sha256_file_streaming(&item.artifact).map_err(|e| kargo_util::errors::KargoError::Fs {
+            message: format!("Failed to read cached artifact {}: {e}", item.key),
         })?;
 
     if actual == item.expected {
@@ -120,6 +121,7 @@ mod tests {
             source: None,
             scope: None,
             targets: vec![],
+            packaging: None,
             dependencies: vec![],
         }
     }
@@ -163,13 +165,13 @@ mod tests {
     #[test]
     fn a_matching_jar_reports_no_mismatch() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let jar = tmp.path().join("artifact.jar");
-        std::fs::write(&jar, b"contents").expect("the temp dir is writable");
-        let expected = kargo_util::hash::sha256_file_streaming(&jar).expect("the jar is readable");
+        let artifact = tmp.path().join("artifact.jar");
+        std::fs::write(&artifact, b"contents").expect("the temp dir is writable");
+        let expected = kargo_util::hash::sha256_file_streaming(&artifact).expect("the jar is readable");
 
         let outcome = check(&Checkable {
             key: "com.example:artifact:1.0.0".into(),
-            jar,
+            artifact,
             expected,
         })
         .expect("a readable jar can be hashed");
@@ -180,12 +182,12 @@ mod tests {
     #[test]
     fn a_differing_jar_reports_both_digests() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let jar = tmp.path().join("artifact.jar");
-        std::fs::write(&jar, b"tampered").expect("the temp dir is writable");
+        let artifact = tmp.path().join("artifact.jar");
+        std::fs::write(&artifact, b"tampered").expect("the temp dir is writable");
 
         let mismatch = check(&Checkable {
             key: "com.example:artifact:1.0.0".into(),
-            jar,
+            artifact,
             expected: "deadbeef".into(),
         })
         .expect("a readable jar can be hashed")
@@ -208,7 +210,7 @@ mod tests {
 
         let err = check(&Checkable {
             key: "com.example:gone:1.0.0".into(),
-            jar: tmp.path().join("gone.jar"),
+            artifact: tmp.path().join("gone.jar"),
             expected: "deadbeef".into(),
         })
         .expect_err("a jar that cannot be read says so rather than claiming a mismatch");

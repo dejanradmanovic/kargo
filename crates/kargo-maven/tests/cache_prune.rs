@@ -99,6 +99,48 @@ fn a_pom_only_directory_survives_a_prune() {
     );
 }
 
+/// An Android library publishes an `.aar` and no jar, so a prune that counted
+/// only jars would read its version directory as POM-only and keep it for
+/// ever.
+#[test]
+fn an_aar_no_longer_resolved_is_pruned_like_a_jar() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let cache = cache_in(tmp.path());
+    cache_file(
+        &cache,
+        "androidx.appcompat",
+        "appcompat",
+        "1.7.0",
+        "appcompat-1.7.0.aar",
+    );
+
+    let removed = cache.prune(&HashSet::new());
+
+    assert_eq!(removed, 1, "the archive is an artifact to reclaim");
+    assert!(
+        !artifact_dir(&cache, "androidx.appcompat", "appcompat", "1.7.0").is_dir(),
+        "and the expansion beside it goes with it, since both live in the version directory"
+    );
+}
+
+#[test]
+fn an_aar_the_resolution_still_needs_is_kept() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let cache = cache_in(tmp.path());
+    cache_file(
+        &cache,
+        "androidx.appcompat",
+        "appcompat",
+        "1.7.0",
+        "appcompat-1.7.0.aar",
+    );
+
+    let keep = HashSet::from([coord("androidx.appcompat", "appcompat", "1.7.0")]);
+
+    assert_eq!(cache.prune(&keep), 0, "the keep set covers it");
+    assert!(artifact_dir(&cache, "androidx.appcompat", "appcompat", "1.7.0").is_dir());
+}
+
 #[test]
 fn a_deep_group_path_is_reconstructed_correctly() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");

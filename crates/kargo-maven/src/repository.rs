@@ -8,6 +8,21 @@ pub const MAVEN_CENTRAL_URL: &str = "https://repo.maven.apache.org/maven2";
 /// Google's Maven repository.
 pub const GOOGLE_MAVEN_URL: &str = "https://maven.google.com";
 
+pub use kargo_core::dependency::JAR_PACKAGING;
+
+/// The filename a coordinate's packaged artifact has, in both the repository
+/// layout and the local cache that mirrors it.
+///
+/// One implementation for the two, because a cache lookup that spelled a
+/// filename differently from the download that stored it would miss every
+/// time.
+pub fn filename(artifact: &str, version: &str, classifier: Option<&str>, extension: &str) -> String {
+    match classifier {
+        Some(c) => format!("{artifact}-{version}-{c}.{extension}"),
+        None => format!("{artifact}-{version}.{extension}"),
+    }
+}
+
 /// A configured Maven repository with optional credentials.
 #[derive(Debug, Clone)]
 pub struct Repository {
@@ -90,12 +105,19 @@ impl Repository {
         self.file_url(group, artifact, version, &filename)
     }
 
+    /// URL to the packaged artifact for a given coordinate.
+    ///
+    /// `extension` is the POM's `<packaging>`: `jar` for most of the
+    /// ecosystem, `aar` for an Android library. No classifier, because the
+    /// variant artifacts that have one are all jars; [`jar_url`](Self::jar_url)
+    /// is the one that takes it.
+    pub fn artifact_url(&self, group: &str, artifact: &str, version: &str, extension: &str) -> String {
+        self.file_url(group, artifact, version, &filename(artifact, version, None, extension))
+    }
+
     /// URL to the JAR file for a given coordinate.
     pub fn jar_url(&self, group: &str, artifact: &str, version: &str, classifier: Option<&str>) -> String {
-        let filename = match classifier {
-            Some(c) => format!("{artifact}-{version}-{c}.jar"),
-            None => format!("{artifact}-{version}.jar"),
-        };
+        let filename = filename(artifact, version, classifier, JAR_PACKAGING);
         self.file_url(group, artifact, version, &filename)
     }
 

@@ -89,6 +89,7 @@ mod tests {
             source: None,
             scope: None,
             targets: vec![],
+            packaging: None,
             dependencies: vec![],
         }
     }

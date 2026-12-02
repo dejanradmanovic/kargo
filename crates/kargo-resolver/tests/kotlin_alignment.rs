@@ -277,6 +277,7 @@ fn locked(group: &str, artifact: &str, version: &str) -> LockedPackage {
         source: None,
         scope: None,
         targets: Vec::new(),
+        packaging: None,
         dependencies: Vec::new(),
     }
 }

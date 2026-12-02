@@ -146,6 +146,8 @@ pub(crate) fn recorded(record: &Recording<'_>) -> Vec<ResolvedPackageInfo> {
                 artifact: coord.1,
                 version: coord.2,
                 targets: vec![],
+                // Every jar Kargo provisions for itself is a jar.
+                packaging: None,
                 dependencies: vec![],
             }
         })
@@ -245,6 +247,7 @@ mod tests {
                     artifact: (*name).into(),
                     version: "1.0.0".into(),
                     scope: "test".into(),
+                    packaging: kargo_core::dependency::JAR_PACKAGING.to_string(),
                     source: String::new(),
                     checksum: None,
                     dependencies: vec![],
@@ -380,6 +383,7 @@ mod tests {
                 source: source.map(str::to_string),
                 scope: Some(TOOL_SCOPE.into()),
                 targets: vec![],
+                packaging: None,
                 dependencies: vec![],
             }],
         }

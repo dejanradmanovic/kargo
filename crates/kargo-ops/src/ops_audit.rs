@@ -411,6 +411,7 @@ mod tests {
             artifact: name.into(),
             version: version.into(),
             scope: "compile".into(),
+            packaging: kargo_core::dependency::JAR_PACKAGING.to_string(),
             source: "central".into(),
             checksum: None,
             dependencies: vec![],

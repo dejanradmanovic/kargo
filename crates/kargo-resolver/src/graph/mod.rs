@@ -20,6 +20,13 @@ pub struct ResolvedNode {
     pub version: String,
     /// The scope the node was resolved in: `compile`, `test`, `ksp` or `kapt`.
     pub scope: String,
+    /// What the coordinate publishes, from its POM's `<packaging>`: `jar` for
+    /// most of the ecosystem, `aar` for an Android library.
+    ///
+    /// It decides which file is downloaded and what goes on the classpath, so
+    /// it travels with the node rather than being looked up again later -- the
+    /// POM it came from is not kept past the walk.
+    pub packaging: String,
 }
 
 impl ResolvedNode {

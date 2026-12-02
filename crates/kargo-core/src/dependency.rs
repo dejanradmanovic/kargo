@@ -3,6 +3,19 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The `<packaging>` a POM that declares none is taken to mean.
+///
+/// Maven's own default, which is why every reader may treat the field as
+/// present.
+pub const JAR_PACKAGING: &str = "jar";
+
+/// The `<packaging>` an Android library declares.
+///
+/// The archive holds a `classes.jar` plus the resources, manifest and
+/// consumer rules a jar has nowhere to put, so it is fetched and unpacked
+/// rather than put on a classpath as it arrives.
+pub const AAR_PACKAGING: &str = "aar";
+
 /// A dependency specification in Kargo.toml.
 ///
 /// Supports both shorthand (`"group:artifact:version"`) and detailed forms.

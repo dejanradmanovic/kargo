@@ -35,9 +35,9 @@ pub(super) fn locked_checksums(lockfile: Option<&Lockfile>) -> HashMap<String, S
 
 /// What a fetch found already on disk, and what it still has to download.
 pub(super) struct Survey<'a> {
-    /// Artifacts whose jar is cached, with its path.
+    /// Artifacts whose packaged file is cached, with its path.
     cached: Vec<(&'a ResolvedArtifact, PathBuf)>,
-    /// Artifacts with no cached jar.
+    /// Artifacts with nothing cached.
     pub(super) missing: Vec<&'a ResolvedArtifact>,
 }
 
@@ -46,8 +46,16 @@ pub(super) fn survey<'a>(result: &'a ResolutionResult, cache: &LocalCache) -> Su
     let mut cached = Vec::new();
     let mut missing = Vec::new();
     for artifact in &result.artifacts {
-        match cache.get_jar(&artifact.group, &artifact.artifact, &artifact.version, None) {
-            Some(jar) => cached.push((artifact, jar)),
+        // By the packaging resolution reported, not by jar: an Android library
+        // publishes only an `.aar`, and asking for its jar would report every
+        // one of them missing on every fetch.
+        match cache.get_artifact(
+            &artifact.group,
+            &artifact.artifact,
+            &artifact.version,
+            &artifact.packaging,
+        ) {
+            Some(path) => cached.push((artifact, path)),
             None => missing.push(artifact),
         }
     }
@@ -169,6 +177,7 @@ mod tests {
                     source: None,
                     scope: None,
                     targets: vec![],
+                    packaging: None,
                     dependencies: vec![],
                 },
                 kargo_core::lockfile::LockedPackage {
@@ -179,6 +188,7 @@ mod tests {
                     source: None,
                     scope: None,
                     targets: vec![],
+                    packaging: None,
                     dependencies: vec![],
                 },
             ],

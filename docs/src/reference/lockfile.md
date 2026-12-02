@@ -47,6 +47,7 @@ targets = ["jvm", "ios-arm64"]
 | `source` | string | Repository URL the artifact came from. |
 | `scope` | string | Resolved scope: `compile`, `runtime`, `provided`, `test`, `ksp`, `kapt`. `tool` marks a jar Kargo provisions for itself, such as the test launcher. |
 | `targets` | list | Targets whose graph includes this package. |
+| `packaging` | string | What the package publishes, when that is not a jar: `aar` for an Android library. Omitted for a jar, which is what an absent field means. |
 
 ### `[[package.dependencies]]`
 

@@ -6,11 +6,15 @@
 
 use std::path::{Path, PathBuf};
 
-use kargo_core::lockfile::Lockfile;
+use kargo_core::lockfile::{LockedPackage, Lockfile};
+use kargo_maven::aar;
 use kargo_maven::cache::LocalCache;
 
 /// Assembled classpath for a build.
-#[derive(Debug, Clone)]
+///
+/// `Default` is every list empty, which is what a project with no
+/// dependencies resolves to.
+#[derive(Debug, Clone, Default)]
 pub struct Classpath {
     /// JARs required for compiling main sources.
     pub compile_jars: Vec<PathBuf>,
@@ -26,6 +30,13 @@ pub struct Classpath {
     /// KAPT and KSP each get only their own scope: a processor classpath that
     /// carries the other tool's JARs changes which processors are discovered.
     pub kapt_jars: Vec<PathBuf>,
+    /// The Android libraries on the classpath, as they were unpacked.
+    ///
+    /// Their `classes.jar` is already in `compile_jars`; this is the rest of
+    /// what each archive carried — resources, the manifest contribution, the
+    /// resource symbols and the consumer rules — which nothing but an Android
+    /// build has a use for and which a bare path list cannot express.
+    pub aars: Vec<aar::Unpacked>,
 }
 
 /// Build the classpath from the lockfile and local cache.
@@ -41,24 +52,27 @@ pub fn assemble(project_root: &Path, lockfile: &Lockfile) -> Classpath {
     let mut test_only_jars = Vec::new();
     let mut ksp_jars = Vec::new();
     let mut kapt_jars = Vec::new();
+    let mut aars = Vec::new();
 
     for pkg in &lockfile.package {
-        let jar_path = match cache.get_jar(&pkg.group, &pkg.name, &pkg.version, None) {
-            Some(p) => p,
-            None => continue,
+        let scope = pkg.scope.as_deref().unwrap_or("compile");
+        if scope == kargo_core::lockfile::TOOL_SCOPE {
+            continue;
+        }
+
+        let Some(entry) = compiled_classes(&cache, pkg, &mut aars) else {
+            continue;
         };
 
-        let scope = pkg.scope.as_deref().unwrap_or("compile");
-
         match scope {
-            "test" => test_only_jars.push(jar_path),
-            "ksp" => ksp_jars.push(jar_path),
-            "kapt" => kapt_jars.push(jar_path),
-            kargo_core::lockfile::TOOL_SCOPE => {}
-            _ => compile_jars.push(jar_path),
+            "test" => test_only_jars.push(entry),
+            "ksp" => ksp_jars.push(entry),
+            "kapt" => kapt_jars.push(entry),
+            _ => compile_jars.push(entry),
         }
     }
 
+    aars.sort_by(|a, b| a.root.cmp(&b.root));
     compile_jars.sort();
     test_only_jars.sort();
     ksp_jars.sort();
@@ -77,7 +91,33 @@ pub fn assemble(project_root: &Path, lockfile: &Lockfile) -> Classpath {
         processor_jars,
         ksp_jars,
         kapt_jars,
+        aars,
     }
+}
+
+// The compiled classes of one locked package, and the rest of an Android
+// archive alongside them. A package whose artifact is not cached contributes
+// nothing: that is the state before a fetch, not a failure to report from
+// here.
+//
+// A resource-only `.aar` has no `classes.jar` and so puts nothing on the
+// classpath, but what it does carry is still collected -- that is the whole
+// of what such a library publishes.
+fn compiled_classes(cache: &LocalCache, pkg: &LockedPackage, aars: &mut Vec<aar::Unpacked>) -> Option<PathBuf> {
+    if pkg.packaging() != aar::PACKAGING {
+        return cache.get_jar(&pkg.group, &pkg.name, &pkg.version, None);
+    }
+
+    let unpacked = match cache.unpack_aar(&pkg.group, &pkg.name, &pkg.version) {
+        Ok(unpacked) => unpacked?,
+        Err(e) => {
+            tracing::warn!("{}:{}:{} could not be unpacked: {e}", pkg.group, pkg.name, pkg.version);
+            return None;
+        }
+    };
+    let classes = unpacked.classes.clone();
+    aars.push(unpacked);
+    classes
 }
 
 /// Standard Kotlin stdlib JARs needed for compilation.

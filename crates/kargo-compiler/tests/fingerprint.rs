@@ -138,16 +138,64 @@ fn compute_hashes_classpath_file_names_not_full_paths() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
 
     let one = fingerprint_of(tmp.path(), |u| {
-        u.classpath = vec![PathBuf::from("/home/a/.kargo/lib.jar")]
+        u.classpath = vec![PathBuf::from("/home/a/.kargo/cache/com/example/lib/1.0/lib-1.0.jar")]
     });
     let other = fingerprint_of(tmp.path(), |u| {
-        u.classpath = vec![PathBuf::from("/home/b/.kargo/lib.jar")]
+        u.classpath = vec![PathBuf::from("/opt/shared/com/example/lib/1.0/lib-1.0.jar")]
     });
 
     assert_eq!(
         one, other,
-        "only the JAR file name is hashed, so the same dependency cached under a \
-         different home does not force a rebuild"
+        "only the JAR's own name and its version directory are hashed, so the same \
+         dependency cached under a different home does not force a rebuild -- which \
+         is what lets two machines share a build cache"
+    );
+}
+
+/// Every API level publishes one filename, `android.jar`, under a directory
+/// called `android-<level>`. Hashing the name alone left a build that moved
+/// `compile-sdk` compiling against the new platform and reusing the old
+/// classes.
+#[test]
+fn compute_separates_two_android_platforms() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+    let thirty_five = fingerprint_of(tmp.path(), |u| {
+        u.target = KotlinTarget::Android;
+        u.classpath = vec![PathBuf::from("/sdk/platforms/android-35/android.jar")];
+    });
+    let thirty_six = fingerprint_of(tmp.path(), |u| {
+        u.target = KotlinTarget::Android;
+        u.classpath = vec![PathBuf::from("/sdk/platforms/android-36/android.jar")];
+    });
+
+    assert_ne!(
+        thirty_five, thirty_six,
+        "changing compile-sdk has to recompile; the two platforms are different classes"
+    );
+}
+
+#[test]
+fn compute_keeps_one_android_platform_stable_across_sdk_roots() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+    let managed = fingerprint_of(tmp.path(), |u| {
+        u.target = KotlinTarget::Android;
+        u.classpath = vec![PathBuf::from(
+            "/home/me/.kargo/android-sdk/platforms/android-36/android.jar",
+        )];
+    });
+    let system = fingerprint_of(tmp.path(), |u| {
+        u.target = KotlinTarget::Android;
+        u.classpath = vec![PathBuf::from(
+            "/usr/local/lib/android/sdk/platforms/android-36/android.jar",
+        )];
+    });
+
+    assert_eq!(
+        managed, system,
+        "the API level identifies the platform; where the SDK happens to be installed \
+         must not change a cache key"
     );
 }
 
@@ -375,9 +423,12 @@ fn the_fingerprint_byte_format_is_unchanged() {
     u.processor_jars = vec![PathBuf::from("/d/p.jar")];
 
     let mut hasher = Sha256::new();
+    // A classpath file is spelled `<directory>/<name>`: the name alone does
+    // not identify `android.jar`, which every API level publishes under that
+    // one name in a directory called `android-<level>`.
     for part in [
         "unit:", "main", "\n", "kotlin:", "2.3.0", "\n", "target:", "jvm", "\n", "test:", "false", "\n", "arg:",
-        "-Werror", "\n", "cp:", "a.jar", "\n", "cp:", "b.jar", "\n",
+        "-Werror", "\n", "cp:", "d/a.jar", "\n", "cp:", "d/b.jar", "\n",
     ] {
         hasher.update(part.as_bytes());
     }

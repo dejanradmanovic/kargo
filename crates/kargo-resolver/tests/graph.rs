@@ -1,5 +1,6 @@
 //! The dependency graph: node identity, tree rendering, path finding and the inverted tree.
 
+use kargo_core::dependency::JAR_PACKAGING;
 use kargo_resolver::graph::{DepEdge, Graph, ResolvedNode};
 
 fn make_node(group: &str, artifact: &str, version: &str) -> ResolvedNode {
@@ -8,6 +9,7 @@ fn make_node(group: &str, artifact: &str, version: &str) -> ResolvedNode {
         artifact: artifact.to_string(),
         version: version.to_string(),
         scope: "compile".to_string(),
+        packaging: JAR_PACKAGING.to_string(),
     }
 }
 
@@ -106,6 +108,7 @@ fn tree_groups_by_scope() {
         artifact: "test-lib".into(),
         version: "2.0".into(),
         scope: "test".into(),
+        packaging: JAR_PACKAGING.to_string(),
     });
 
     g.add_edge(

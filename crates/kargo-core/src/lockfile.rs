@@ -55,6 +55,14 @@ pub struct LockedPackage {
     /// why it is omitted from the file rather than written as `[]`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub targets: Vec<String>,
+    /// What the package publishes, when it is not a jar: `aar` for an Android
+    /// library.
+    ///
+    /// Omitted for a jar rather than written out, so the ordinary entry is the
+    /// line it has always been and a lockfile only grows the field where it
+    /// changes what a build fetches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packaging: Option<String>,
     /// What this package pulled in, recorded so the graph can be rebuilt
     /// from the lockfile without reaching a repository.
     #[serde(default)]
@@ -76,6 +84,13 @@ impl LockedPackage {
     /// Whether this entry carries the [`TOOL_SCOPE`].
     pub fn is_tool(&self) -> bool {
         self.scope.as_deref() == Some(TOOL_SCOPE)
+    }
+
+    /// What the package publishes. Absent in the file means
+    /// [`JAR_PACKAGING`](crate::dependency::JAR_PACKAGING), the way an absent
+    /// `<packaging>` does in a POM.
+    pub fn packaging(&self) -> &str {
+        self.packaging.as_deref().unwrap_or(crate::dependency::JAR_PACKAGING)
     }
 }
 
@@ -158,6 +173,7 @@ impl Lockfile {
                 source: p.source,
                 scope: p.scope,
                 targets: p.targets,
+                packaging: p.packaging,
                 dependencies: p
                     .dependencies
                     .into_iter()
@@ -228,6 +244,8 @@ pub struct ResolvedPackageInfo {
     pub checksum: Option<String>,
     /// The targets that need it. Empty means all of them.
     pub targets: Vec<String>,
+    /// What it publishes, when that is not a jar.
+    pub packaging: Option<String>,
     /// Dependencies as `(group, artifact, version)` tuples.
     pub dependencies: Vec<(String, String, String)>,
 }

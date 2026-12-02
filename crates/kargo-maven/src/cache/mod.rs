@@ -6,6 +6,8 @@
 //! project that ships its own `.kargo/dependencies` -- the sample projects, a
 //! CI cache restored into the workspace -- is still read from.
 
+mod prune;
+
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,8 +15,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use kargo_util::fs::dir_size;
 
+use crate::aar;
 use crate::pom::{self, Pom};
-use crate::repository::Repository;
+use crate::repository::{self, Repository};
 
 /// `(group, artifact, version)`: what identifies one cached artifact.
 pub type Coordinate = (String, String, String);
@@ -118,13 +121,73 @@ impl LocalCache {
             .find(|path| path.is_file())
     }
 
+    /// Check if a packaged artifact is cached and return its path.
+    ///
+    /// `extension` is the POM's `<packaging>`. No classifier, for the reason
+    /// [`Repository::artifact_url`] takes none.
+    pub fn get_artifact(&self, group: &str, artifact: &str, version: &str, extension: &str) -> Option<PathBuf> {
+        let filename = repository::filename(artifact, version, None, extension);
+        self.find(group, artifact, version, &filename)
+    }
+
     /// Check if a JAR is cached and return its path.
     pub fn get_jar(&self, group: &str, artifact: &str, version: &str, classifier: Option<&str>) -> Option<PathBuf> {
-        let filename = match classifier {
-            Some(c) => format!("{artifact}-{version}-{c}.jar"),
-            None => format!("{artifact}-{version}.jar"),
-        };
+        let filename = repository::filename(artifact, version, classifier, repository::JAR_PACKAGING);
         self.find(group, artifact, version, &filename)
+    }
+
+    /// The cached file for a locked package, under the packaging the lockfile
+    /// recorded.
+    ///
+    /// This is the file the lockfile's checksum is of, which is what anything
+    /// deciding whether a package is cached or still intact has to look at:
+    /// asking for a jar instead would read every Android library as missing on
+    /// every build.
+    pub fn get_locked(&self, pkg: &kargo_core::lockfile::LockedPackage) -> Option<PathBuf> {
+        self.get_artifact(&pkg.group, &pkg.name, &pkg.version, pkg.packaging())
+    }
+
+    /// The expanded `.aar` for a coordinate, from wherever it was unpacked.
+    ///
+    /// `None` when this coordinate publishes no `.aar`, or when the one it
+    /// publishes has not been fetched yet.
+    pub fn get_aar(&self, group: &str, artifact: &str, version: &str) -> Option<aar::Unpacked> {
+        let archive = self.get_artifact(group, artifact, version, aar::PACKAGING)?;
+        aar::Unpacked::read(&aar::dir_beside(&archive))
+            .or_else(|| aar::Unpacked::read(&aar::dir_beside(&self.unpack_target(group, artifact, version))))
+    }
+
+    /// Expand a cached `.aar` so its `classes.jar` is a path a compiler can be
+    /// given.
+    ///
+    /// Expanding is separate from storing because the two do not always happen
+    /// together: a project that ships its own `.kargo/dependencies` has the
+    /// archive without ever having downloaded it.
+    ///
+    /// # Errors
+    ///
+    /// Whatever [`aar::unpack`] reports. A coordinate with no cached `.aar` is
+    /// `Ok(None)`, not an error.
+    pub fn unpack_aar(&self, group: &str, artifact: &str, version: &str) -> miette::Result<Option<aar::Unpacked>> {
+        let Some(archive) = self.get_artifact(group, artifact, version, aar::PACKAGING) else {
+            return Ok(None);
+        };
+        // Beside the archive when that is the store, and in the store when the
+        // archive came out of an overlay: an overlay is read from and never
+        // written to, so expanding into one would write where a lookup has
+        // promised not to.
+        let dest = match archive.starts_with(&self.store) {
+            true => aar::dir_beside(&archive),
+            false => aar::dir_beside(&self.unpack_target(group, artifact, version)),
+        };
+        aar::unpack(&archive, &dest).map(Some)
+    }
+
+    // The path the archive would have had in the store, whether or not it is
+    // there. Only its name and directory are used, to site the expansion.
+    fn unpack_target(&self, group: &str, artifact: &str, version: &str) -> PathBuf {
+        self.artifact_dir(group, artifact, version)
+            .join(repository::filename(artifact, version, None, aar::PACKAGING))
     }
 
     /// Check if a POM is cached and parse it.
@@ -169,6 +232,23 @@ impl LocalCache {
         self.put(group, artifact, version, &filename, pom_xml.as_bytes())
     }
 
+    /// Store a packaged artifact in the cache, named by its `<packaging>`.
+    ///
+    /// # Errors
+    ///
+    /// As [`put`](Self::put).
+    pub fn put_artifact(
+        &self,
+        group: &str,
+        artifact: &str,
+        version: &str,
+        extension: &str,
+        data: &[u8],
+    ) -> miette::Result<PathBuf> {
+        let filename = repository::filename(artifact, version, None, extension);
+        self.put(group, artifact, version, &filename, data)
+    }
+
     /// Store a JAR file in the cache.
     ///
     /// # Errors
@@ -182,16 +262,15 @@ impl LocalCache {
         classifier: Option<&str>,
         data: &[u8],
     ) -> miette::Result<PathBuf> {
-        let filename = match classifier {
-            Some(c) => format!("{artifact}-{version}-{c}.jar"),
-            None => format!("{artifact}-{version}.jar"),
-        };
+        let filename = repository::filename(artifact, version, classifier, repository::JAR_PACKAGING);
         self.put(group, artifact, version, &filename, data)
     }
 
-    /// Check whether the JAR for this coordinate exists in cache.
+    /// Check whether the packaged artifact for this coordinate exists in
+    /// cache, under either packaging Kargo knows how to compile against.
     pub fn has_artifact(&self, group: &str, artifact: &str, version: &str) -> bool {
         self.get_jar(group, artifact, version, None).is_some()
+            || self.get_artifact(group, artifact, version, aar::PACKAGING).is_some()
     }
 
     /// Fetch or download a POM, using cache when available.
@@ -237,16 +316,14 @@ impl LocalCache {
     /// Pruning to a keep set stays available for a cache that owns its store
     /// -- [`new`](Self::new) or [`from_root`](Self::from_root).
     pub fn prune(&self, keep: &HashSet<Coordinate>) -> u32 {
-        let mut removed = 0u32;
         if self.machine_wide {
             tracing::debug!("not pruning the machine-wide store at {}", self.store.display());
-            return removed;
+            return 0;
         }
         if !self.store.is_dir() {
-            return removed;
+            return 0;
         }
-        collect_version_dirs(&self.store, &self.store, keep, &mut removed);
-        removed
+        prune::to_keep_set(&self.store, keep)
     }
 
     /// Total size of the cache directory in bytes.
@@ -302,95 +379,4 @@ fn project_dependencies(project_root: &Path) -> PathBuf {
 
 fn coordinate_dir(root: &Path, group: &str, artifact: &str, version: &str) -> PathBuf {
     root.join(group.replace('.', "/")).join(artifact).join(version)
-}
-
-// The layout is `<root>/<group-path>/<artifact>/<version>/`, so a directory
-// holding files is a version directory and the coordinate is read back from its
-// depth below the root.
-fn collect_version_dirs(root: &Path, current: &Path, keep: &HashSet<Coordinate>, removed: &mut u32) {
-    let Ok(entries) = fs::read_dir(current) else {
-        return;
-    };
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
-
-        if holds_a_file(&path) {
-            if prune_version_dir(root, &path, keep) {
-                *removed += 1;
-            }
-        } else {
-            collect_version_dirs(root, &path, keep, removed);
-            remove_if_empty(&path);
-        }
-    }
-}
-
-// A directory holding only a POM is left alone: the resolver caches POMs for
-// versions that lose "nearest wins", and those are harmless.
-fn prune_version_dir(root: &Path, path: &Path, keep: &HashSet<Coordinate>) -> bool {
-    let Some(coordinate) = reconstruct_coordinate(root, path) else {
-        return false;
-    };
-    if keep.contains(&coordinate) || !holds_a_jar(path) {
-        return false;
-    }
-
-    if let Err(e) = fs::remove_dir_all(path) {
-        tracing::warn!("Failed to remove pruned cache artifact {}: {e}", path.display());
-    }
-    true
-}
-
-// Holding a file is what marks a directory as a version directory rather than a
-// group or artifact level above one.
-fn holds_a_file(dir: &Path) -> bool {
-    fs::read_dir(dir)
-        .map(|entries| entries.flatten().any(|e| e.path().is_file()))
-        .unwrap_or(false)
-}
-
-fn holds_a_jar(dir: &Path) -> bool {
-    fs::read_dir(dir)
-        .map(|entries| {
-            entries
-                .flatten()
-                .any(|e| e.path().extension().is_some_and(|ext| ext == "jar"))
-        })
-        .unwrap_or(false)
-}
-
-// A directory that cannot be read is treated as empty, which is what the
-// removal attempt then reports.
-fn remove_if_empty(dir: &Path) {
-    let empty = fs::read_dir(dir)
-        .map(|mut entries| entries.next().is_none())
-        .unwrap_or(true);
-    if !empty {
-        return;
-    }
-
-    if let Err(e) = fs::remove_dir(dir) {
-        tracing::warn!("Failed to remove empty cache directory {}: {e}", dir.display());
-    }
-}
-
-// `<root>/org/jetbrains/kotlin/kotlin-stdlib/2.3.0` reads back as
-// `("org.jetbrains.kotlin", "kotlin-stdlib", "2.3.0")`.
-fn reconstruct_coordinate(root: &Path, version_dir: &Path) -> Option<Coordinate> {
-    let rel = version_dir.strip_prefix(root).ok()?;
-    let components: Vec<_> = rel
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().to_string())
-        .collect();
-    if components.len() < 3 {
-        return None;
-    }
-    let version = components.last()?.clone();
-    let artifact = components[components.len() - 2].clone();
-    let group = components[..components.len() - 2].join(".");
-    Some((group, artifact, version))
 }

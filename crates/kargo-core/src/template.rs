@@ -12,7 +12,8 @@ use std::path::Path;
 use kargo_util::errors::KargoError;
 
 use crate::defaults::{
-    DEFAULT_ANDROID_COMPILE_SDK, DEFAULT_ANDROID_MIN_SDK, DEFAULT_ANDROID_TARGET_SDK, DEFAULT_JAVA_TARGET,
+    DEFAULT_ANDROIDX_APPCOMPAT_VERSION, DEFAULT_ANDROID_COMPILE_SDK, DEFAULT_ANDROID_MIN_SDK,
+    DEFAULT_ANDROID_TARGET_SDK, DEFAULT_JAVA_TARGET,
 };
 
 /// Metadata about a project template (name, description).
@@ -87,6 +88,10 @@ impl Context {
         vars.insert(
             "android_compile_sdk".to_string(),
             DEFAULT_ANDROID_COMPILE_SDK.to_string(),
+        );
+        vars.insert(
+            "androidx_appcompat_version".to_string(),
+            DEFAULT_ANDROIDX_APPCOMPAT_VERSION.to_string(),
         );
         Self { vars }
     }
