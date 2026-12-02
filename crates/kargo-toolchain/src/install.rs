@@ -20,7 +20,6 @@ pub fn toolchain_dir(version: &KotlinVersion) -> PathBuf {
     toolchains_dir().join(format!("kotlin-{version}"))
 }
 
-/// Path to the default-kotlin marker file.
 fn default_marker_path() -> PathBuf {
     kargo_util::dirs_path().join("default-kotlin")
 }
@@ -31,6 +30,14 @@ pub fn is_installed(version: &KotlinVersion) -> bool {
 }
 
 /// Download, verify, extract, and register a Kotlin compiler version.
+///
+/// A version already installed is returned as it stands, without a download.
+///
+/// # Errors
+///
+/// `KargoError::Network` if the archive or its checksum cannot be fetched,
+/// `KargoError::Checksum` if the two disagree, and `KargoError::Toolchain` or
+/// `KargoError::Io` if the archive cannot be extracted into place.
 pub async fn kotlin(version: &KotlinVersion, mirror: Option<&str>) -> miette::Result<PathBuf> {
     let dest = toolchain_dir(version);
     if dest.is_dir() {
@@ -60,8 +67,6 @@ pub async fn kotlin(version: &KotlinVersion, mirror: Option<&str>) -> miette::Re
     kargo_util::fs::ensure_dir(&toolchains_dir()).map_err(KargoError::Io)?;
     extract_zip(&zip_path, &dest)?;
 
-    // The zip often contains a top-level `kotlinc/` directory.
-    // If that's the only entry, move its contents up.
     flatten_single_child(&dest)?;
 
     ui::status("Installed", &format!("Kotlin {version} to {}", dest.display()));
@@ -69,6 +74,11 @@ pub async fn kotlin(version: &KotlinVersion, mirror: Option<&str>) -> miette::Re
 }
 
 /// Remove an installed Kotlin toolchain.
+///
+/// # Errors
+///
+/// `KargoError::Toolchain` if that version is not installed, or
+/// `KargoError::Io` if its directory cannot be removed.
 pub fn uninstall_kotlin(version: &KotlinVersion) -> miette::Result<()> {
     let dir = toolchain_dir(version);
     if !dir.is_dir() {
@@ -88,6 +98,10 @@ pub fn uninstall_kotlin(version: &KotlinVersion) -> miette::Result<()> {
 }
 
 /// Set the default Kotlin version.
+///
+/// # Errors
+///
+/// `KargoError::Io` if the marker file cannot be written.
 pub fn set_default(version: &KotlinVersion) -> miette::Result<()> {
     kargo_util::fs::ensure_dir(&kargo_util::dirs_path()).map_err(KargoError::Io)?;
     fs::write(default_marker_path(), version.to_string()).map_err(KargoError::Io)?;
@@ -116,7 +130,6 @@ pub fn list_installed() -> Vec<KotlinVersion> {
     versions
 }
 
-/// Extract a zip archive to `dest`.
 fn extract_zip(zip_path: &Path, dest: &Path) -> miette::Result<()> {
     let file = fs::File::open(zip_path).map_err(KargoError::Io)?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| KargoError::Toolchain {
@@ -171,8 +184,8 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> miette::Result<()> {
     Ok(())
 }
 
-/// If `dir` contains exactly one child directory, move its contents
-/// up to `dir` (common for archives with a wrapper folder like `kotlinc/`).
+// A Kotlin archive usually wraps everything in one `kotlinc/` directory; when
+// that is the only entry, its contents are promoted to `dir`.
 fn flatten_single_child(dir: &Path) -> miette::Result<()> {
     let entries: Vec<_> = fs::read_dir(dir)
         .map_err(KargoError::Io)?

@@ -25,20 +25,17 @@ use super::request::{
     excluded, inherited_exclusions, scope_for, warn_dropped, Contribution, Override, QueueEntry, Request,
 };
 
-/// How many POMs to fetch at once.
 const MAX_CONCURRENT_FETCHES: usize = 8;
 
-/// The Maven group whose artifacts ship as one release and have to resolve as
-/// one.
-///
-/// `kotlin-stdlib`, `-jdk7`, `-jdk8`, `-reflect`, `kotlin-test` and the rest
-/// are built together and read each other's internals: `kotlin-reflect` 2.3.21
-/// loads a stdlib class 2.1.10 does not have. Mediating them independently
-/// therefore turns a resolution decision into a `ClassNotFoundException` at
-/// startup that the user has no way to attribute.
-///
-/// Deliberately not `org.jetbrains.kotlinx`: coroutines and serialization are
-/// released on their own schedule and must keep their own versions.
+// These artifacts ship as one release and have to resolve as one.
+// `kotlin-stdlib`, `-jdk7`, `-jdk8`, `-reflect`, `kotlin-test` and the rest are
+// built together and read each other's internals: `kotlin-reflect` 2.3.21 loads
+// a stdlib class 2.1.10 does not have. Mediating them independently therefore
+// turns a resolution decision into a `ClassNotFoundException` at startup that
+// the user has no way to attribute.
+//
+// Deliberately not `org.jetbrains.kotlinx`: coroutines and serialization are
+// released on their own schedule and must keep their own versions.
 const KOTLIN_RELEASE_GROUP: &str = "org.jetbrains.kotlin";
 
 /// Where POMs come from, and the limit on asking for them at once.
@@ -135,7 +132,6 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// Take every entry sharing the front entry's depth.
     fn drain_level(&mut self) -> Vec<QueueEntry> {
         let depth = self.queue.front().map_or(0, |e| e.depth);
         let mut level = Vec::new();
@@ -149,7 +145,8 @@ impl<'a> Walk<'a> {
         level
     }
 
-    /// Fetch the level's POMs together, since each is an independent request.
+    // The level's POMs are fetched together, since each is an independent
+    // request.
     async fn prefetch(&mut self, level: &[QueueEntry]) {
         let wanted: HashSet<(String, String, String)> = level
             .iter()
@@ -182,7 +179,6 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// Settle one coordinate: record it, link it, and enqueue its dependencies.
     fn visit(&mut self, entry: QueueEntry) {
         let key = entry.key();
         self.version_requests
@@ -219,12 +215,10 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// Note that something answered a request with a different version.
-    ///
-    /// The override is what `kargo tree --conflicts` exists to print, and it
-    /// erases itself otherwise: every request for an overridden coordinate
-    /// reaches `visit` already rewritten, so there is nothing left to compare
-    /// by then.
+    // The override is what `kargo tree --conflicts` exists to print, and it
+    // erases itself otherwise: every request for an overridden coordinate
+    // reaches `visit` already rewritten, so there is nothing left to compare by
+    // then.
     fn record_override(&mut self, request: &Request) {
         // Several POMs can ask for the same version of the same coordinate,
         // and the report should say so once.
@@ -246,9 +240,8 @@ impl<'a> Walk<'a> {
         });
     }
 
-    /// Whether a shallower or equal declaration already decided this
-    /// coordinate. Maven's nearest-wins rule means it keeps its version, and a
-    /// disagreement is reported rather than applied.
+    // Maven's nearest-wins rule: a shallower or equal declaration keeps its
+    // version, and a disagreement is reported rather than applied.
     fn already_nearer(&mut self, entry: &QueueEntry, key: &str) -> bool {
         let Some((chosen, chosen_depth)) = self.resolved.get(key) else {
             return false;
@@ -269,7 +262,6 @@ impl<'a> Walk<'a> {
         true
     }
 
-    /// Hang the node off its parent, or off the root for a direct dependency.
     fn link(&mut self, entry: &QueueEntry, node: petgraph::graph::NodeIndex) {
         let edge = DepEdge {
             scope: entry.scope.clone(),
@@ -285,8 +277,6 @@ impl<'a> Walk<'a> {
         self.graph.add_edge(parent, node, edge);
     }
 
-    /// The dependencies a POM contributes, with this entry's exclusions and
-    /// scope carried down, and the requests the lockfile answered differently.
     fn children(&self, entry: &QueueEntry, pom: &Pom, key: &str) -> Contribution {
         let mut contribution = Contribution::default();
 
@@ -319,13 +309,11 @@ impl<'a> Walk<'a> {
         contribution
     }
 
-    /// The version to resolve a POM dependency at.
-    ///
-    /// The dependency's own version, or the one `dependencyManagement`
-    /// supplies -- which, the POM being effective, covers what its parents
-    /// manage and what its imported BOMs do. A transitive dependency then
-    /// defers to the lockfile so a build stays reproducible; one the manifest
-    /// declares does not, because the manifest is newer.
+    // The dependency's own version, or the one `dependencyManagement` supplies
+    // -- which, the POM being effective, covers what its parents manage and
+    // what its imported BOMs do. A transitive dependency then defers to the
+    // lockfile so a build stays reproducible; one the manifest declares does
+    // not, because the manifest is newer.
     fn version_for(&self, dep: &Dependency, pom: &Pom) -> Option<Request> {
         let declared = dep.version.clone().or_else(|| {
             pom.managed_version(&dep.group_id, &dep.artifact_id)
@@ -347,20 +335,17 @@ impl<'a> Walk<'a> {
         })
     }
 
-    /// Which version wins for a transitive request, and what decided it.
-    ///
-    /// Three answers in precedence order:
-    ///
-    /// 1. **The manifest.** A coordinate the project declares keeps the
-    ///    version the project gave it -- including a Kotlin artifact, because
-    ///    an explicit declaration is the user overriding this rule on purpose.
-    ///    That is the documented way out of the rule below, and it has to
-    ///    keep working.
-    /// 2. **`package.kotlin`.** Ahead of the lockfile deliberately: a pin
-    ///    written by a resolution that predates this rule recorded the split
-    ///    versions, and preserving it would reproduce the crash faithfully
-    ///    rather than fix it.
-    /// 3. **The lockfile**, so an unrelated coordinate stays reproducible.
+    // Three answers, in the precedence the body applies them:
+    //
+    // 1. The manifest. A coordinate the project declares keeps the version the
+    //    project gave it -- including a Kotlin artifact, because an explicit
+    //    declaration is the user overriding the alignment on purpose. That is
+    //    the documented way out of rule 2, and it has to keep working.
+    // 2. `package.kotlin`. Ahead of the lockfile deliberately: a pin written by
+    //    a resolution that predates the alignment recorded the split versions,
+    //    and preserving it would reproduce the crash faithfully rather than fix
+    //    it.
+    // 3. The lockfile, so an unrelated coordinate stays reproducible.
     fn answer(&self, dep_key: &str, group: &str, declared: &str) -> (String, Override) {
         if self.direct_keys.contains(dep_key) {
             return (declared.to_string(), Override::None);

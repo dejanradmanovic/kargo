@@ -10,14 +10,11 @@ use kargo_util::ui;
 
 use crate::cli::Cli;
 
-/// The stack the script is rendered on.
-///
-/// The generators walk the whole command tree, which an unoptimized build
-/// measured at between 512 KiB and 1 MiB of stack -- more than what is left of
-/// the 1 MiB the main thread gets on `x86_64-pc-windows-msvc`, where it
-/// overflowed the stack instead of printing anything. A thread stack is
-/// reserved rather than committed, so asking for room costs address space and
-/// not memory.
+// The generators walk the whole command tree, which an unoptimized build
+// measured at between 512 KiB and 1 MiB of stack -- more than what is left of
+// the 1 MiB the main thread gets on `x86_64-pc-windows-msvc`, where it
+// overflowed the stack instead of printing anything. A thread stack is reserved
+// rather than committed, so asking for room costs address space and not memory.
 const RENDER_STACK: usize = 8 * 1024 * 1024;
 
 pub fn exec(shell: Shell, install: bool) -> Result<()> {
@@ -32,7 +29,6 @@ pub fn exec(shell: Shell, install: bool) -> Result<()> {
     Ok(())
 }
 
-/// Render the completion script for `shell`, on a thread with [`RENDER_STACK`].
 fn generate(shell: Shell) -> Result<String> {
     let worker = std::thread::Builder::new()
         .stack_size(RENDER_STACK)
@@ -55,17 +51,14 @@ fn render(shell: Shell) -> String {
     String::from_utf8_lossy(&script).into_owned()
 }
 
-/// Write the script to stdout, a line at a time.
-///
-/// `ui::data` is the only path to stdout, and a completion script is exactly
-/// the pipeable output stdout is reserved for.
+// `ui::data` is the only path to stdout, and a completion script is exactly the
+// pipeable output stdout is reserved for.
 fn emit(script: &str) {
     for line in script.lines() {
         ui::data(line);
     }
 }
 
-/// Say where the script went, and what the shell still needs to load it.
 fn report(location: &Location) {
     ui::status_success("Installed", &format!("completions to {}", location.path.display()));
 

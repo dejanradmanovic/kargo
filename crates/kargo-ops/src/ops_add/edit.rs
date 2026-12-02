@@ -18,7 +18,8 @@ pub(super) fn insert(doc: &mut DocumentMut, path: &[&str], key: &str, value: &st
     table.sort_values();
 }
 
-/// The table at `path`, creating the tables along the way.
+// Creates the tables along the way, so a section the manifest does not have
+// yet is not a failure.
 fn table_at<'doc>(doc: &'doc mut DocumentMut, path: &[&str]) -> Option<&'doc mut Table> {
     let mut current = doc.as_table_mut();
     for &key in path {

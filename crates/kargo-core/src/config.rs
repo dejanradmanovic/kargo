@@ -53,7 +53,8 @@ pub struct Build {
     /// change recompiles one file or the whole source set.
     #[serde(default, rename = "compiler-backend")]
     pub compiler_backend: CompilerBackend,
-    /// Whether compilation reuses a long-lived compiler process. Off leaves
+    /// Whether compilation reuses a long-lived compiler process. On by
+    /// default, since a warm compiler is the point of having one; off leaves
     /// every build paying Kotlin compiler startup.
     #[serde(default = "default_daemon")]
     pub daemon: bool,
@@ -70,9 +71,6 @@ impl Default for Build {
     }
 }
 
-/// A warm compiler is the point of having one, so it is on unless something
-/// says otherwise. `--no-daemon` is the per-build way to say that, and a CI
-/// runner that builds once sets this instead.
 fn default_daemon() -> bool {
     true
 }
@@ -104,10 +102,7 @@ pub enum CompilerBackend {
     BuildTools,
 }
 
-/// The environment variable that overrides `[build] daemon`.
 const DAEMON_VAR: &str = "KARGO_NO_DAEMON";
-
-/// The environment variable that overrides `[build] compiler-backend`.
 const BACKEND_VAR: &str = "KARGO_COMPILER_BACKEND";
 
 impl Build {
@@ -137,17 +132,13 @@ impl Build {
     }
 }
 
-/// [`Build::daemon_allowed`] with the environment supplied, for the reason
-/// [`resolve_backend`] takes its value that way.
+// Both of these take the environment's value rather than reading it, because
+// the environment is process-wide: a test that set the variable would decide
+// the answer for every other test sharing the binary.
 fn resolve_daemon(configured: bool, flag: bool, variable: bool) -> bool {
     configured && !flag && !variable
 }
 
-/// [`Build::backend`] with the variable's value supplied.
-///
-/// A function of its two inputs rather than a method reading the environment,
-/// because the environment is process-wide: a test that set the variable would
-/// decide the backend for every other test sharing the binary.
 fn resolve_backend(configured: CompilerBackend, value: Option<&str>) -> CompilerBackend {
     match value.map(str::trim) {
         Some("build-tools") => CompilerBackend::BuildTools,
@@ -219,10 +210,8 @@ impl Cache {
     }
 }
 
-/// Resolve a leading `~` against the user's home directory.
-///
-/// Only a leading one, and only as a whole path component: a `~` elsewhere in
-/// a path is a legal filename character, and so is one in `~foo`.
+// Only a leading `~`, and only as a whole path component: a `~` elsewhere in a
+// path is a legal filename character, and so is one in `~foo`.
 fn expand_tilde(path: &str) -> PathBuf {
     match path.strip_prefix('~') {
         Some("") => kargo_util::home_path(),
@@ -280,7 +269,13 @@ pub struct Format {
 }
 
 impl Global {
-    /// Load the global configuration from `~/.kargo/config.toml`, or return defaults if the file doesn't exist.
+    /// Load the global configuration from `~/.kargo/config.toml`, falling back
+    /// to the defaults when there is no such file.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Config` if the file exists but cannot be read, or does not
+    /// parse as TOML.
     pub fn load() -> miette::Result<Self> {
         let path = Self::default_path();
         if path.is_file() {

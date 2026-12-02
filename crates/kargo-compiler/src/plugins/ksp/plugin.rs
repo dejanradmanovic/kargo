@@ -61,8 +61,8 @@ pub fn build_ksp1_args(ksp: &KspToolchain, ap: &ApContext<'_>, options: &BTreeMa
     args
 }
 
-/// One `-P=plugin:<id>:<key>=<value>`, which is how `kotlinc` passes anything
-/// to a compiler plugin.
+// `-P=plugin:<id>:<key>=<value>` is how `kotlinc` passes anything to a compiler
+// plugin.
 fn plugin_option(key: &str, value: &str) -> String {
     format!("-P=plugin:{KSP_PLUGIN_ID}:{key}={value}")
 }

@@ -33,9 +33,8 @@ pub(super) fn generate_build_config(ctx: &crate::BuildContext, profile_name: &st
     )
 }
 
-/// The `build_config` entries contributed by the default flavor of each
-/// dimension. These override the manifest's own, which is why the caller
-/// applies them second.
+// The entries contributed by the default flavor of each dimension. These
+// override the manifest's own, which is why the caller applies them second.
 fn selected_flavor_fields(manifest: &Manifest) -> Vec<(String, String)> {
     let Some(ref flavors) = manifest.flavors else {
         return Vec::new();

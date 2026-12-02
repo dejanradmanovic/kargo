@@ -11,13 +11,18 @@ use kargo_util::errors::KargoError;
 use super::{Manifest, PackageMetadata, RepositoryEntry};
 use crate::dependency::Dependency;
 
-/// One failed rule, as the error a user sees.
 fn invalid(message: String) -> miette::Report {
     KargoError::Manifest { message }.into()
 }
 
 impl Manifest {
     /// Validate semantic constraints that TOML deserialization cannot enforce.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Manifest` naming the rule that failed: a dependency key
+    /// declared in two sections, or a `[package]` name, version, Kotlin
+    /// version, group or repository that one of the field rules rejects.
     pub fn validate(&self) -> miette::Result<()> {
         self.package.validate()?;
         self.reject_duplicate_dependencies()?;
@@ -25,8 +30,8 @@ impl Manifest {
         Ok(())
     }
 
-    /// A key declared in two sections resolves to two versions of the same
-    /// thing, with nothing to say which one wins.
+    // A key declared in two sections resolves to two versions of the same
+    // thing, with nothing to say which one wins.
     fn reject_duplicate_dependencies(&self) -> miette::Result<()> {
         let sections: &[(&str, &BTreeMap<String, Dependency>)] = &[
             ("dependencies", &self.dependencies),
@@ -48,8 +53,8 @@ impl Manifest {
         Ok(())
     }
 
-    /// A warning rather than an error: the password works, it is just
-    /// committed to the repository along with the manifest.
+    // A warning rather than an error: the password works, it is just committed
+    // to the repository along with the manifest.
     fn warn_about_plaintext_passwords(&self) {
         for (name, entry) in &self.repositories {
             let RepositoryEntry::Detailed { password: Some(pw), .. } = entry else {
@@ -74,8 +79,8 @@ impl PackageMetadata {
         self.validate_repository()
     }
 
-    /// The name becomes a directory name and a Maven artifact id, so it is
-    /// held to what both of those accept.
+    // The name becomes a directory name and a Maven artifact id, so it is held
+    // to what both of those accept.
     fn validate_name(&self) -> miette::Result<()> {
         if self.name.is_empty() {
             return Err(invalid("package.name must not be empty".into()));

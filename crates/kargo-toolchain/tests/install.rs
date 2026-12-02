@@ -13,16 +13,15 @@ fn is_installed_returns_false_for_missing() {
 
 #[test]
 fn set_and_get_default() {
-    // Use a unique version to avoid interfering with real state
+    // A version nothing real uses, so the marker this writes cannot disturb the
+    // machine's own default.
     let v = KotlinVersion::from_str("0.0.1").unwrap();
 
-    // Set default
     install::set_default(&v).unwrap();
 
     let got = install::get_default();
     assert_eq!(got, Some(v.clone()));
 
-    // Clean up: restore previous default or remove
     let marker = kargo_util::dirs_path().join("default-kotlin");
     let _ = std::fs::remove_file(marker);
 }

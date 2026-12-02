@@ -33,6 +33,11 @@ pub struct Invocation<'a> {
 /// Returns whether it generated any Kotlin. `Ok(false)` also covers the cases
 /// where there is nothing to run: a KSP1 toolchain, no fetched processor, or
 /// no source directory.
+///
+/// # Errors
+///
+/// `KargoError::AnnotationProcessing` if KSP2 ran and failed, and
+/// `KargoError::Io` if its output directories cannot be prepared.
 pub fn run_ksp2_standalone(
     ksp: &KspToolchain,
     ap: &ApContext<'_>,
@@ -51,7 +56,6 @@ pub fn run_ksp2_standalone(
     run.interpret(&output)
 }
 
-/// One standalone run: the classpaths it needs and where it writes.
 struct Run<'a> {
     ap: &'a ApContext<'a>,
     paths: KspPaths,
@@ -65,7 +69,6 @@ struct Run<'a> {
 }
 
 impl<'a> Run<'a> {
-    /// Everything a run needs, or `None` when there is nothing to run.
     fn prepare(ksp: &KspToolchain, ap: &'a ApContext<'a>) -> miette::Result<Option<Self>> {
         let KspToolchain::Ksp2 {
             aa_jar,
@@ -114,12 +117,10 @@ impl<'a> Run<'a> {
         }))
     }
 
-    /// Empty the output directories, keeping the caches.
-    ///
-    /// An aggregating processor writes one file from many inputs, so a file
-    /// left by a previous run can collide with what this one produces. The
-    /// caches survive, which is what lets KSP2 track input-to-output mappings
-    /// and process only what changed.
+    // An aggregating processor writes one file from many inputs, so a file left
+    // by a previous run can collide with what this one produces. The caches
+    // survive, which is what lets KSP2 track input-to-output mappings and
+    // process only what changed.
     fn reset_output(&self) {
         for dir in self.paths.generated() {
             if dir.is_dir() {
@@ -129,7 +130,6 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// The `java` invocation for the pass.
     fn command(&self, invocation: &Invocation<'_>) -> CommandBuilder {
         let java = kargo_toolchain::sdk::jdk_tool(self.ap.jdk_home, "java");
         CommandBuilder::new(java.to_string_lossy().to_string())
@@ -137,7 +137,7 @@ impl<'a> Run<'a> {
             .env("JAVA_HOME", self.ap.jdk_home.to_string_lossy().to_string())
     }
 
-    /// Everything KSP2 is told, in the order it expects.
+    // In the order KSP2 expects them.
     fn args(&self, invocation: &Invocation<'_>) -> Vec<String> {
         let paths = &self.paths;
         let mut args = vec![
@@ -179,7 +179,6 @@ impl<'a> Run<'a> {
         args
     }
 
-    /// Relay the diagnostics, then report whether anything was generated.
     fn interpret(&self, output: &std::process::Output) -> miette::Result<bool> {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -199,11 +198,9 @@ impl<'a> Run<'a> {
     }
 }
 
-/// The `-modified-sources` and `-removed-sources` arguments.
-///
-/// KSP2 distinguishes the two, and a path that no longer exists is a removal
-/// rather than a modification -- telling it otherwise leaves the output of a
-/// deleted source in place.
+// KSP2 distinguishes `-modified-sources` from `-removed-sources`, and a path
+// that no longer exists is a removal rather than a modification -- telling it
+// otherwise leaves the output of a deleted source in place.
 fn incremental_args(changed: Option<&[PathBuf]>) -> Vec<String> {
     let Some(changed) = changed.filter(|paths| !paths.is_empty()) else {
         return Vec::new();
@@ -228,18 +225,16 @@ fn incremental_args(changed: Option<&[PathBuf]>) -> Vec<String> {
     args
 }
 
-/// Pass KSP2's own warnings and errors through, in the shape editors parse.
+// Passed through in the shape editors parse.
 fn relay_diagnostics(stderr: &str, stdout: &str) {
     for line in diagnostics(stderr, stdout) {
         ui::diagnostic(line);
     }
 }
 
-/// The diagnostic lines worth relaying.
-///
-/// Two are dropped: KSP2 reports a worker exiting and a bare `AssertionError`
-/// on runs that then succeed, and relaying those would have users chasing a
-/// failure that did not happen.
+// Two kinds are dropped: KSP2 reports a worker exiting and a bare
+// `AssertionError` on runs that then succeed, and relaying those would have
+// users chasing a failure that did not happen.
 fn diagnostics<'a>(stderr: &'a str, stdout: &'a str) -> Vec<&'a str> {
     stderr
         .lines()

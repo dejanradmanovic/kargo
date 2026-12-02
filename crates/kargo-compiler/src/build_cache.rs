@@ -17,13 +17,13 @@ use crate::fingerprint::Fingerprint;
 
 const SIZE_FILE: &str = ".kargo-cache-size";
 
-/// Written last by [`BuildCache::put`], so its presence is what tells a
-/// finished entry from one an interrupted build left half-copied. Its
-/// contents are the timestamp eviction orders by.
+// Written last by `BuildCache::put`, so its presence is what tells a finished
+// entry from one an interrupted build left half-copied. Its contents are the
+// timestamp eviction orders by.
 const MARKER_FILE: &str = ".kargo-cache-marker";
 
-/// The limit when `[cache] max-size` names none: 10GB, as
-/// `docs/src/reference/config.md` states.
+// The limit when `[cache] max-size` names none: 10GB, as
+// `docs/src/reference/config.md` states.
 const DEFAULT_MAX_BYTES: u64 = 10 * 1024 * 1024 * 1024;
 
 /// Local build cache backed by the filesystem.
@@ -96,6 +96,11 @@ impl BuildCache {
     /// over the tree it just wrote.
     ///
     /// Does nothing at all when [`writing`](Self::writing) is off.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Io` if the entry directory cannot be created or the classes
+    /// cannot be copied into it.
     pub fn put(&self, fp: &Fingerprint, classes_dir: &Path) -> miette::Result<()> {
         if !self.writes {
             return Ok(());
@@ -131,6 +136,11 @@ impl BuildCache {
     /// restored-to state does not contain -- would otherwise survive the
     /// restore and go on reaching the classpath and the jar, which is a
     /// cache-restored build differing from a clean one.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Io` if the target cannot be emptied or the entry cannot be
+    /// copied back. A cache miss is `Ok(false)`, not an error.
     pub fn restore(&self, fp: &Fingerprint, target_dir: &Path) -> miette::Result<bool> {
         let entry_dir = match self.get(fp) {
             Some(d) => d,
@@ -169,6 +179,12 @@ impl BuildCache {
     }
 
     /// Remove all cached entries.
+    ///
+    /// Returns the number of bytes that were in the cache.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Io` if the cache directory cannot be removed.
     pub fn clean(&self) -> miette::Result<u64> {
         let size = self.size();
         if self.root.is_dir() {
@@ -261,13 +277,12 @@ impl BuildCache {
     }
 }
 
-/// Whether the entry holds a finished `put`.
 fn is_complete(entry_dir: &Path) -> bool {
     entry_dir.is_dir() && entry_dir.join(MARKER_FILE).is_file()
 }
 
-/// Stamp the entry as used, for eviction order, and report what the marker
-/// costs so a caller tracking the cache's size can account for it.
+// Stamps the entry as used, for eviction order, and reports what the marker
+// costs so a caller tracking the cache's size can account for it.
 fn touch(entry_dir: &Path) -> u64 {
     let marker = entry_dir.join(MARKER_FILE);
     let stamp = chrono_now();

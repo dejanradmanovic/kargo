@@ -39,7 +39,6 @@ pub fn launcher(kotlin_home: &Path, name: &str) -> PathBuf {
 }
 
 impl ToolchainPaths {
-    /// Build paths from a toolchain root directory.
     fn from_home(home: PathBuf, version: KotlinVersion) -> Self {
         let kotlinc = launcher(&home, "kotlinc");
 
@@ -66,6 +65,11 @@ impl ToolchainPaths {
 /// 1. If the version is already installed under `~/.kargo/toolchains/`, use it.
 /// 2. If `auto_download` is true, download and install it.
 /// 3. Otherwise return an error.
+///
+/// # Errors
+///
+/// `KargoError::Toolchain` if the version is not installed and `auto_download`
+/// is false, or whatever the download and install report when it is true.
 pub async fn resolve_toolchain(
     version: &KotlinVersion,
     auto_download: bool,
@@ -92,6 +96,11 @@ pub async fn resolve_toolchain(
 ///
 /// Reads `Kargo.toml` in `project_dir` (or its ancestors) to find the
 /// required Kotlin version, then resolves the toolchain.
+///
+/// # Errors
+///
+/// `KargoError::Manifest` if no `Kargo.toml` is found or it cannot be read,
+/// and whatever [`resolve_toolchain`] reports for the version it names.
 pub async fn resolve_project_toolchain(
     project_dir: &std::path::Path,
     auto_download: bool,

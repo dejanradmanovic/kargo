@@ -126,8 +126,6 @@ fn depth_limits_how_far_the_tree_descends() {
     );
 }
 
-// -- --why -----------------------------------------------------------------
-
 #[test]
 fn why_indents_each_step_of_the_path() {
     let lines = data_lines(render(
@@ -195,8 +193,6 @@ fn why_takes_precedence_over_the_other_modes() {
     );
 }
 
-// -- --conflicts -----------------------------------------------------------
-
 #[test]
 fn conflicts_reports_none_as_a_status_line() {
     let output = render(
@@ -246,8 +242,6 @@ fn conflicts_renders_the_report_as_one_block() {
     );
     assert!(!lines[0].ends_with('\n'), "the block is trimmed");
 }
-
-// -- --licenses ------------------------------------------------------------
 
 #[test]
 fn licenses_prints_the_name_that_was_looked_up() {
@@ -332,8 +326,6 @@ fn licenses_on_a_resolution_with_no_artifacts_prints_nothing() {
 
     assert!(lines.is_empty());
 }
-
-// -- --duplicates ----------------------------------------------------------
 
 #[test]
 fn duplicates_lists_every_requested_version_against_the_resolved_one() {
@@ -434,8 +426,6 @@ fn duplicates_output_is_ordered_regardless_of_map_iteration() {
         "version_requests is a HashMap, so the lines must be sorted before printing"
     );
 }
-
-// -- --inverted ------------------------------------------------------------
 
 #[test]
 fn inverted_renders_the_dependents_tree() {

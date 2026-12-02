@@ -30,8 +30,8 @@ use kargo_util::errors::KargoError;
 /// carrying this prefix is Kargo's and not evidence of a daemon.
 pub(super) const OURS: &str = "kargo-";
 
-/// Kargo's own file in a run directory, naming what the daemon was started
-/// for. Not a run file: the daemon neither writes nor reads it.
+// Kargo's own file in a run directory, naming what the daemon was started for.
+// Not a run file: the daemon neither writes nor reads it.
 const MARKER: &str = "kargo-daemon";
 
 /// The file whose existence keeps the daemon alive.
@@ -150,6 +150,10 @@ impl Daemon {
 /// Written when the daemon is started, which is the only moment Kargo knows
 /// both the directory and what went into it. A marker that cannot be written
 /// costs a line in a report, so it is never worth failing a build over.
+///
+/// # Errors
+///
+/// `KargoError::Io` if the run directory or the marker cannot be written.
 pub fn mark(run_dir: &Path, description: &str) -> miette::Result<()> {
     std::fs::create_dir_all(run_dir).map_err(KargoError::Io)?;
     std::fs::write(run_dir.join(MARKER), description).map_err(KargoError::Io)?;

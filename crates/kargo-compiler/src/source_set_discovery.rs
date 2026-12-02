@@ -49,10 +49,8 @@ fn discover_single_target(src: &Path) -> DiscoveredSources {
     }
 }
 
-/// The KMP source-set tree as it is built up.
-///
-/// Every name is added at most once: an intermediate like `apple` is shared by
-/// several leaf targets, and each leaf asks for the ones it sits under.
+// Every name is added at most once: an intermediate like `apple` is shared by
+// several leaf targets, and each leaf asks for the ones it sits under.
 struct Kmp<'a> {
     src: &'a Path,
     hierarchy: SourceSetHierarchy,
@@ -63,8 +61,8 @@ struct Kmp<'a> {
 }
 
 impl<'a> Kmp<'a> {
-    /// A tree holding only `commonMain` and `commonTest`, which every KMP
-    /// project has whether or not its directories exist yet.
+    // Starts with `commonMain` and `commonTest`, which every KMP project has
+    // whether or not its directories exist yet.
     fn new(src: &'a Path) -> Self {
         Self {
             src,
@@ -76,11 +74,9 @@ impl<'a> Kmp<'a> {
         }
     }
 
-    /// Add `<name>Main` and `<name>Test`, each at most once.
-    ///
-    /// A test set depends on both its parent's test set and its own main set,
-    /// which is what lets a test see the target's own declarations as well as
-    /// the shared ones.
+    // Adds `<name>Main` and `<name>Test`, each at most once. A test set depends
+    // on both its parent's test set and its own main set, which is what lets a
+    // test see the target's own declarations as well as the shared ones.
     fn add(&mut self, name: &str) {
         let parent = self.parent_of(name);
 
@@ -98,7 +94,7 @@ impl<'a> Kmp<'a> {
         }
     }
 
-    /// The name's parent in the standard hierarchy, or `common` at the top.
+    // `common` is the answer at the top of the hierarchy.
     fn parent_of(&self, name: &str) -> &'static str {
         self.hierarchy.ancestors_of(name).first().copied().unwrap_or("common")
     }

@@ -25,7 +25,6 @@ pub struct OutdatedOptions {
     pub major: bool,
 }
 
-/// A single outdated dependency entry.
 struct OutdatedEntry {
     group: String,
     artifact: String,
@@ -35,7 +34,6 @@ struct OutdatedEntry {
     section: String,
 }
 
-/// One dependency to check, and the section it was declared in.
 struct Declared {
     group: String,
     artifact: String,
@@ -44,7 +42,6 @@ struct Declared {
 }
 
 impl Declared {
-    /// The entry to report, if `latest` is newer than what is declared.
     fn outdated_by(&self, latest: &str) -> Option<OutdatedEntry> {
         let newer = version::Version::parse(latest) > version::Version::parse(&self.version);
         if !newer {
@@ -63,6 +60,11 @@ impl Declared {
 }
 
 /// Check direct dependencies for available updates and print a report.
+///
+/// # Errors
+///
+/// `KargoError::Manifest` if the manifest cannot be read, and
+/// `KargoError::Network` on the first metadata request that fails.
 pub async fn outdated(project_root: &Path, opts: &OutdatedOptions) -> miette::Result<()> {
     let started = Instant::now();
     let manifest = Manifest::from_path(&project_root.join("Kargo.toml"))?;
@@ -95,7 +97,7 @@ pub async fn outdated(project_root: &Path, opts: &OutdatedOptions) -> miette::Re
     Ok(())
 }
 
-/// Query the metadata for every declared version, eight requests at a time.
+// Eight requests at a time, since each is an independent metadata fetch.
 async fn check_all(manifest: &Manifest) -> miette::Result<Vec<OutdatedEntry>> {
     let repos = resolver::build_repos(manifest);
     let client = download::build_client()?;
@@ -132,10 +134,8 @@ async fn check_all(manifest: &Manifest) -> miette::Result<Vec<OutdatedEntry>> {
     gather(join_set).await
 }
 
-/// The newer release of one dependency, if there is one.
-///
-/// The first repository that answers decides: a dependency resolves from one
-/// repository, so a later one's metadata describes a different artifact.
+// The first repository that answers decides: a dependency resolves from one
+// repository, so a later one's metadata describes a different artifact.
 async fn newer_release(
     client: &Client,
     repos: &[Repository],
@@ -152,16 +152,13 @@ async fn newer_release(
     Ok(None)
 }
 
-/// The release a metadata document advertises.
-///
-/// `release` over `latest`, because `latest` can name a snapshot that nobody
-/// should be told to upgrade to.
+// `release` over `latest`, because `latest` can name a snapshot that nobody
+// should be told to upgrade to.
 fn advertised_release(xml: &str) -> Option<String> {
     let meta = metadata::parse(xml).ok()?;
     meta.release.or(meta.latest)
 }
 
-/// Drain the fan-out, failing on the first query that failed.
 async fn gather(mut join_set: JoinSet<miette::Result<Option<OutdatedEntry>>>) -> miette::Result<Vec<OutdatedEntry>> {
     let mut entries = Vec::new();
 
@@ -177,10 +174,8 @@ async fn gather(mut join_set: JoinSet<miette::Result<Option<OutdatedEntry>>>) ->
     Ok(entries)
 }
 
-/// Render the report table, header included.
-///
-/// `include_major` mirrors `--major`: a major bump is listed only when it is
-/// asked for, because applying one is not a routine update.
+// `include_major` mirrors `--major`: a major bump is listed only when it is
+// asked for, because applying one is not a routine update.
 fn render_report(entries: &[OutdatedEntry], include_major: bool) -> Vec<String> {
     let mut lines = vec![
         format!("{:<50} {:<15} {:<15} Section", "Dependency", "Current", "Latest"),
@@ -206,10 +201,8 @@ fn render_report(entries: &[OutdatedEntry], include_major: bool) -> Vec<String> 
     lines
 }
 
-/// Every dependency the manifest declares, labelled with its section.
-///
-/// A catalog reference is skipped: its version lives in the catalog, so the
-/// manifest has nothing here to compare against.
+// A catalog reference is skipped: its version lives in the catalog, so the
+// manifest has nothing here to compare against.
 fn declared_deps(manifest: &Manifest) -> Vec<Declared> {
     let mut sections: Vec<(String, &BTreeMap<String, Dependency>)> = vec![
         ("dependencies".to_string(), &manifest.dependencies),
@@ -240,7 +233,6 @@ fn declared_deps(manifest: &Manifest) -> Vec<Declared> {
     declared
 }
 
-/// The coordinate a declaration names, in either of the two spelled-out forms.
 fn coordinate(dep: &Dependency) -> Option<(String, String, String)> {
     match dep {
         Dependency::Short(s) => {
@@ -252,7 +244,7 @@ fn coordinate(dep: &Dependency) -> Option<(String, String, String)> {
     }
 }
 
-/// Quick heuristic: check if the first numeric segment differs.
+// A heuristic: the first numeric segment differing is taken as a major bump.
 fn is_major_bump(current: &str, latest: &str) -> bool {
     let c_major = current.split('.').next().and_then(|s| s.parse::<u64>().ok());
     let l_major = latest.split('.').next().and_then(|s| s.parse::<u64>().ok());

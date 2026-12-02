@@ -61,9 +61,8 @@ pub struct Stale {
 /// compiler arguments, or a change to the compiled output this unit sits on
 /// top of. Only a unit that fails that comparison is hashed in full.
 pub fn check(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> Decision {
-    // If output directory doesn't exist or is empty, definitely rebuild.
-    // The directory may have been re-created (e.g. by BuildContext) after
-    // a clean, so an empty dir must also trigger a rebuild.
+    // An empty directory counts as a missing one: `BuildContext` re-creates it
+    // after a clean, so its existence says nothing about what is in it.
     if !unit.output_dir.is_dir() || dir_is_empty(&unit.output_dir) {
         let sources = unit.all_sources();
         let markers = markers(unit, kotlin_version, &sources);
@@ -162,6 +161,11 @@ fn markers(unit: &CompilationUnit, kotlin_version: &str, sources: &[PathBuf]) ->
 
 /// Save the fingerprint, mtime, and settings markers after a successful
 /// compilation.
+///
+/// # Errors
+///
+/// `KargoError::Io` or `KargoError::Fs` if a marker cannot be written, which
+/// leaves the unit reading as stale rather than wrongly up-to-date.
 pub fn mark_complete(fp_dir: &Path, unit_name: &str, stale: &Stale) -> miette::Result<()> {
     fingerprint::save(fp_dir, unit_name, &stale.fingerprint)?;
     fingerprint::save_mtime(fp_dir, unit_name, stale.mtime, stale.source_count)?;

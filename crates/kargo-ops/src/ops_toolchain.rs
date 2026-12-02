@@ -17,10 +17,8 @@ fn try_load_project_manifest() -> Option<Manifest> {
     Manifest::from_path(&manifest_dir.join("Kargo.toml")).ok()
 }
 
-/// A version to install, and where the request for it came from.
-///
-/// The source is reported in the status line, so a user can tell a flag from
-/// a manifest value from a built-in default.
+// The source is reported in the status line, so a user can tell a flag from a
+// manifest value from a built-in default.
 struct Requested<T> {
     version: T,
     from: &'static str,
@@ -31,6 +29,11 @@ struct Requested<T> {
 ///
 /// Installing nothing is a usage error rather than a silent success, since
 /// the command with no argument outside a project cannot know what to fetch.
+///
+/// # Errors
+///
+/// `KargoError::Usage` when there is nothing to install, and whatever the
+/// Kotlin, JDK and Android installs report.
 pub async fn cmd_install(
     version_str: Option<&str>,
     jdk_version: Option<&str>,
@@ -72,9 +75,8 @@ fn nothing_to_install() -> miette::Report {
     .into()
 }
 
-/// The Kotlin version to install: the argument, else the project's.
-///
-/// `None` means there is nothing to install and no project to ask.
+// The argument, else the project's. `None` means there is nothing to install
+// and no project to ask.
 fn kotlin_request(argument: Option<&str>, manifest: Option<&Manifest>) -> Option<Requested<String>> {
     match argument {
         Some(version) => Some(Requested {
@@ -88,12 +90,10 @@ fn kotlin_request(argument: Option<&str>, manifest: Option<&Manifest>) -> Option
     }
 }
 
-/// The JDK release to install: the argument, else the project's
-/// `java-target`, else 21.
-///
-/// 21 is both the default and a legitimate argument, so an explicit
-/// `--jdk 21` is reported as the default and loses to a `java-target`.
-/// Telling them apart would need the flag's presence passed separately.
+// The argument, else the project's `java-target`, else 21. 21 is both the
+// default and a legitimate argument, so an explicit `--jdk 21` is reported as
+// the default and loses to a `java-target`. Telling them apart would need the
+// flag's presence passed separately.
 fn jdk_request(argument: &str, manifest: Option<&Manifest>) -> Requested<String> {
     if argument != "21" {
         return Requested {
@@ -115,11 +115,9 @@ fn jdk_request(argument: &str, manifest: Option<&Manifest>) -> Requested<String>
     }
 }
 
-/// The Android compile SDK to install, with the same caveat as `jdk_request`
-/// about an explicit 35.
-///
-/// An argument that is not a number falls back to 35 rather than failing: the
-/// install is still useful, and the status line says what it settled on.
+// Same caveat as `jdk_request` about an explicit 35. An argument that is not a
+// number falls back to 35 rather than failing: the install is still useful, and
+// the status line says what it settled on.
 fn android_request(argument: &str, manifest: Option<&Manifest>) -> Requested<u32> {
     if argument != "35" {
         return Requested {
@@ -169,10 +167,9 @@ async fn install_kotlin(requested: &Requested<String>) -> Result<()> {
     Ok(())
 }
 
-/// Install a JDK only when nothing already on the machine satisfies it.
-///
-/// What is already there is passed in rather than discovered here, so the
-/// decision can be exercised without one.
+// Installs only when nothing already on the machine satisfies the request. What
+// is already there is passed in rather than discovered here, so the decision can
+// be exercised without one.
 async fn install_jdk(discovered: Option<sdk::JdkInfo>, requested: &Requested<String>) -> Result<()> {
     let from = requested.from;
     let required: u32 = requested.version.parse().unwrap_or(21);
@@ -191,10 +188,8 @@ async fn install_jdk(discovered: Option<sdk::JdkInfo>, requested: &Requested<Str
     Ok(())
 }
 
-/// Install the Android platform, into an existing SDK where there is one.
-///
-/// The SDK is passed in rather than discovered here, for the same reason as
-/// in `install_jdk`.
+// Into an existing SDK where there is one. The SDK is passed in rather than
+// discovered here, for the same reason as in `install_jdk`.
 async fn install_android(discovered: Option<sdk::AndroidSdkInfo>, requested: &Requested<u32>) -> Result<()> {
     let (compile_sdk, from) = (requested.version, requested.from);
 
@@ -218,6 +213,10 @@ async fn install_android(discovered: Option<sdk::AndroidSdkInfo>, requested: &Re
 }
 
 /// `kargo toolchain list`: what is installed, with the default marked.
+///
+/// # Errors
+///
+/// Never: an unreadable toolchains directory reads as nothing installed.
 pub fn cmd_list() -> Result<()> {
     let versions = install::list_installed();
     let default = install::get_default();
@@ -266,6 +265,12 @@ pub fn cmd_list() -> Result<()> {
 }
 
 /// `kargo toolchain remove`: delete an installed toolchain or SDK.
+///
+/// # Errors
+///
+/// `KargoError::Usage` when nothing was named, `KargoError::Toolchain` for a
+/// Kotlin version that is not installed, and `KargoError::Io` if a directory
+/// cannot be removed.
 pub fn cmd_remove(version_str: Option<&str>, jdk_version: Option<&str>, android: bool) -> Result<()> {
     if version_str.is_none() && jdk_version.is_none() && !android {
         return Err(kargo_util::errors::KargoError::Usage {
@@ -316,6 +321,11 @@ pub fn cmd_remove(version_str: Option<&str>, jdk_version: Option<&str>, android:
 }
 
 /// `kargo toolchain use`: make one installed Kotlin version the default.
+///
+/// # Errors
+///
+/// `KargoError::Toolchain` if the version is not semver or is not installed,
+/// and `KargoError::Io` if the default marker cannot be written.
 pub async fn cmd_use(version_str: &str) -> Result<()> {
     let version: KotlinVersion = version_str
         .parse()
@@ -339,6 +349,12 @@ pub async fn cmd_use(version_str: &str) -> Result<()> {
 ///
 /// Returns the path rather than printing it, so the caller decides whether it
 /// goes to stdout for a script to read.
+///
+/// # Errors
+///
+/// `KargoError::Config` if the global config cannot be read,
+/// `KargoError::Io` if the working directory cannot be determined, and
+/// whatever resolving the project's toolchain reports.
 pub async fn cmd_path() -> Result<PathBuf> {
     let config = config::Global::load()?;
     let mirror = config.toolchain.kotlin_mirror.as_deref();

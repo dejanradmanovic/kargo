@@ -34,7 +34,8 @@ use crate::unit::{CompilationOutput, CompilationUnit};
 pub use crate::daemon::Daemon;
 pub use provision::provisioned_jars;
 
-/// Exit code the shim uses for "the backend could not run".
+// The shim's exit code for "the backend could not run", as against a compile
+// that failed on the code.
 const EXIT_BACKEND_ERROR: i32 = 2;
 
 /// A provisioned backend: the jars, the shim, and the JVM to run them on.
@@ -102,6 +103,15 @@ pub enum Outcome {
 
 impl Toolchain {
     /// Compile one unit incrementally against the state of previous builds.
+    ///
+    /// A backend that could not run is [`Outcome::Unavailable`], not an error:
+    /// the caller falls back to `kotlinc`.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Io` if the output directory, the incremental state or the
+    /// spec file cannot be written, and `KargoError::ProcessSpawn` if the shim
+    /// cannot be launched.
     pub fn compile(&self, job: Job<'_>, env: &BuildEnv) -> miette::Result<Outcome> {
         let output_dir = &job.unit.output_dir;
         std::fs::create_dir_all(output_dir).map_err(KargoError::Io)?;
@@ -161,7 +171,6 @@ impl Toolchain {
         ))
     }
 
-    /// The `java` arguments that run the shim over one spec file.
     fn launch_args(&self, spec_file: &Path) -> Vec<String> {
         vec![
             "-cp".to_string(),
@@ -172,10 +181,8 @@ impl Toolchain {
     }
 }
 
-/// Drop `-d <dir>` from a `kotlinc` argument list.
-///
-/// The API carries the destination as a parameter and rejects the flag: today
-/// with a warning, from Kotlin 2.5 with an error.
+// The API carries the destination as a parameter and rejects the flag: today
+// with a warning, from Kotlin 2.5 with an error.
 fn without_destination(args: &[String]) -> Vec<String> {
     let mut kept = Vec::with_capacity(args.len());
     let mut skip_value = false;
@@ -193,7 +200,6 @@ fn without_destination(args: &[String]) -> Vec<String> {
     kept
 }
 
-/// What the shim's process left behind, which is all [`classify`] needs of it.
 struct Completed<'a> {
     code: Option<i32>,
     success: bool,
@@ -201,12 +207,10 @@ struct Completed<'a> {
     stderr: &'a str,
 }
 
-/// Read the shim's exit into an outcome.
-///
-/// The exit code is the whole protocol: the shim separates "the code does not
-/// compile" from "the backend could not run" so that only the second falls
-/// back to `kotlinc`. Taking a failed compile for an unavailable backend would
-/// compile the broken code a second time and report the same errors late.
+// The exit code is the whole protocol: the shim separates "the code does not
+// compile" from "the backend could not run" so that only the second falls back
+// to `kotlinc`. Taking a failed compile for an unavailable backend would compile
+// the broken code a second time and report the same errors late.
 fn classify(completed: &Completed<'_>, output_dir: &Path) -> Outcome {
     if completed.code == Some(EXIT_BACKEND_ERROR) {
         return Outcome::Unavailable(backend_error(completed.stdout, completed.stderr));
@@ -222,8 +226,8 @@ fn classify(completed: &Completed<'_>, output_dir: &Path) -> Outcome {
     })
 }
 
-/// The first line of the shim's own failure, which is the one that says what
-/// went wrong; the stack trace below it is for `-v`.
+// The first line of the shim's own failure is the one that says what went
+// wrong; the stack trace below it is for `-v`.
 fn backend_error(stdout: &str, stderr: &str) -> String {
     let combined = format!("{stderr}\n{stdout}");
     combined

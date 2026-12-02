@@ -49,7 +49,6 @@ pub enum Licensing {
 }
 
 impl Licensing {
-    /// How this reads in the listing.
     fn label(&self) -> &str {
         match self {
             Self::Declared(name) => name,
@@ -110,10 +109,9 @@ pub fn render(result: &ResolutionResult, found: &Licenses, opts: &TreeOptions) -
     TreeOutput::Data(vec![result.graph.print_tree(opts.depth).trim_end().to_string()])
 }
 
-/// `--why <target>`: the chain from the root to one artifact, indented.
-///
-/// A target that is not in the graph is a warning rather than an error: the
-/// graph resolved fine, the question just has no answer.
+// `--why <target>`: the chain from the root to one artifact, indented. A target
+// that is not in the graph is a warning rather than an error -- the graph
+// resolved fine, the question just has no answer.
 fn why(result: &ResolutionResult, target: &str) -> TreeOutput {
     let Some(path) = result.graph.find_path(target) else {
         return TreeOutput::Warn {
@@ -131,7 +129,6 @@ fn why(result: &ResolutionResult, target: &str) -> TreeOutput {
     TreeOutput::Data(lines)
 }
 
-/// `--conflicts`: the versions that disagreed, and what won.
 fn conflicts(result: &ResolutionResult) -> TreeOutput {
     if result.conflicts.is_empty() {
         return TreeOutput::Info {
@@ -166,10 +163,8 @@ pub async fn licenses(result: &ResolutionResult, source: &Source<'_>) -> License
     found
 }
 
-/// The first license a POM names.
-///
-/// A `<license>` carrying only a url names nothing printable, so a POM whose
-/// entries are all like that reads as undeclared rather than as a blank name.
+// A `<license>` carrying only a url names nothing printable, so a POM whose
+// entries are all like that reads as undeclared rather than as a blank name.
 fn declared(pom: Pom) -> Licensing {
     pom.licenses
         .iter()
@@ -177,10 +172,9 @@ fn declared(pom: Pom) -> Licensing {
         .map_or(Licensing::Undeclared, Licensing::Declared)
 }
 
-/// `--licenses`: one line per artifact, from what [`licenses`] found.
-///
-/// An artifact missing from the index reads as unreadable rather than being
-/// left out, since a missing line looks like a missing dependency.
+// `--licenses`: one line per artifact. An artifact missing from the index reads
+// as unreadable rather than being left out, since a missing line looks like a
+// missing dependency.
 fn license_lines(result: &ResolutionResult, found: &Licenses) -> TreeOutput {
     TreeOutput::Data(
         result
@@ -195,12 +189,11 @@ fn license_lines(result: &ResolutionResult, found: &Licenses) -> TreeOutput {
     )
 }
 
-/// `group:artifact:version`, which is how [`Licenses`] is keyed.
+// `group:artifact:version`, which is how `Licenses` is keyed.
 fn coordinate(artifact: &ResolvedArtifact) -> String {
     format!("{}:{}:{}", artifact.group, artifact.artifact, artifact.version)
 }
 
-/// `--duplicates`: the artifacts more than one version was asked for.
 fn duplicates(result: &ResolutionResult) -> TreeOutput {
     let mut lines: Vec<String> = result
         .version_requests
@@ -231,7 +224,6 @@ fn duplicates(result: &ResolutionResult) -> TreeOutput {
     TreeOutput::Data(lines)
 }
 
-/// `--inverted`: every artifact with what depends on it.
 fn inverted(result: &ResolutionResult) -> TreeOutput {
     let tree = result.graph.print_full_inverted_tree();
     if tree.is_empty() {
@@ -257,6 +249,12 @@ fn emit(output: TreeOutput) {
 }
 
 /// Display the dependency tree for the project.
+///
+/// # Errors
+///
+/// `KargoError::Manifest` if the manifest cannot be read, and whatever
+/// resolution reports. A `--why` target that is not in the graph is a warning,
+/// not an error.
 pub async fn tree(project_root: &Path, opts: &TreeOptions) -> miette::Result<()> {
     let manifest_path = project_root.join("Kargo.toml");
     let manifest = Manifest::from_path(&manifest_path)?;

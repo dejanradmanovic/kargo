@@ -16,6 +16,11 @@ pub fn find_ancestor_with(start: &Path, filename: &str) -> Option<PathBuf> {
 }
 
 /// Ensure a directory exists, creating it and any parents if needed.
+///
+/// # Errors
+///
+/// Whatever `std::fs::create_dir_all` returns: the path exists as something
+/// other than a directory, or a component cannot be created.
 pub fn ensure_dir(path: &Path) -> std::io::Result<()> {
     if !path.exists() {
         std::fs::create_dir_all(path)?;

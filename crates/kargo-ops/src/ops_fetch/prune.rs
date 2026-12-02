@@ -33,8 +33,8 @@ pub(super) fn stale_artifacts(cache: &LocalCache, manifest: &Manifest, result: &
     cache.prune(&keep_set(manifest, result, cache))
 }
 
-/// Everything that must survive a prune: the resolution's own artifacts plus
-/// whatever is provisioned outside it.
+// Everything that must survive a prune: the resolution's own artifacts plus
+// whatever is provisioned outside it.
 fn keep_set(manifest: &Manifest, result: &ResolutionResult, cache: &LocalCache) -> HashSet<Coord> {
     let mut keep: HashSet<Coord> = result
         .artifacts

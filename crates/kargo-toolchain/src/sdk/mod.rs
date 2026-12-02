@@ -49,7 +49,6 @@ fn extract_zip_to(zip_path: &Path, dest: &Path) -> miette::Result<()> {
     Ok(())
 }
 
-/// Write one file entry, with its parent directories and its mode.
 fn write_entry(entry: &mut impl std::io::Read, out_path: &Path, unix_mode: Option<u32>) -> miette::Result<()> {
     if let Some(parent) = out_path.parent() {
         fs::create_dir_all(parent).map_err(KargoError::Io)?;
@@ -64,8 +63,8 @@ fn write_entry(entry: &mut impl std::io::Read, out_path: &Path, unix_mode: Optio
     Ok(())
 }
 
-/// Carry the entry's permission bits across, which is what leaves an
-/// extracted `sdkmanager` executable.
+// Carrying the entry's permission bits across is what leaves an extracted
+// `sdkmanager` executable.
 #[cfg(unix)]
 fn restore_mode(out_path: &Path, unix_mode: Option<u32>) {
     use std::os::unix::fs::PermissionsExt;
@@ -77,7 +76,7 @@ fn restore_mode(out_path: &Path, unix_mode: Option<u32>) {
     }
 }
 
-/// Windows has no permission bits for an archive to carry.
+// Windows has no permission bits for an archive to carry.
 #[cfg(not(unix))]
 fn restore_mode(_out_path: &Path, _unix_mode: Option<u32>) {}
 

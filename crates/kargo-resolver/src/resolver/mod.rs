@@ -91,6 +91,13 @@ pub struct Request<'a> {
 ///
 /// Uses a breadth-first walk with Maven's "nearest wins" strategy: the
 /// shallowest declaration of a coordinate decides its version.
+///
+/// # Errors
+///
+/// If a POM cannot be fetched from any configured repository, which the
+/// underlying `kargo-maven` call reports naming every repository it asked.
+/// A dependency whose version cannot be settled is a conflict on the result,
+/// not an error.
 pub async fn resolve(request: &Request<'_>) -> miette::Result<ResolutionResult> {
     let manifest = request.manifest;
     let direct = collect_direct_deps(manifest);
@@ -123,12 +130,8 @@ pub async fn resolve(request: &Request<'_>) -> miette::Result<ResolutionResult> 
     })
 }
 
-/// Every dependency the manifest declares itself, with the scope its section
-/// implies.
-///
-/// `ksp` and `kapt` are build-time only and are kept off the runtime
-/// classpath downstream, which is why they carry their own scope rather than
-/// `compile`.
+// `ksp` and `kapt` are build-time only and are kept off the runtime classpath
+// downstream, which is why they carry their own scope rather than `compile`.
 fn collect_direct_deps(manifest: &Manifest) -> Vec<(MavenCoordinate, String)> {
     let mut direct = Vec::new();
     let mut take = |deps: &BTreeMap<String, Dependency>, scope: &str| {
@@ -150,10 +153,8 @@ fn collect_direct_deps(manifest: &Manifest) -> Vec<(MavenCoordinate, String)> {
     direct
 }
 
-/// The locked versions a transitive dependency may still be pinned to.
-///
-/// A direct dependency whose manifest version moved invalidates its whole
-/// subtree, so those keys are dropped from the index rather than reused.
+// A direct dependency whose manifest version moved invalidates its whole
+// subtree, so those keys are dropped from the index rather than reused.
 fn reusable_locked_versions(
     direct: &[(MavenCoordinate, String)],
     lockfile: Option<&Lockfile>,
@@ -165,7 +166,6 @@ fn reusable_locked_versions(
         .collect()
 }
 
-/// Resolve a `Dependency` enum to `MavenCoordinate`.
 fn resolve_dep_coordinate(dep: &Dependency, _name: &str, manifest: &Manifest) -> Option<MavenCoordinate> {
     match dep {
         Dependency::Short(s) => MavenCoordinate::parse(s),
@@ -191,11 +191,9 @@ fn resolve_dep_coordinate(dep: &Dependency, _name: &str, manifest: &Manifest) ->
     }
 }
 
-/// Build a lookup from `group:artifact` to locked version.
-///
-/// Over the dependencies only: a tool jar is in the file but in no dependency
-/// graph, so pinning a resolution against one would answer a question nothing
-/// asked.
+// Over the dependencies only: a tool jar is in the file but in no dependency
+// graph, so pinning a resolution against one would answer a question nothing
+// asked.
 fn build_lock_index(lockfile: Option<&Lockfile>) -> HashMap<String, String> {
     let mut index = HashMap::new();
     if let Some(lf) = lockfile {
@@ -206,11 +204,10 @@ fn build_lock_index(lockfile: Option<&Lockfile>) -> HashMap<String, String> {
     index
 }
 
-/// Identify all lockfile entries that are stale because a direct dependency changed.
-///
-/// Walks the lockfile's dependency graph starting from changed direct deps
-/// to find their entire transitive subtree. These entries must be re-resolved
-/// from POMs rather than pinned from the lockfile.
+// A changed direct dependency invalidates its entire transitive subtree, so the
+// walk starts from the changed keys and collects everything below them. Those
+// entries have to be re-resolved from POMs rather than pinned from the
+// lockfile.
 fn compute_stale_keys(direct_deps: &[(MavenCoordinate, String)], lockfile: Option<&Lockfile>) -> HashSet<String> {
     let mut stale = HashSet::new();
     let lf = match lockfile {
@@ -256,9 +253,9 @@ fn compute_stale_keys(direct_deps: &[(MavenCoordinate, String)], lockfile: Optio
     stale
 }
 
-/// Maven scope propagation rules.
-/// Processor scopes (`ksp`, `kapt`) propagate like `test`: all transitive
-/// deps inherit the processor scope so they stay out of the runtime classpath.
+// Maven's own propagation rules, plus one of Kargo's: the processor scopes
+// propagate like `test`, so everything under a `ksp` or `kapt` dependency
+// stays off the runtime classpath.
 fn propagate_scope(parent_scope: &str, dep_scope: &str) -> String {
     match (parent_scope, dep_scope) {
         ("compile", "compile") => "compile",
@@ -275,7 +272,6 @@ fn propagate_scope(parent_scope: &str, dep_scope: &str) -> String {
     .to_string()
 }
 
-/// Build a flat list of resolved artifacts from the graph.
 fn build_artifact_list(graph: &Graph) -> Vec<ResolvedArtifact> {
     let mut artifacts = Vec::new();
     for node in graph.all_nodes() {

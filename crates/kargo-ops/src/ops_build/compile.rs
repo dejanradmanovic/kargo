@@ -39,7 +39,6 @@ pub(super) fn run_main_compilation(phase: Phase<'_>) -> miette::Result<Compilati
     })
 }
 
-/// What a compile phase did, as the `Finished` line needs it.
 struct Done {
     /// Whether anything was compiled at all.
     compiled: bool,
@@ -93,8 +92,8 @@ pub(crate) fn assemble_unit(phase: Phase<'_>) -> CompilationUnit {
     }
 }
 
-/// Bring the unit's output up to date, and report whether that produced
-/// anything -- a unit the fingerprint says is current produces nothing.
+// A unit the fingerprint says is current produces nothing, which is what the
+// caller reads as "up-to-date".
 fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<Done> {
     let ctx = phase.ctx;
     let kotlin_version = ctx.preflight.toolchain.version.to_string();
@@ -144,16 +143,13 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
     })
 }
 
-/// A compile, and which backend did it.
 struct Invoked {
     output: kargo_compiler::unit::CompilationOutput,
     incremental: bool,
 }
 
-/// Run the target's compiler, then javac over anything KAPT generated.
-///
-/// The compile is the longest stretch of a build with nothing on the stream, so
-/// [`progress`] names it while it runs.
+// The compile is the longest stretch of a build with nothing on the stream, so
+// `progress` names it while it runs.
 fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit, sources: &[PathBuf]) -> miette::Result<Invoked> {
     let ctx = phase.ctx;
     let (output, incremental) = match compile_incrementally(phase, unit, sources)? {
@@ -189,13 +185,11 @@ fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit, sources: &[PathBuf]
     Ok(Invoked { output, incremental })
 }
 
-/// Compile through the build-tools backend, if this build has one.
-///
-/// `None` means the caller compiles by spawning `kotlinc` -- either because
-/// this build was never a candidate for the backend, or because the one it was
-/// given could not run. The second case is a warning rather than an error for
-/// the reason [`backend`](super::backend) provisions optimistically: being the
-/// default, the backend must never be the thing that fails a build.
+// `None` means the caller compiles by spawning `kotlinc` -- either because this
+// build was never a candidate for the backend, or because the one it was given
+// could not run. The second case is a warning rather than an error for the
+// reason `backend` provisions optimistically: being the default, the backend
+// must never be the thing that fails a build.
 fn compile_incrementally(
     phase: Phase<'_>,
     unit: &CompilationUnit,
@@ -222,11 +216,9 @@ fn compile_incrementally(
     Ok(compiled_or_fallback(outcome))
 }
 
-/// What the backend produced, or `None` after saying why there is nothing.
-///
-/// The warning is the only sign a build took the slow path, so it carries the
-/// backend's own reason: "it fell back" without a cause is a bug report nobody
-/// can act on.
+// The warning is the only sign a build took the slow path, so it carries the
+// backend's own reason: "it fell back" without a cause is a bug report nobody
+// can act on.
 fn compiled_or_fallback(outcome: buildtools::Outcome) -> Option<kargo_compiler::unit::CompilationOutput> {
     match outcome {
         buildtools::Outcome::Compiled(output) => Some(output),
@@ -240,11 +232,9 @@ fn compiled_or_fallback(outcome: buildtools::Outcome) -> Option<kargo_compiler::
     }
 }
 
-/// The incremental state a cache restore invalidates.
-///
-/// The same path the backend compiles against, asked of the same function, so
-/// a restore cannot leave state behind by discarding somewhere else. Only the
-/// path is wanted, so there are no sources to name.
+// The same path the backend compiles against, asked of the same function, so a
+// restore cannot leave state behind by discarding somewhere else. Only the path
+// is wanted, so there are no sources to name.
 fn restore_invalidates(ctx: &crate::BuildContext, unit: &CompilationUnit) -> PathBuf {
     buildtools::Job {
         unit,
@@ -257,7 +247,7 @@ fn restore_invalidates(ctx: &crate::BuildContext, unit: &CompilationUnit) -> Pat
     .state_dir()
 }
 
-/// Compile anything KAPT generated, which javac has to see after kotlinc.
+// Whatever KAPT generated, which javac has to see after kotlinc.
 fn compile_generated_java(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<()> {
     let ctx = phase.ctx;
     let kapt_sources = plugins::KaptPaths::new(&ctx.generated_dir).sources;
@@ -311,10 +301,9 @@ pub(super) fn print_diagnostics(diagnostics: &[kargo_compiler::unit::Diagnostic]
     }
 }
 
-/// One diagnostic in the `file:line: severity: message` shape editors parse.
-///
-/// A diagnostic missing its line, or its file as well, drops that much of the
-/// prefix rather than printing a placeholder an editor would try to jump to.
+// The `file:line: severity: message` shape editors parse. A diagnostic missing
+// its line, or its file as well, drops that much of the prefix rather than
+// printing a placeholder an editor would try to jump to.
 fn diagnostic_line(d: &kargo_compiler::unit::Diagnostic) -> String {
     use kargo_compiler::unit::DiagnosticSeverity;
 

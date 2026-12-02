@@ -22,7 +22,7 @@ pub async fn exec(fail_on: Option<String>) -> Result<()> {
     ops_audit::audit(&project_root, &opts).await
 }
 
-/// Read `[audit] ignore = [...]` from Kargo.toml if present.
+// Reads `[audit] ignore = [...]` from the manifest, if it is there at all.
 fn load_audit_ignore(manifest_path: &std::path::Path) -> Vec<String> {
     let content = match std::fs::read_to_string(manifest_path) {
         Ok(c) => c,

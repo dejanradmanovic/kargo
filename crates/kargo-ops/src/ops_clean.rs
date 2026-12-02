@@ -10,6 +10,11 @@ use kargo_util::errors::KargoError;
 /// variant's build directory `build/<variant>` is removed.
 /// Otherwise the entire `build/` directory plus `.kargo/fingerprints/` are
 /// removed so the next build runs completely fresh.
+///
+/// # Errors
+///
+/// `KargoError::Fs` if a directory exists but cannot be removed. Nothing to
+/// remove is a success with an empty result.
 pub fn clean(project_dir: &Path, variant: Option<&str>) -> miette::Result<CleanResult> {
     let build_dir = project_dir.join("build");
 

@@ -88,11 +88,9 @@ impl BuildEnv {
     }
 }
 
-/// What `[package]` contributes: identity, version and the optional metadata.
-///
-/// The version is also split into its parts, so a hook can branch on a major
-/// without parsing the string itself. A version that is not `major.minor.patch`
-/// contributes only the parts it has.
+// The version is also split into its parts, so a hook can branch on a major
+// without parsing the string itself. A version that is not `major.minor.patch`
+// contributes only the parts it has.
 fn package_vars(manifest: &Manifest, project_root: &Path) -> HashMap<String, String> {
     let package = &manifest.package;
     let mut vars = HashMap::new();
@@ -122,8 +120,6 @@ fn package_vars(manifest: &Manifest, project_root: &Path) -> HashMap<String, Str
     vars
 }
 
-/// What this particular build contributes: where it writes, what it targets,
-/// and the toolchain and parallelism it was given.
 fn build_context_vars(facts: &BuildFacts<'_>) -> HashMap<String, String> {
     HashMap::from([
         ("KARGO_BUILD_DIR".into(), facts.build_dir.to_string_lossy().into()),

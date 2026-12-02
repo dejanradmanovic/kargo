@@ -110,10 +110,8 @@ impl<'a> Survey<'a> {
     }
 }
 
-/// Whether a cached jar's hash matches what was locked.
-///
-/// With no prior checksum there is nothing to contradict, so the jar is
-/// trusted: that is a first fetch, not a mismatch.
+// With no prior checksum there is nothing to contradict, so the jar is trusted:
+// that is a first fetch, not a mismatch.
 fn is_intact(locked: Option<&String>, actual: &str) -> bool {
     match locked {
         Some(expected) if !expected.is_empty() => expected == actual,

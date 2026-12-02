@@ -23,28 +23,25 @@ use kargo_maven::repository::Repository;
 use super::Toolchain;
 use crate::plugins::ensure_maven_jar;
 
-/// The group every build-tools artifact is published under.
 const KOTLIN_GROUP: &str = "org.jetbrains.kotlin";
 
-/// The artifact the shim is compiled against, and the first entry of the
-/// implementation classpath.
+// The artifact the shim is compiled against, and the first entry of the
+// implementation classpath.
 const API_ARTIFACT: &str = "kotlin-build-tools-api";
 
-/// Artifacts without which there is no backend at all.
+// Without these there is no backend at all.
 const REQUIRED_ARTIFACTS: [&str; 3] = [
     "kotlin-build-tools-impl",
     "kotlin-compiler-embeddable",
     "kotlin-daemon-client",
 ];
 
-/// Artifacts the implementation loads that not every Kotlin version publishes.
-///
-/// The set moves between releases -- `kotlin-build-tools-cri-impl` is 2.4 and
-/// later, and asking 2.3 for it gets a 404 -- so one that is not published is
-/// taken as one that version does not need. If that is wrong, the shim fails
-/// at class load and says which class, which is reported as
-/// [`Outcome::Unavailable`](super::Outcome::Unavailable) and falls back to
-/// `kotlinc` rather than failing the build.
+// Artifacts the implementation loads that not every Kotlin version publishes.
+// The set moves between releases -- `kotlin-build-tools-cri-impl` is 2.4 and
+// later, and asking 2.3 for it gets a 404 -- so one that is not published is
+// taken as one that version does not need. If that is wrong, the shim fails at
+// class load and says which class, which is reported as `Outcome::Unavailable`
+// and falls back to `kotlinc` rather than failing the build.
 const OPTIONAL_ARTIFACTS: [&str; 4] = [
     "kotlin-build-tools-cri-impl",
     "kotlin-tooling-core",
@@ -52,11 +49,10 @@ const OPTIONAL_ARTIFACTS: [&str; 4] = [
     "kotlin-daemon-embeddable",
 ];
 
-/// Libraries the implementation loads that the distribution already carries.
-///
-/// By file name, because that is how they are named in `lib/`: the stdlib and
-/// reflect are versionless there, and `annotations` carries the version of the
-/// JetBrains annotations rather than Kotlin's.
+// Libraries the implementation loads that the distribution already carries. By
+// file name, because that is how they are named in `lib/`: the stdlib and
+// reflect are versionless there, and `annotations` carries the version of the
+// JetBrains annotations rather than Kotlin's.
 const DISTRIBUTION_LIBRARIES: [&str; 4] = [
     "kotlin-stdlib.jar",
     "kotlin-reflect.jar",
@@ -64,8 +60,8 @@ const DISTRIBUTION_LIBRARIES: [&str; 4] = [
     "kotlinx-coroutines-core-jvm.jar",
 ];
 
-/// Where the stdlib sits in [`DISTRIBUTION_LIBRARIES`]. The shim's own
-/// classpath needs it by itself, not just as part of the list.
+// Where the stdlib sits in `DISTRIBUTION_LIBRARIES`: the shim's own classpath
+// needs it by itself, not just as part of the list.
 const STDLIB: usize = 0;
 
 /// What provisioning needs to know.
@@ -120,6 +116,12 @@ pub fn provisioned_jars(kotlin_version: &str, cache: &LocalCache) -> Vec<(String
 /// The error is the caller's cue to fall back to `kotlinc` rather than fail the
 /// build: an experimental backend that cannot be fetched must not be the reason
 /// a build stops.
+///
+/// # Errors
+///
+/// `KargoError::Network` if a required jar is not in the cache and cannot be
+/// downloaded, `KargoError::Toolchain` if the distribution carries none of the
+/// libraries the implementation loads, and whatever compiling the shim reports.
 pub async fn ensure(request: Request<'_>) -> miette::Result<Toolchain> {
     let jars = jars(&request).await?;
     let shim = super::shim::ensure(request.jdk_home, &jars.api)?;
@@ -135,7 +137,6 @@ pub async fn ensure(request: Request<'_>) -> miette::Result<Toolchain> {
     })
 }
 
-/// The jars a toolchain is assembled from, before the shim is built.
 #[derive(Debug)]
 struct Jars {
     /// The API, which the shim is compiled and run against.
@@ -146,7 +147,6 @@ struct Jars {
     implementation: Vec<PathBuf>,
 }
 
-/// Collect every jar the backend needs, downloading what the cache lacks.
 async fn jars(request: &Request<'_>) -> miette::Result<Jars> {
     let api = fetch(request, API_ARTIFACT).await?;
 
@@ -172,8 +172,6 @@ async fn jars(request: &Request<'_>) -> miette::Result<Jars> {
     })
 }
 
-/// One artifact from the cache, downloading it if this is the first build to
-/// want it.
 async fn fetch(request: &Request<'_>, artifact: &str) -> miette::Result<PathBuf> {
     let version = request.kotlin_version;
     if let Some(jar) = request.cache.get_jar(KOTLIN_GROUP, artifact, version, None) {
@@ -190,7 +188,6 @@ async fn fetch(request: &Request<'_>, artifact: &str) -> miette::Result<PathBuf>
         })
 }
 
-/// The runtime libraries from the distribution's `lib/`.
 fn distribution_libraries(kotlin_home: &Path) -> miette::Result<Vec<PathBuf>> {
     let lib = kotlin_home.join("lib");
     let mut jars = Vec::with_capacity(DISTRIBUTION_LIBRARIES.len());

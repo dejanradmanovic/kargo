@@ -45,7 +45,6 @@ pub struct Added {
     pub discovered: bool,
 }
 
-/// What the user asked for, with the version possibly left open.
 #[derive(Debug)]
 struct Requested {
     group: String,
@@ -54,12 +53,9 @@ struct Requested {
 }
 
 impl Requested {
-    /// Read the coordinate out of the spec, taking the version from
-    /// `--version` when the spec omits it.
-    ///
-    /// Giving the version twice is refused rather than resolved by precedence:
-    /// the two spellings disagreeing is a mistake, and picking a winner would
-    /// install a version the user did not mean to ask for.
+    // Giving the version twice is refused rather than resolved by precedence:
+    // the two spellings disagreeing is a mistake, and picking a winner would
+    // install a version the user did not mean to ask for.
     fn parse(opts: &AddOptions) -> miette::Result<Self> {
         let parts: Vec<&str> = opts.spec.split(':').collect();
         let (group, artifact, in_spec) = match parts.as_slice() {
@@ -106,6 +102,13 @@ fn malformed(spec: &str) -> KargoError {
 /// Reaches the network only when the version was left out, and only after the
 /// manifest has been read and parsed: an add that was going to fail on the
 /// file should not spend a round trip first.
+///
+/// # Errors
+///
+/// `KargoError::Manifest` if the manifest cannot be read, parsed or written
+/// back, `KargoError::Usage` if the coordinate carries a version and
+/// `--version` does too, and `KargoError::Offline` if the version has to be
+/// discovered under `--offline`.
 pub async fn add_dependency(manifest_path: &Path, opts: &AddOptions) -> miette::Result<Added> {
     let content = std::fs::read_to_string(manifest_path).map_err(|e| KargoError::Manifest {
         message: format!("Failed to read {}: {e}", manifest_path.display()),
@@ -139,10 +142,8 @@ pub async fn add_dependency(manifest_path: &Path, opts: &AddOptions) -> miette::
     })
 }
 
-/// The table the dependency belongs in, as TOML path segments.
-///
-/// `--target` wins over `--flavor` and both over `--dev`, which is the order
-/// the command has always applied them in.
+// `--target` wins over `--flavor` and both over `--dev`, which is the order the
+// command has always applied them in.
 fn section_path(opts: &AddOptions) -> Vec<String> {
     if let Some(target) = &opts.target {
         vec!["target".into(), target.clone(), "dependencies".into()]
@@ -159,7 +160,7 @@ fn path_refs(path: &[String]) -> Vec<&str> {
     path.iter().map(String::as_str).collect()
 }
 
-/// `[target.jvm.dependencies]`, the way the manifest spells the heading.
+// `[target.jvm.dependencies]`, the way the manifest spells the heading.
 fn section_label(path: &[String]) -> String {
     format!("[{}]", path.join("."))
 }

@@ -63,11 +63,8 @@ impl KaptPaths {
     }
 }
 
-/// One KAPT pass: the processors it will run, the jars they load from, and
-/// where its output goes.
-///
-/// Assembling this is most of what the pass does, and the two jar lists are
-/// deliberately different -- see [`Pass::prepare`].
+// Assembling this is most of what the pass does, and the two jar lists are
+// deliberately different -- see `Pass::prepare`.
 struct Pass<'a> {
     ap: &'a super::ApContext<'a>,
     plugin_jar: PathBuf,
@@ -86,6 +83,12 @@ struct Pass<'a> {
 }
 
 /// Run the KAPT pass. Returns whether any processor generated sources.
+///
+/// # Errors
+///
+/// `KargoError::AnnotationProcessing` if `kotlinc` failed or a processor could
+/// not be loaded, and `KargoError::Io` if the pass's directories cannot be
+/// prepared. Nothing to run is `Ok(false)`.
 pub fn run_kapt_pass(
     ap: &super::ApContext<'_>,
     profile: &kargo_core::profile::Profile,
@@ -111,8 +114,8 @@ pub fn run_kapt_pass(
 }
 
 impl<'a> Pass<'a> {
-    /// Everything the pass needs, or `None` when there is nothing to run:
-    /// no KAPT processor is declared, or none of them is in the cache.
+    // `None` when there is nothing to run: no KAPT processor is declared, or
+    // none of them is in the cache.
     fn prepare(ap: &'a super::ApContext<'a>) -> miette::Result<Option<Self>> {
         let processors: Vec<&ProcessorInfo> = ap.processors.iter().filter(|p| p.kind == ProcessorKind::Kapt).collect();
         if processors.is_empty() {
@@ -152,10 +155,8 @@ impl<'a> Pass<'a> {
         }))
     }
 
-    /// Start every pass from empty.
-    ///
-    /// Every pass is a full pass, so a file generated for a declaration that
-    /// has since been deleted would otherwise keep compiling into the build.
+    // Every pass is a full pass, so a file generated for a declaration that has
+    // since been deleted would otherwise keep compiling into the build.
     fn clear_output(&self) {
         for dir in [&self.paths.sources, &self.paths.classes, &self.paths.stubs] {
             if dir.is_dir() {
@@ -169,13 +170,12 @@ impl<'a> Pass<'a> {
         }
     }
 
-    /// `stubsAndApt` stops before code generation, so nothing the build uses
-    /// lands here. kotlinc still insists on an output destination.
+    // `stubsAndApt` stops before code generation, so nothing the build uses
+    // lands here. kotlinc still insists on an output destination.
     fn throwaway_output(&self) -> PathBuf {
         self.ap.generated_dir.join("kapt").join("kapt_classes")
     }
 
-    /// The `kotlinc` arguments for the pass.
     fn args(
         &self,
         profile: &kargo_core::profile::Profile,
@@ -235,7 +235,6 @@ impl<'a> Pass<'a> {
         args
     }
 
-    /// Spawn `kotlinc` for the pass.
     fn invoke(&self, args: &[String]) -> miette::Result<std::process::Output> {
         let throwaway = self.throwaway_output();
         if let Err(e) = std::fs::create_dir_all(&throwaway) {
@@ -264,11 +263,9 @@ impl<'a> Pass<'a> {
         Ok(output?)
     }
 
-    /// Whether the pass generated anything, or the error explaining why not.
-    ///
-    /// A processor that failed to load is an error even on a zero exit: kapt
-    /// reports it and carries on, which would otherwise look like a pass that
-    /// simply generated nothing.
+    // A processor that failed to load is an error even on a zero exit: kapt
+    // reports it and carries on, which would otherwise look like a pass that
+    // simply generated nothing.
     fn interpret(&self, output: &std::process::Output) -> miette::Result<bool> {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -289,7 +286,6 @@ impl<'a> Pass<'a> {
     }
 }
 
-/// Append the jars not already present, preserving order.
 fn extend_unique<'a>(mut jars: Vec<PathBuf>, extra: impl Iterator<Item = &'a PathBuf>) -> Vec<PathBuf> {
     for jar in extra {
         if !jars.contains(jar) {
@@ -303,8 +299,7 @@ fn plugin_option(key: &str, value: &str) -> String {
     format!("-P=plugin:{KAPT_PLUGIN_ID}:{key}={value}")
 }
 
-/// Annotation processor classes declared by the JARs on the processor
-/// classpath, each paired with the JAR that registered it.
+// Each class is paired with the JAR that registered it.
 fn discover_processor_classes(jars: &[PathBuf]) -> Vec<(String, PathBuf)> {
     let mut classes = Vec::new();
     for jar in jars {

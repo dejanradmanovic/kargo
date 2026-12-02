@@ -13,11 +13,9 @@ use kargo_util::ui;
 
 use crate::ops_fetch::resolution_to_lockfile_packages;
 
-/// Hash every resolved artifact whose jar is already cached.
-///
-/// `lock` downloads nothing, so an artifact the cache does not hold is locked
-/// without a checksum rather than fetched for one. Hashing is CPU-bound and
-/// independent per file, so the jars are hashed on a thread each.
+// `lock` downloads nothing, so an artifact the cache does not hold is locked
+// without a checksum rather than fetched for one. Hashing is CPU-bound and
+// independent per file, so the jars are hashed on a thread each.
 fn cached_checksums(result: &resolver::ResolutionResult, cache: &LocalCache) -> HashMap<String, String> {
     let jars: Vec<(String, std::path::PathBuf)> = result
         .artifacts
@@ -54,6 +52,11 @@ fn cached_checksums(result: &resolver::ResolutionResult, cache: &LocalCache) -> 
 }
 
 /// Force re-resolve all dependencies and regenerate `Kargo.lock`.
+///
+/// # Errors
+///
+/// `KargoError::Manifest` if the manifest cannot be read, whatever resolution
+/// reports, and `KargoError::Lockfile` if the file cannot be written.
 pub async fn lock(project_root: &Path, verbose: bool) -> miette::Result<()> {
     use kargo_util::ui::{spinner, status};
 

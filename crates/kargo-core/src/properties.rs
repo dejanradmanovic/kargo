@@ -8,6 +8,11 @@ use std::path::Path;
 /// `.kargo.env` holds build secrets and credentials (private registry auth,
 /// signing passwords, CI tokens). Values are available via `${env:VAR}`
 /// interpolation in `Kargo.toml` and as env vars during builds.
+///
+/// # Errors
+///
+/// `KargoError::Io` if the file exists but cannot be read. A missing file is
+/// not an error: it yields an empty map.
 pub fn load_env_file(path: &Path) -> miette::Result<BTreeMap<String, String>> {
     let mut map = BTreeMap::new();
     if !path.is_file() {

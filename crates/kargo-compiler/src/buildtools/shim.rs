@@ -9,17 +9,15 @@ use std::path::{Path, PathBuf};
 
 use kargo_util::errors::KargoError;
 
-/// The shim's source, compiled at need. See the file for what it does.
 const SOURCE: &str = include_str!("../../shim/KargoCompile.java");
 
 /// The class the shim's `main` lives on.
 pub const MAIN_CLASS: &str = "KargoCompile";
 
-/// How the source is turned into classes: `javac`, or in a test a stand-in.
-///
-/// A function rather than a direct call so the bookkeeping around it -- which
-/// pair has been built, what a compiler that produced nothing means -- can be
-/// tested without a JDK.
+// How the source is turned into classes: `javac`, or in a test a stand-in. A
+// function rather than a direct call so the bookkeeping around it -- which pair
+// has been built, what a compiler that produced nothing means -- can be tested
+// without a JDK.
 type Javac = fn(&Path, &Path, &Path, &Path) -> miette::Result<()>;
 
 /// The compiled shim's class directory, building it if this pair has not been
@@ -29,11 +27,9 @@ pub fn ensure(jdk_home: &Path, api_jar: &Path) -> miette::Result<PathBuf> {
     ensure_in(&kargo_util::dirs_path().join("shims"), &javac, api_jar, compile)
 }
 
-/// [`ensure`] under a given shims root, with a given compiler.
-///
-/// Keyed by the source and the api jar together: a Kargo upgrade that edits
-/// the shim and a project that moves to another Kotlin version both have to
-/// get a freshly compiled one, and neither can be noticed from a file name.
+// Keyed by the source and the api jar together: a Kargo upgrade that edits the
+// shim and a project that moves to another Kotlin version both have to get a
+// freshly compiled one, and neither can be noticed from a file name.
 fn ensure_in(root: &Path, javac: &Path, api_jar: &Path, compile: Javac) -> miette::Result<PathBuf> {
     let dir = root.join(key(api_jar));
     let marker = dir.join(format!("{MAIN_CLASS}.class"));
@@ -69,7 +65,6 @@ fn ensure_in(root: &Path, javac: &Path, api_jar: &Path, compile: Javac) -> miett
     Ok(dir)
 }
 
-/// The directory name for one (shim source, api jar) pair.
 fn key(api_jar: &Path) -> String {
     let mut digest = kargo_util::hash::sha256_bytes(SOURCE.as_bytes());
     digest.truncate(16);
@@ -80,7 +75,6 @@ fn key(api_jar: &Path) -> String {
     format!("{api}-{digest}")
 }
 
-/// The `javac` arguments that compile the shim into `dir`.
 fn javac_args(api_jar: &Path, dir: &Path, source_file: &Path) -> Vec<String> {
     vec![
         // The api jar is Kotlin, and javac warns about Kotlin annotations it
@@ -111,7 +105,6 @@ fn compile(javac: &Path, api_jar: &Path, dir: &Path, source_file: &Path) -> miet
     Err(failed(&String::from_utf8_lossy(&output.stderr)).into())
 }
 
-/// What a `javac` that would not compile the shim is reported as.
 fn failed(stderr: &str) -> KargoError {
     KargoError::Compilation {
         message: format!("javac could not build the build-tools shim: {}", stderr.trim()),

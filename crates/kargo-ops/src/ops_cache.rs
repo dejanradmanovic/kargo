@@ -9,6 +9,12 @@ use kargo_util::fs::dir_size;
 use kargo_util::ui;
 
 /// Print cache statistics.
+///
+/// # Errors
+///
+/// Never, today: an unreadable directory is reported as empty rather than as a
+/// failure. The signature is a `Result` so a future stat that can fail does
+/// not change the caller.
 pub fn stats() -> miette::Result<()> {
     let cwd = std::env::current_dir().ok();
     for line in stats_lines(&cache_root(), cwd.as_deref(), &daemon::running()) {
@@ -18,6 +24,10 @@ pub fn stats() -> miette::Result<()> {
 }
 
 /// Clear the global build cache, cached dependencies, and project-level metadata.
+///
+/// # Errors
+///
+/// `KargoError::Io` if one of the directories cannot be removed.
 pub fn clean() -> miette::Result<()> {
     let cwd = std::env::current_dir().ok();
     for removed in clean_at(&cache_root(), cwd.as_deref())? {
@@ -26,17 +36,15 @@ pub fn clean() -> miette::Result<()> {
     Ok(())
 }
 
-/// The build cache a build would use, which is the one these commands report
-/// on and clear. Reading `[cache] dir` here too is what keeps `cache clean`
-/// from emptying a directory the build never wrote to.
+// The cache a build would use is the one these commands report on and clear.
+// Reading `[cache] dir` here too is what keeps `cache clean` from emptying a
+// directory the build never wrote to.
 fn cache_root() -> std::path::PathBuf {
     crate::ops_setup::load_config().cache.dir_path()
 }
 
-/// The lines `kargo cache stats` prints, for a given cache root and project.
-///
-/// `project_dir` is optional because the command is legal outside a project,
-/// where there is no `.kargo/` to report on.
+// `project_dir` is optional because the command is legal outside a project,
+// where there is no `.kargo/` to report on.
 fn stats_lines(cache_root: &Path, project_dir: Option<&Path>, daemons: &[String]) -> Vec<String> {
     let cache = BuildCache::new(cache_root.to_path_buf(), None);
 
@@ -82,9 +90,7 @@ fn stats_lines(cache_root: &Path, project_dir: Option<&Path>, daemons: &[String]
     lines
 }
 
-/// Remove the build cache at `cache_root` plus, if there is a project, its
-/// cached dependencies and fingerprints. Returns one description per removal,
-/// in the order they happened.
+// One description per removal, in the order they happened.
 fn clean_at(cache_root: &Path, project_dir: Option<&Path>) -> miette::Result<Vec<String>> {
     let cache = BuildCache::new(cache_root.to_path_buf(), None);
     let freed = cache.clean()?;
@@ -122,6 +128,11 @@ fn clean_at(cache_root: &Path, project_dir: Option<&Path>) -> miette::Result<Vec
 /// to look for a `kotlin-daemon-client` launcher that the distribution does
 /// not ship, so it reported "not running" on every machine, whatever was
 /// running.
+///
+/// # Errors
+///
+/// Never: a daemon that cannot be reached, and a run directory that cannot be
+/// cleaned up, are both reported as lines rather than as failures.
 pub async fn stop_daemon() -> miette::Result<()> {
     let live = daemon::live();
     let tools = if live.is_empty() { None } else { daemon_tools().await };
@@ -137,11 +148,9 @@ pub async fn stop_daemon() -> miette::Result<()> {
     Ok(())
 }
 
-/// What a stop reports, given what was found and a way to stop it.
-///
-/// `stop` is passed in so the three answers -- nothing running, something
-/// running that cannot be stopped, and one line per daemon -- are decided here
-/// rather than inside the process spawn.
+// `stop` is passed in so the three answers -- nothing running, something running
+// that cannot be stopped, and one line per daemon -- are decided here rather than
+// inside the process spawn.
 fn outcome(
     live: &[PathBuf],
     have_tools: bool,
@@ -157,7 +166,6 @@ fn outcome(
     }
 }
 
-/// What a stop has to do, given what was found.
 #[derive(Debug, PartialEq, Eq)]
 enum Stop<'a> {
     /// No daemon is running.
@@ -168,7 +176,6 @@ enum Stop<'a> {
     These(&'a [PathBuf]),
 }
 
-/// Decide between those three.
 fn plan<'a>(live: &'a [PathBuf], have_tools: bool) -> Stop<'a> {
     match (live.is_empty(), have_tools) {
         (true, _) => Stop::Nothing,
@@ -177,7 +184,6 @@ fn plan<'a>(live: &'a [PathBuf], have_tools: bool) -> Stop<'a> {
     }
 }
 
-/// One line of what a stop did.
 #[derive(Debug, PartialEq, Eq)]
 enum Stopped {
     /// Nothing was running.
@@ -206,11 +212,9 @@ impl Stopped {
     }
 }
 
-/// Stop each daemon, and say what came of it.
-///
-/// `ask` is the client invocation, injected so that the deciding -- what the
-/// client's answer means, and what a run directory that named a dead daemon
-/// leaves behind -- is testable without a JVM.
+// `ask` is the client invocation, injected so that the deciding -- what the
+// client's answer means, and what a run directory that named a dead daemon
+// leaves behind -- is testable without a JVM.
 fn stop_each(dirs: &[PathBuf], ask: impl Fn(&Path) -> Result<String, String>) -> Vec<Stopped> {
     dirs.iter()
         .map(|run_dir| match ask(run_dir) {
@@ -227,10 +231,8 @@ fn stop_each(dirs: &[PathBuf], ask: impl Fn(&Path) -> Result<String, String>) ->
         .collect()
 }
 
-/// A toolchain and a JDK to run the daemon client with.
-///
-/// Any installed pair will do: a stop connects to whatever is listening in the
-/// run directory, so this is about having a `java` and the client jar at all.
+// Any installed pair will do: a stop connects to whatever is listening in the
+// run directory, so this is about having a `java` and the client jar at all.
 async fn daemon_tools() -> Option<(PathBuf, PathBuf)> {
     let cwd = std::env::current_dir().ok()?;
     if let Ok(preflight) = crate::ops_setup::preflight(&cwd).await {
@@ -244,7 +246,6 @@ async fn daemon_tools() -> Option<(PathBuf, PathBuf)> {
     Some((kotlin_home, jdk.home))
 }
 
-/// Ask the client to stop the daemon in `run_dir`, and return what it said.
 fn ask_to_stop(tools: &(PathBuf, PathBuf), run_dir: &Path) -> Result<String, String> {
     let (kotlin_home, jdk_home) = tools;
     let stopped = daemon::Daemon::at(run_dir.to_path_buf());
@@ -270,7 +271,6 @@ fn ask_to_stop(tools: &(PathBuf, PathBuf), run_dir: &Path) -> Result<String, Str
         .map_err(|e| e.to_string())
 }
 
-/// The first `kotlinc` launcher under a toolchains directory, if any.
 fn any_installed_kotlinc(toolchains_dir: &Path) -> Option<std::path::PathBuf> {
     std::fs::read_dir(toolchains_dir)
         .into_iter()

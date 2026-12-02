@@ -192,9 +192,7 @@ async fn setup_target_sdks(manifest: &Manifest) {
     }
 }
 
-/// Resolve dependencies and generate `Kargo.lock` after scaffolding.
-///
-/// Best-effort: errors are printed as warnings but never block project creation.
+// Best-effort: errors are printed as warnings but never block project creation.
 async fn resolve_lockfile(project_dir: &Path) {
     let manifest_path = project_dir.join("Kargo.toml");
     let manifest = match Manifest::from_path(&manifest_path) {

@@ -59,7 +59,6 @@ pub fn discover_android_sdk() -> Option<AndroidSdkInfo> {
     None
 }
 
-/// Scan an Android SDK directory to find installed platforms and build-tools.
 fn inventory_android_sdk(home: &Path) -> AndroidSdkInfo {
     let has_cmdline = home.join("cmdline-tools").is_dir();
 
@@ -98,6 +97,12 @@ pub fn has_platform(info: &AndroidSdkInfo, compile_sdk: u32) -> bool {
 /// If the platform is missing and `sdkmanager` is available, installs it
 /// automatically (accepting licenses). Returns an error only if installation
 /// fails.
+///
+/// # Errors
+///
+/// `KargoError::Toolchain` if `sdkmanager` ran and failed. A missing
+/// `sdkmanager` is a warning, since the SDK root is in place and the user can
+/// finish by hand.
 pub fn ensure_android_components(info: &AndroidSdkInfo, compile_sdk: u32) -> miette::Result<()> {
     let mut missing: Vec<String> = Vec::new();
 
@@ -157,6 +162,13 @@ pub fn ensure_android_components(info: &AndroidSdkInfo, compile_sdk: u32) -> mie
 }
 
 /// Prompt the user for Android SDK installation when it's missing.
+///
+/// Without a terminal to prompt on, the automatic install is taken.
+///
+/// # Errors
+///
+/// `KargoError::Toolchain` if the user chose the manual route, which leaves
+/// nothing installed, and whatever [`install_android_sdk`] reports otherwise.
 pub async fn prompt_and_install_android_sdk(compile_sdk: u32) -> miette::Result<AndroidSdkInfo> {
     let labels = ["Install automatically (recommended)", "Show me what to do manually"];
 
@@ -189,6 +201,11 @@ pub async fn prompt_and_install_android_sdk(compile_sdk: u32) -> miette::Result<
 }
 
 /// Download command-line tools and use sdkmanager to install required components.
+///
+/// # Errors
+///
+/// `KargoError::Toolchain` if this platform has no command-line tools build,
+/// and whatever [`install_android_sdk_from`] reports.
 pub async fn install_android_sdk(compile_sdk: u32) -> miette::Result<AndroidSdkInfo> {
     let url = android_cmdline_tools_url()?;
     install_android_sdk_from(&url, compile_sdk).await
@@ -199,6 +216,12 @@ pub async fn install_android_sdk(compile_sdk: u32) -> miette::Result<AndroidSdkI
 /// The URL is a parameter rather than being derived inside, so the download,
 /// the extraction and the wrapper-directory flattening can be driven against a
 /// local server.
+///
+/// # Errors
+///
+/// `KargoError::Io` if the SDK directory cannot be created, and
+/// `KargoError::Network` or `KargoError::Toolchain` if the tools cannot be
+/// downloaded or unpacked.
 pub async fn install_android_sdk_from(cmdline_url: &str, compile_sdk: u32) -> miette::Result<AndroidSdkInfo> {
     let sdk_home = managed_android_sdk_dir();
     kargo_util::fs::ensure_dir(&sdk_home).map_err(KargoError::Io)?;
@@ -211,7 +234,6 @@ pub async fn install_android_sdk_from(cmdline_url: &str, compile_sdk: u32) -> mi
     Ok(inventory_android_sdk(&sdk_home))
 }
 
-/// Download and unpack the command-line tools into `cmdline-tools/latest`.
 async fn unpack_cmdline_tools(cmdline_url: &str, sdk_home: &Path) -> miette::Result<()> {
     let tmp_dir = tempfile::tempdir().map_err(KargoError::Io)?;
     let zip_path = tmp_dir.path().join("cmdline-tools.zip");
@@ -223,10 +245,8 @@ async fn unpack_cmdline_tools(cmdline_url: &str, sdk_home: &Path) -> miette::Res
     flatten_wrapper_dir(&dest)
 }
 
-/// Lift the archive's own `cmdline-tools/` wrapper directory away.
-///
-/// Without this the tools land at `cmdline-tools/latest/cmdline-tools/bin`,
-/// one level deeper than everything reading `ANDROID_HOME` looks for them.
+// Without this the tools land at `cmdline-tools/latest/cmdline-tools/bin`, one
+// level deeper than everything reading `ANDROID_HOME` looks for them.
 fn flatten_wrapper_dir(dest: &Path) -> miette::Result<()> {
     let inner = dest.join("cmdline-tools");
     if !inner.is_dir() {
@@ -250,10 +270,8 @@ fn flatten_wrapper_dir(dest: &Path) -> miette::Result<()> {
     Ok(())
 }
 
-/// Accept the licenses, then install the platform and the two tool packages.
-///
-/// A missing `sdkmanager` is a warning rather than an error: the SDK root is
-/// in place and a user can finish the setup by hand.
+// A missing `sdkmanager` is a warning rather than an error: the SDK root is in
+// place and a user can finish the setup by hand.
 fn install_packages(sdk_home: &Path, compile_sdk: u32) -> miette::Result<()> {
     let sdkmanager = sdkmanager_path(sdk_home);
     if !sdkmanager.exists() {
@@ -344,11 +362,9 @@ fn print_android_sdk_instructions(compile_sdk: u32) {
     ui::blank();
 }
 
-/// The manual-install steps, ending with the `sdkmanager` line to paste.
-///
-/// That last line is the one worth getting right: it names the platform the
-/// project compiles against and the build-tools version Kargo expects, so a
-/// user who follows it ends up with the components the build will look for.
+// The last line is the one worth getting right: it names the platform the
+// project compiles against and the build-tools version Kargo expects, so a user
+// who pastes it ends up with the components the build will look for.
 fn android_sdk_instructions(compile_sdk: u32) -> Vec<String> {
     vec![
         "To install the Android SDK manually:".to_string(),

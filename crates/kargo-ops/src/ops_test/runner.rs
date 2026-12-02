@@ -43,28 +43,25 @@ pub(super) fn report(status: ExitStatus, elapsed: Duration) -> miette::Result<()
     .into())
 }
 
-/// Start a test process on Kargo's own streams and wait for it.
-///
-/// Inherited rather than captured: the JUnit console launcher prints its tree
-/// as tests complete, and draining it into a buffer withheld every test name
-/// until the run was over -- so a slow or hanging test was indistinguishable
-/// from a hanging Kargo. It also keeps stdout and stderr in the order they
-/// were written, so a stack trace stays with the test that produced it.
+// Kargo's own streams, inherited rather than captured: the JUnit console
+// launcher prints its tree as tests complete, and draining it into a buffer
+// withheld every test name until the run was over -- so a slow or hanging test
+// was indistinguishable from a hanging Kargo. It also keeps stdout and stderr in
+// the order they were written, so a stack trace stays with the test that
+// produced it.
 async fn wait_for(cmd: kargo_util::process::CommandBuilder, program: &str) -> miette::Result<ExitStatus> {
     let mut child = cmd.spawn().map_err(|e| could_not_run(program, &e))?;
     child.wait().await.map_err(|e| could_not_run(program, &e).into())
 }
 
-/// The error for a test process that could not be run to completion.
-///
-/// One constructor for the spawn and the wait. They mean the same thing to a
-/// reader -- this program did not run -- and the second copy was a second
-/// thing to keep in step, which nothing exercised: a `wait` that fails after a
-/// successful spawn is not a state a test can reach.
-///
-/// Generic over the cause because the two failures do not share a type:
-/// `CommandBuilder::spawn` already returns a `KargoError`, while `wait`
-/// returns an `io::Error`. Only the message is wanted from either.
+// One constructor for the spawn and the wait. They mean the same thing to a
+// reader -- this program did not run -- and the second copy was a second thing
+// to keep in step, which nothing exercised: a `wait` that fails after a
+// successful spawn is not a state a test can reach.
+//
+// Generic over the cause because the two failures do not share a type:
+// `CommandBuilder::spawn` already returns a `KargoError`, while `wait` returns
+// an `io::Error`. Only the message is wanted from either.
 fn could_not_run(program: &str, cause: &impl std::fmt::Display) -> KargoError {
     KargoError::ProcessSpawn {
         program: program.to_string(),
@@ -72,7 +69,6 @@ fn could_not_run(program: &str, cause: &impl std::fmt::Display) -> KargoError {
     }
 }
 
-/// The `-cp` string the test JVM runs with.
 fn run_classpath(session: &Session<'_>, unit: &kargo_compiler::unit::CompilationUnit) -> String {
     let build = session.build;
     let mut entries = vec![
@@ -92,7 +88,7 @@ fn run_classpath(session: &Session<'_>, unit: &kargo_compiler::unit::Compilation
     entries.join(if cfg!(windows) { ";" } else { ":" })
 }
 
-/// The console launcher to use, preferring one the project resolved itself.
+// One the project resolved itself is preferred over the pinned constant.
 fn launcher_jar(session: &Session<'_>) -> Option<PathBuf> {
     session
         .build
@@ -125,7 +121,6 @@ async fn run_with_junit(session: &Session<'_>, jar: &Path, classpath: &str) -> m
     wait_for(cmd, "JUnit").await
 }
 
-/// Run every entry point in turn, reporting the last one's result.
 async fn run_each_main(
     session: &Session<'_>,
     unit: &kargo_compiler::unit::CompilationUnit,

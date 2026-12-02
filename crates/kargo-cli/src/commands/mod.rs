@@ -52,7 +52,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
     Err(not_implemented())
 }
 
-/// Creating a project and keeping its directory in order.
+// Creating a project and keeping its directory in order.
 async fn project(cli: &Cli) -> Option<Result<()>> {
     let result = match &cli.command {
         Command::New { name, template } => new::exec(name, template).await,
@@ -66,7 +66,7 @@ async fn project(cli: &Cli) -> Option<Result<()>> {
     Some(result)
 }
 
-/// Turning sources into something that runs.
+// Turning sources into something that runs.
 async fn compile(cli: &Cli) -> Option<Result<()>> {
     let result = match &cli.command {
         Command::Build {
@@ -96,7 +96,7 @@ async fn compile(cli: &Cli) -> Option<Result<()>> {
     Some(result)
 }
 
-/// Everything about what the project depends on.
+// Everything about what the project depends on.
 async fn dependencies(cli: &Cli) -> Option<Result<()>> {
     let result = match &cli.command {
         Command::Add(args) => add::exec(args).await,
@@ -137,7 +137,7 @@ async fn dependencies(cli: &Cli) -> Option<Result<()>> {
     Some(result)
 }
 
-/// Managing kargo itself rather than a project.
+// Managing kargo itself rather than a project.
 async fn tooling(cli: &Cli) -> Option<Result<()>> {
     let result = match &cli.command {
         Command::Toolchain { action } => toolchain::exec(action).await,
@@ -150,7 +150,7 @@ async fn tooling(cli: &Cli) -> Option<Result<()>> {
     Some(result)
 }
 
-/// The error for a command that parses but is not built yet.
+// For a command that parses but is not built yet.
 fn not_implemented() -> miette::Report {
     kargo_util::errors::KargoError::NotImplemented {
         what: "This command".to_string(),

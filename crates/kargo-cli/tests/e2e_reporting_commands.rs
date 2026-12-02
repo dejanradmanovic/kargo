@@ -444,7 +444,6 @@ fn clean_removes_the_build_directory_it_just_created() {
     );
 }
 
-// -- `kargo test` variants -------------------------------------------------
 //
 // `e2e_sample_projects` covers the passing run as part of the build pipeline.
 // These cover the command surface around it: a filter, a failing test, and a

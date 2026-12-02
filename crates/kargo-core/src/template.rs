@@ -110,6 +110,10 @@ pub fn interpolate(input: &str, ctx: &Context) -> String {
 
 impl Project {
     /// Parse a template from a TOML string.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Template` if the string is not valid TOML for a template.
     pub fn parse_toml(toml_str: &str) -> miette::Result<Self> {
         toml::from_str(toml_str).map_err(|e| {
             KargoError::Template {
@@ -121,6 +125,10 @@ impl Project {
 
     /// Render the full template (directories, source files, and core files)
     /// into a directory. Used by `kargo new`.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Io` if a directory or file cannot be created or written.
     pub fn render(&self, root: &Path, ctx: &Context) -> miette::Result<()> {
         for dir in &self.directories {
             let path = root.join(&dir.path);
@@ -147,6 +155,10 @@ impl Project {
     /// `kargo init` on an existing project.
     ///
     /// Existing files are never overwritten.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Io` if a file cannot be created or written.
     pub fn render_core_only(&self, root: &Path, ctx: &Context) -> miette::Result<()> {
         self.write_core_files(root, ctx, true)?;
         self.write_non_source_files(root, ctx, true)
@@ -183,7 +195,6 @@ impl Project {
         Ok(())
     }
 
-    /// Write template `[[files]]` entries whose paths do not start with `src/`.
     fn write_non_source_files(&self, root: &Path, ctx: &Context, skip_existing: bool) -> miette::Result<()> {
         for file in &self.files {
             if file.path.starts_with("src/") {
@@ -210,6 +221,11 @@ pub struct Registry {
 
 impl Registry {
     /// Build the registry from all embedded template TOML files.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Template` if an embedded template does not parse, which
+    /// means the shipped TOML is broken rather than anything the caller did.
     pub fn new() -> miette::Result<Self> {
         let raw_templates: Vec<(&str, &str)> = vec![
             ("jvm", include_str!("../templates/jvm.toml")),

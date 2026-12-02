@@ -18,15 +18,14 @@ use crate::cache::LocalCache;
 use crate::pom::Pom;
 use crate::repository::Repository;
 
-/// How far up a parent chain to follow. Real chains are two or three links;
-/// the cap is only there so a POM whose parent is itself cannot spin.
+// Real parent chains are two or three links; the cap is only there so a POM
+// whose parent is itself cannot spin.
 const MAX_PARENT_DEPTH: usize = 32;
 
-/// How many BOMs to import for one POM. An import can import further BOMs, so
-/// the same bound applies for the same reason.
+// An import can import further BOMs, so the same bound applies for the same
+// reason.
 const MAX_IMPORTS: usize = 64;
 
-/// `(group, artifact, version)` of a POM to fetch.
 type Coordinate = (String, String, String);
 
 /// Where POMs come from: the repositories to search, in order, fronted by the
@@ -47,6 +46,12 @@ impl<'a> Source<'a> {
     ///
     /// `Ok(None)` means no repository had it, which is a miss rather than a
     /// failure: a caller resolving a parent or a BOM carries on without it.
+    ///
+    /// # Errors
+    ///
+    /// `KargoError::Network` only when every repository that was asked failed:
+    /// one erroring is not the end of the search, since a mirror further down
+    /// the list may have the POM. The message names all of them.
     pub async fn raw(&self, group: &str, artifact: &str, version: &str) -> miette::Result<Option<Pom>> {
         if let Some(pom) = self.cache.get_pom(group, artifact, version) {
             return Ok(Some(pom));
@@ -83,6 +88,10 @@ impl<'a> Source<'a> {
     ///
     /// This is what resolution should read; [`Source::raw`] is the file as
     /// published.
+    ///
+    /// # Errors
+    ///
+    /// As [`lineage`](Self::lineage).
     pub async fn resolve(&self, group: &str, artifact: &str, version: &str) -> miette::Result<Option<Pom>> {
         let Some(mut pom) = self.lineage(group, artifact, version).await? else {
             return Ok(None);
@@ -103,6 +112,11 @@ impl<'a> Source<'a> {
     /// only affect `dependencyManagement` -- so a caller reading anything else
     /// out of a POM, a license for instance, should ask for this rather than
     /// pay for the imports.
+    ///
+    /// # Errors
+    ///
+    /// As [`raw`](Self::raw). A parent no repository has ends the chain with a
+    /// warning rather than an error.
     pub async fn lineage(&self, group: &str, artifact: &str, version: &str) -> miette::Result<Option<Pom>> {
         let Some(mut pom) = self.raw(group, artifact, version).await? else {
             return Ok(None);
@@ -115,12 +129,11 @@ impl<'a> Source<'a> {
         Ok(Some(pom))
     }
 
-    /// The parent chain, nearest first, which is the order inheritance has to
-    /// be applied in for the nearer declaration to win.
-    ///
-    /// A link that no repository has ends the chain with a warning rather than
-    /// failing the resolution: what it would have contributed is missing, and
-    /// the dependencies that needed it are reported where they are dropped.
+    // Nearest first, which is the order inheritance has to be applied in for
+    // the nearer declaration to win. A link that no repository has ends the
+    // chain with a warning rather than failing the resolution: what it would
+    // have contributed is missing, and the dependencies that needed it are
+    // reported where they are dropped.
     async fn ancestors(&self, pom: &Pom) -> miette::Result<Vec<Pom>> {
         let mut chain = Vec::new();
         let mut next = pom.parent.clone();
@@ -151,12 +164,10 @@ impl<'a> Source<'a> {
         Ok(chain)
     }
 
-    /// Merge the managed versions of every imported BOM into `pom`.
-    ///
-    /// An import is weaker than what the POM and its ancestors already
-    /// constrain, and a BOM reached through another BOM is weaker again, so a
-    /// breadth-first queue with [`Pom::absorb_management`] gives Maven's
-    /// precedence without a second pass.
+    // An import is weaker than what the POM and its ancestors already
+    // constrain, and a BOM reached through another BOM is weaker again, so a
+    // breadth-first queue with `Pom::absorb_management` gives Maven's
+    // precedence without a second pass.
     async fn merge_imports(&self, pom: &mut Pom) -> miette::Result<()> {
         let mut seen: HashSet<Coordinate> = HashSet::new();
         let mut pending: VecDeque<Coordinate> = imports(pom).into_iter().collect();
@@ -186,10 +197,8 @@ impl<'a> Source<'a> {
     }
 }
 
-/// The coordinates of the BOMs a POM imports.
-///
-/// An import with no version is dropped: there is nothing to fetch, and the
-/// POM that declared it is the only place that could have said which release.
+// An import with no version is dropped: there is nothing to fetch, and the POM
+// that declared it is the only place that could have said which release.
 fn imports(pom: &Pom) -> Vec<Coordinate> {
     pom.bom_imports()
         .iter()

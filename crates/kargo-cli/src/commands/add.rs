@@ -38,11 +38,9 @@ pub async fn exec(args: &AddArgs) -> Result<()> {
     Ok(())
 }
 
-/// What the `Added` line says.
-///
-/// A version the user did not type is called out as the latest, because it is
-/// the one fact about the edit they cannot predict -- and it is now in their
-/// manifest and their lockfile.
+// A version the user did not type is called out as the latest, because it is
+// the one fact about the edit they cannot predict -- and it is now in their
+// manifest and their lockfile.
 fn status_line(added: &Added) -> String {
     let coordinate = if added.discovered {
         format!("{} (latest)", added.coordinate)
@@ -57,7 +55,7 @@ fn status_line(added: &Added) -> String {
     }
 }
 
-/// The artifact id out of a `group:artifact:version` string.
+// `group:artifact:version`, so the artifact id is the second field.
 fn artifact_of(coordinate: &str) -> &str {
     coordinate.split(':').nth(1).unwrap_or(coordinate)
 }

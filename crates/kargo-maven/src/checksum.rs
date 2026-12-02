@@ -12,8 +12,12 @@ use crate::repository::Repository;
 ///
 /// Tries SHA-256 first, falls back to SHA-1, then MD5.
 /// Logs a warning if no checksum sidecar is available.
+///
+/// # Errors
+///
+/// `KargoError::Network` if a sidecar was found and the digest does not match,
+/// or if fetching one fails. No sidecar at all is a warning, not an error.
 pub async fn verify(client: &Client, repo: &Repository, file_url: &str, data: &[u8]) -> miette::Result<()> {
-    // Try SHA-256
     let sha256_url = format!("{file_url}.sha256");
     if let Some(expected) = download::text(client, repo, &sha256_url).await? {
         let expected = extract_hash(&expected);
@@ -21,7 +25,6 @@ pub async fn verify(client: &Client, repo: &Repository, file_url: &str, data: &[
         return check(&actual, &expected, "SHA-256", file_url);
     }
 
-    // Try SHA-1
     let sha1_url = format!("{file_url}.sha1");
     if let Some(expected) = download::text(client, repo, &sha1_url).await? {
         let expected = extract_hash(&expected);
@@ -29,7 +32,6 @@ pub async fn verify(client: &Client, repo: &Repository, file_url: &str, data: &[
         return check(&actual, &expected, "SHA-1", file_url);
     }
 
-    // Try MD5
     let md5_url = format!("{file_url}.md5");
     if let Some(expected) = download::text(client, repo, &md5_url).await? {
         let expected = extract_hash(&expected);
@@ -53,9 +55,7 @@ fn check(actual: &str, expected: &str, algo: &str, url: &str) -> miette::Result<
     }
 }
 
-/// Extract the hex hash from a checksum file.
-///
-/// Maven checksum files may contain just the hash, or `hash  filename`.
+// Maven checksum files may hold just the hash, or `hash  filename`.
 fn extract_hash(content: &str) -> String {
     content.split_whitespace().next().unwrap_or("").to_string()
 }

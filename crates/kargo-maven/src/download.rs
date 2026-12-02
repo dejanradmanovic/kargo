@@ -13,34 +13,32 @@ const MAX_RETRIES: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Longest `Retry-After` Kargo will sit out before giving up on a repository
-/// and trying the next one. A mirror two lines down is better than a wait
-/// nobody asked for.
+// The longest `Retry-After` Kargo will sit out before giving up on a repository
+// and trying the next one: a mirror two lines down is better than a wait nobody
+// asked for.
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(30);
 
-/// 425 Too Early. `reqwest` has no constant for it.
+// 425 Too Early, which `reqwest` has no constant for.
 const TOO_EARLY: u16 = 425;
 
-/// What a response status means for the request that produced it.
 #[derive(Debug, PartialEq, Eq)]
 enum Verdict {
-    /// Take the body.
+    // Take the body.
     Take,
-    /// Not in this repository; the caller tries the next one.
+    // Not in this repository; the caller tries the next one.
     Missing,
     /// Temporary. Wait and ask again.
     Again,
-    /// Asking again will not help.
+    // Asking again will not help.
     Hopeless,
 }
 
-/// Read a status the way the Maven protocol and Central's own guidance do.
-///
-/// 429 is the one that matters: Central returns it to unauthenticated clients
-/// over its rate limit and documents backing off as the response, so treating
-/// it as terminal turned a transient condition into a hard failure on every
-/// command that touched the network. 408 and 425 are temporary for the same
-/// reason. Every other 4xx says the request itself is wrong.
+// Read the way the Maven protocol and Central's own guidance read it. 429 is
+// the one that matters: Central returns it to unauthenticated clients over its
+// rate limit and documents backing off as the response, so treating it as
+// terminal turned a transient condition into a hard failure on every command
+// that touched the network. 408 and 425 are temporary for the same reason.
+// Every other 4xx says the request itself is wrong.
 fn verdict(status: reqwest::StatusCode) -> Verdict {
     if status.is_success() {
         Verdict::Take
@@ -57,11 +55,9 @@ fn verdict(status: reqwest::StatusCode) -> Verdict {
     }
 }
 
-/// How long the response asked us to wait, if it asked and the wait is short
-/// enough to be worth honouring.
-///
-/// Only the delay-seconds form: the HTTP-date form is rare in practice, and
-/// guessing wrong about a clock skew is worse than falling back to the backoff.
+// Only the delay-seconds form: the HTTP-date form is rare in practice, and
+// guessing wrong about a clock skew is worse than falling back to the backoff.
+// A wait longer than `MAX_RETRY_AFTER` is declined.
 fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
     let seconds: u64 = headers
         .get(reqwest::header::RETRY_AFTER)?
@@ -75,6 +71,11 @@ fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
 }
 
 /// Build a shared reqwest client for Maven downloads.
+///
+/// # Errors
+///
+/// `KargoError::Network` if the TLS backend or the client itself cannot be
+/// built, which is a broken installation rather than a bad call.
 pub fn build_client() -> miette::Result<Client> {
     Client::builder()
         .timeout(REQUEST_TIMEOUT)
@@ -88,11 +89,9 @@ pub fn build_client() -> miette::Result<Client> {
         })
 }
 
-/// Send one request to a repository, retrying what is worth retrying.
-///
-/// `Ok(None)` is a 404: not in this repository, so the caller moves on to the
-/// next. An exhausted rate limit is reported as such rather than as a
-/// connection problem, because nothing is wrong with the connection.
+// `Ok(None)` is a 404: not in this repository, so the caller moves on to the
+// next. An exhausted rate limit is reported as such rather than as a connection
+// problem, because nothing is wrong with the connection.
 async fn send(client: &Client, repo: &Repository, url: &str) -> miette::Result<Option<reqwest::Response>> {
     // Every Maven request Kargo makes -- metadata, POMs, checksums, artifacts
     // -- comes through here, so this is the one place `--offline` has to hold
@@ -157,8 +156,8 @@ async fn send(client: &Client, repo: &Repository, url: &str) -> miette::Result<O
     .into())
 }
 
-/// Sleep between attempts: as long as the repository asked, else a growing
-/// back-off. Skipped after the last attempt, which nothing follows.
+// As long as the repository asked, else a growing back-off. Skipped after the
+// last attempt, which nothing follows.
 async fn wait_before_retry(attempt: u32, asked: Option<Duration>) {
     if attempt + 1 >= MAX_RETRIES {
         return;
@@ -169,6 +168,11 @@ async fn wait_before_retry(attempt: u32, asked: Option<Duration>) {
 /// Download raw bytes from a URL, with authentication and retries.
 ///
 /// Returns `Ok(None)` for 404 (artifact not found in this repo).
+///
+/// # Errors
+///
+/// `KargoError::Network` if the request cannot be completed after its retries,
+/// if `--offline` is set, or if the body cannot be read.
 pub async fn bytes(client: &Client, repo: &Repository, url: &str) -> miette::Result<Option<Vec<u8>>> {
     let Some(resp) = send(client, repo, url).await? else {
         return Ok(None);
@@ -187,6 +191,10 @@ pub async fn bytes(client: &Client, repo: &Repository, url: &str) -> miette::Res
 ///
 /// Retried on the same terms as everything else: this path once had no retry
 /// at all, so a rate limit during a cold fetch failed the jar outright.
+///
+/// # Errors
+///
+/// As [`bytes`].
 pub async fn artifact(client: &Client, repo: &Repository, url: &str, label: &str) -> miette::Result<Option<Vec<u8>>> {
     let Some(resp) = send(client, repo, url).await? else {
         return Ok(None);
@@ -218,6 +226,10 @@ pub async fn artifact(client: &Client, repo: &Repository, url: &str, label: &str
 }
 
 /// Download a text file (POM, metadata, checksum sidecar).
+///
+/// # Errors
+///
+/// As [`bytes`]. Invalid UTF-8 is replaced rather than rejected.
 pub async fn text(client: &Client, repo: &Repository, url: &str) -> miette::Result<Option<String>> {
     match bytes(client, repo, url).await? {
         Some(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).to_string())),

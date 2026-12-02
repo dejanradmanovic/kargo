@@ -16,8 +16,7 @@ use kargo_util::ui;
 
 use super::Session;
 
-/// The kotlin-test runtime jars, which ship beside the stdlib rather than
-/// being resolved as dependencies.
+// These ship beside the stdlib rather than being resolved as dependencies.
 const KOTLIN_TEST_JARS: [&str; 3] = ["kotlin-test.jar", "kotlin-test-junit5.jar", "kotlin-test-junit.jar"];
 
 /// Every jar the test code compiles and runs against, in classpath order.
@@ -110,7 +109,6 @@ pub(super) fn compile_if_stale(session: &Session<'_>, unit: &CompilationUnit) ->
     Ok(())
 }
 
-/// Compile the unit, reporting the compiler's own diagnostics on failure.
 fn invoke_compiler(session: &Session<'_>, unit: &CompilationUnit, sources: &[PathBuf]) -> miette::Result<()> {
     let build = session.build;
     let env = BuildEnv::new(&kargo_compiler::env::BuildFacts {

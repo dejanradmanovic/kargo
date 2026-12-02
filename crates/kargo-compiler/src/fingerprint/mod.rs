@@ -230,6 +230,10 @@ pub fn load_mtime(fp_dir: &Path, unit_name: &str) -> Option<(u64, usize)> {
 }
 
 /// Save the mtime marker and source count after a successful compilation.
+///
+/// # Errors
+///
+/// `KargoError::Io` if the marker cannot be written.
 pub fn save_mtime(fp_dir: &Path, unit_name: &str, mtime: u64, source_count: usize) -> miette::Result<()> {
     let path = mtime_path(fp_dir, unit_name);
     if let Some(parent) = path.parent() {
@@ -243,26 +247,21 @@ pub fn save_mtime(fp_dir: &Path, unit_name: &str, mtime: u64, source_count: usiz
     })
 }
 
-/// Path where one of a unit's named hash markers is stored.
-///
-/// A file per kind rather than more fields in the mtime marker, so that a
-/// marker written by an older Kargo keeps parsing.
+// A file per kind rather than more fields in the mtime marker, so that a marker
+// written by an older Kargo keeps parsing.
 fn marker_path(fp_dir: &Path, unit_name: &str, kind: &str) -> PathBuf {
     fp_dir.join(format!("{unit_name}.{kind}"))
 }
 
-/// Load one of a unit's hash markers.
-///
-/// `None` when nothing wrote it — a unit built before the marker existed, or a
-/// cleaned `.kargo/`. Every caller reads that as "may be stale", which costs
-/// one redundant build rather than trusting a hash nobody stored.
+// `None` when nothing wrote it — a unit built before the marker existed, or a
+// cleaned `.kargo/`. Every caller reads that as "may be stale", which costs one
+// redundant build rather than trusting a hash nobody stored.
 fn load_marker(fp_dir: &Path, unit_name: &str, kind: &str) -> Option<String> {
     let content = std::fs::read_to_string(marker_path(fp_dir, unit_name, kind)).ok()?;
     let trimmed = content.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
-/// Save one of a unit's hash markers, creating the directory it belongs in.
 fn save_marker(fp_dir: &Path, unit_name: &str, kind: &str, hash: &str) -> miette::Result<()> {
     let path = marker_path(fp_dir, unit_name, kind);
     if let Some(parent) = path.parent() {
@@ -285,6 +284,10 @@ pub fn load_settings(fp_dir: &Path, unit_name: &str) -> Option<String> {
 }
 
 /// Save the settings hash after a successful compilation.
+///
+/// # Errors
+///
+/// `KargoError::Io` if the marker cannot be written.
 pub fn save_settings(fp_dir: &Path, unit_name: &str, hash: &str) -> miette::Result<()> {
     save_marker(fp_dir, unit_name, "settings", hash)
 }
@@ -295,6 +298,10 @@ pub fn load_resources(fp_dir: &Path, unit_name: &str) -> Option<String> {
 }
 
 /// Save the resources hash a jar was just packaged from.
+///
+/// # Errors
+///
+/// `KargoError::Io` if the marker cannot be written.
 pub fn save_resources(fp_dir: &Path, unit_name: &str, hash: &str) -> miette::Result<()> {
     save_marker(fp_dir, unit_name, "resources", hash)
 }
@@ -313,6 +320,11 @@ pub fn load(fp_dir: &Path, unit_name: &str) -> Option<Fingerprint> {
 }
 
 /// Save a fingerprint to disk.
+///
+/// # Errors
+///
+/// `KargoError::Io` if the directory cannot be created, or `KargoError::Fs` if
+/// the fingerprint cannot be written.
 pub fn save(fp_dir: &Path, unit_name: &str, fp: &Fingerprint) -> miette::Result<()> {
     let file = path(fp_dir, unit_name);
     if let Some(parent) = file.parent() {

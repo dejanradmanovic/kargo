@@ -29,37 +29,30 @@ use kargo_util::errors::KargoError;
 
 use super::{Daemon, INITIATOR, LOG};
 
-/// The client's entry point, which is also what shuts a daemon down.
+// The client's entry point, which is also what shuts a daemon down.
 const MAIN_CLASS: &str = "org.jetbrains.kotlin.daemon.client.KotlinCompilerClient";
 
-/// The jars the client itself runs with.
 const CLIENT_JARS: [&str; 3] = ["kotlin-daemon-client.jar", "kotlin-compiler.jar", "kotlin-stdlib.jar"];
 
-/// The jars the daemon runs with. `kotlin-daemon.jar` carries the daemon's own
-/// `main`, which the client does not add for you: without it the daemon dies
-/// on startup with `ClassNotFoundException: KotlinCompileDaemon`.
+// `kotlin-daemon.jar` carries the daemon's own `main`, which the client does
+// not add for you: without it the daemon dies on startup with
+// `ClassNotFoundException: KotlinCompileDaemon`.
 const DAEMON_JARS: [&str; 2] = ["kotlin-compiler.jar", "kotlin-daemon.jar"];
 
-/// The daemon's entry point, in `kotlin-daemon.jar`.
 const DAEMON_MAIN_CLASS: &str = "org.jetbrains.kotlin.daemon.KotlinCompileDaemon";
 
-/// What the daemon JVM needs to run at all.
-///
-/// Deliberately no heap or GC flags. The client checks that a running daemon's
-/// JVM options are at least what it would have asked for, and what it asks for
-/// is its own JVM's ergonomic defaults -- which a daemon started on the same
-/// JDK with no flags already has. Setting a heap here is how a daemon gets
-/// rejected and a second one started beside it.
+// Deliberately no heap or GC flags. The client checks that a running daemon's
+// JVM options are at least what it would have asked for, and what it asks for is
+// its own JVM's ergonomic defaults -- which a daemon started on the same JDK
+// with no flags already has. Setting a heap here is how a daemon gets rejected
+// and a second one started beside it.
 const DAEMON_JVM_FLAGS: [&str; 3] = [
     "-Djava.awt.headless=true",
     "-Djava.rmi.server.hostname=127.0.0.1",
     "--add-exports=java.base/sun.nio.ch=ALL-UNNAMED",
 ];
 
-/// How long to wait for a daemon Kargo started to advertise itself.
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// How often to look while waiting.
 const READY_POLL: Duration = Duration::from_millis(50);
 
 /// A distribution and a JDK, as the client needs them named.
@@ -201,7 +194,8 @@ fn start(invocation: &Invocation<'_>) -> miette::Result<()> {
     Ok(())
 }
 
-/// Wait for the daemon to write the run file the client discovers it by.
+// The run file is what the client discovers a daemon by, so writing it is the
+// daemon saying it is up.
 fn wait_until_ready(run_dir: &Path) -> bool {
     let deadline = Instant::now() + READY_TIMEOUT;
     while Instant::now() < deadline {
@@ -274,7 +268,7 @@ pub fn stopped(output: &str) -> bool {
     !output.contains("No daemon found to shut down")
 }
 
-/// The `result code: N` the client prints for the compilation it ran.
+// The client prints `result code: N` for the compilation it ran.
 fn result_code(output: &str) -> Option<i32> {
     output
         .lines()
@@ -283,12 +277,11 @@ fn result_code(output: &str) -> Option<i32> {
         .and_then(|(_, code)| code.trim().parse().ok())
 }
 
-/// Rewrite the client's reports into the lines `kotlinc` writes.
-///
-/// `ERROR\t<file>:<line> \t<message>` becomes
-/// `<file>:<line>: error: <message>`. Lines that are not reports are kept as
-/// they are: a failure with nothing parseable is dumped raw by the caller, so
-/// throwing them away would throw away the only explanation.
+// Rewrites the client's reports into the lines `kotlinc` writes:
+// `ERROR\t<file>:<line> \t<message>` becomes `<file>:<line>: error: <message>`.
+// Lines that are not reports are kept as they are: a failure with nothing
+// parseable is dumped raw by the caller, so throwing them away would throw away
+// the only explanation.
 fn translate(output: &str) -> String {
     output.lines().map(translate_line).collect::<Vec<_>>().join("\n")
 }

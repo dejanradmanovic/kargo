@@ -37,6 +37,12 @@ pub struct PreflightResult {
 /// Unlike `post_scaffold`, a missing piece is an error naming what to install.
 /// The Kotlin compiler is downloaded when `auto_download` is set in the global
 /// config; a JDK or an SDK is never installed from here.
+///
+/// # Errors
+///
+/// `KargoError::Manifest` if the manifest cannot be read, and
+/// `KargoError::MissingTool` naming the JDK, Android SDK or Xcode that is
+/// absent -- or, for a JDK that is present but too old, the one that is there.
 pub async fn preflight(project_dir: &Path) -> miette::Result<PreflightResult> {
     let manifest = load_manifest(project_dir)?;
     let config = load_config();
@@ -63,7 +69,7 @@ pub async fn preflight(project_dir: &Path) -> miette::Result<PreflightResult> {
     })
 }
 
-/// The `java-target` the first target to declare one asks for, else 21.
+// The first target to declare one decides; 21 when none does.
 fn declared_java_target(manifest: &Manifest) -> &str {
     manifest
         .targets
@@ -72,7 +78,6 @@ fn declared_java_target(manifest: &Manifest) -> &str {
         .unwrap_or("21")
 }
 
-/// Whether any target compiles for an Apple platform.
 fn wants_apple(manifest: &Manifest) -> bool {
     manifest
         .targets
@@ -94,10 +99,8 @@ async fn require_toolchain(manifest: &Manifest, config: &config::Global) -> miet
     .await
 }
 
-/// The JDK that satisfies the project's `java-target`.
-///
-/// Looking for any other JDK is left until the error path, so the usual case
-/// does not pay for a second search.
+// Looking for any other JDK is left until the error path, so the usual case does
+// not pay for a second search.
 fn require_jdk(
     satisfying: Option<sdk::JdkInfo>,
     configured: Option<&str>,
@@ -106,10 +109,9 @@ fn require_jdk(
     satisfying.ok_or_else(|| missing_jdk(sdk::discover_jdk(configured).as_ref(), java_target).into())
 }
 
-/// The error for a missing JDK, naming one that is present but too old.
-///
-/// Having JDK 17 when the project needs 21 is the common case, and plain "no
-/// JDK found" sends the user looking for something they already have.
+// Names a JDK that is present but too old: having 17 when the project needs 21
+// is the common case, and a plain "no JDK found" sends the user looking for
+// something they already have.
 fn missing_jdk(any: Option<&sdk::JdkInfo>, java_target: &str) -> KargoError {
     let hint = match any {
         Some(found) => format!(
@@ -129,7 +131,6 @@ fn missing_jdk(any: Option<&sdk::JdkInfo>, java_target: &str) -> KargoError {
     }
 }
 
-/// The Android SDK, with the platform the project compiles against.
 fn require_android_sdk(
     discovered: Option<sdk::AndroidSdkInfo>,
     declared_compile_sdk: Option<u32>,
@@ -149,7 +150,6 @@ fn require_android_sdk(
     Ok(info)
 }
 
-/// Xcode, which an iOS or macOS target cannot be built without.
 fn require_xcode(discovered: Option<sdk::XcodeInfo>) -> miette::Result<sdk::XcodeInfo> {
     discovered.ok_or_else(|| {
         KargoError::Toolchain {

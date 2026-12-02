@@ -16,10 +16,8 @@ pub struct Request {
     pub dev_only: bool,
 }
 
-/// Which artifacts the two scope flags select.
-///
-/// Clap rejects the pair, so only one can be set here; the fallthrough is the
-/// plain fetch rather than a reading of an invocation that cannot happen.
+// Clap rejects the pair, so only one can be set here; the fallthrough is the
+// plain fetch rather than a reading of an invocation that cannot happen.
 fn scope(request: &Request) -> Scope {
     match (request.skip_dev, request.dev_only) {
         (true, _) => Scope::SkipDev,

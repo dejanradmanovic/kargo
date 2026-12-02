@@ -9,6 +9,10 @@ use crate::repository::Repository;
 /// # Not yet implemented
 ///
 /// This is a Phase 8 feature. Calling this will return an error.
+///
+/// # Errors
+///
+/// Always: `KargoError::NotImplemented`.
 pub async fn artifact(_repo: &Repository, _group: &str, _artifact: &str, _version: &str) -> miette::Result<()> {
     Err(kargo_util::errors::KargoError::NotImplemented {
         what: "`kargo publish`".to_string(),
