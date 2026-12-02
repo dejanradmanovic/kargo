@@ -17,7 +17,7 @@ everything that could change its output:
 | Compiler version | Two Kotlin versions produce different bytecode |
 | Target | Same sources, different output |
 | Generated inputs | `BuildConfig`, KSP and KAPT output |
-| Compiled output on the classpath | The test sources compile against `build/<target>/<profile>/classes`, so a change to main makes them stale |
+| The output a unit compiles against | The tests compile against the main classes, so editing main recompiles them |
 
 Equal fingerprint, no compile. Different fingerprint, compile.
 
@@ -27,11 +27,6 @@ clean does not destroy them. `kargo clean` removes both.
 Note that contents are hashed, not timestamps. Touching a file without changing
 it does not trigger a rebuild, and `git checkout` moving a file back to a previous
 state restores a hit rather than a miss.
-
-A dependency JAR is the one input hashed by its file name instead: a resolved
-dependency carries its version there, so the name stands in for the bytes. A
-*directory* on the classpath gets no such shortcut — `classes` is a constant
-name over contents this build just wrote — so its files are hashed.
 
 ## The unit graph
 
