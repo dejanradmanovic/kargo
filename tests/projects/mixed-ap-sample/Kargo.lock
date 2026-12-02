@@ -392,3 +392,12 @@ checksum = "1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab"
 source = "https://repo.maven.apache.org/maven2"
 scope = "compile"
 dependencies = []
+
+[[package]]
+name = "junit-platform-console-standalone"
+group = "org.junit.platform"
+version = "1.11.4"
+checksum = "b016ef6b1c3454d6d7c2c88ce081dabf289699686af6622d6e4e2e1b54b4a2fc"
+source = "https://repo.maven.apache.org/maven2"
+scope = "tool"
+dependencies = []

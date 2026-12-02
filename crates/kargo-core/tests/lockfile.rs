@@ -296,3 +296,60 @@ fn a_populated_lockfile_reports_its_package_count() {
     assert_eq!(lockfile.len(), 2);
     assert!(!lockfile.is_empty());
 }
+
+/// A locked package with the given name and scope, and nothing else filled in.
+fn scoped(name: &str, scope: Option<&str>) -> LockedPackage {
+    LockedPackage {
+        name: name.to_string(),
+        group: "com.example".to_string(),
+        version: "1.0.0".to_string(),
+        checksum: None,
+        source: None,
+        scope: scope.map(str::to_string),
+        targets: vec![],
+        dependencies: vec![],
+    }
+}
+
+#[test]
+fn a_tool_scoped_package_is_not_a_dependency() {
+    let lockfile = Lockfile {
+        package: vec![
+            scoped("lib", None),
+            scoped(
+                "junit-platform-console-standalone",
+                Some(kargo_core::lockfile::TOOL_SCOPE),
+            ),
+        ],
+    };
+
+    let names: Vec<&str> = lockfile.dependencies().map(|pkg| pkg.name.as_str()).collect();
+
+    assert_eq!(
+        names,
+        vec!["lib"],
+        "a tool jar is recorded in the same list but resolved by nobody, so anything \
+         asking about the dependency graph has to see past it"
+    );
+    assert_eq!(
+        lockfile.package.len(),
+        2,
+        "the entry is still in the file: that is what gives it a checksum and a source"
+    );
+}
+
+#[test]
+fn every_resolution_scope_is_a_dependency() {
+    for scope in [None, Some("compile"), Some("test"), Some("ksp"), Some("kapt")] {
+        let lockfile = Lockfile {
+            package: vec![scoped("lib", scope)],
+        };
+
+        assert_eq!(
+            lockfile.dependencies().count(),
+            1,
+            "{scope:?} is a scope something resolved in, so it is a dependency"
+        );
+        assert!(!lockfile.package[0].is_tool(), "{scope:?} is not a tool jar");
+    }
+}

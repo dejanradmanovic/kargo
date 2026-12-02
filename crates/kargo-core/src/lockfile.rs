@@ -15,6 +15,18 @@ pub struct Lockfile {
     pub package: Vec<LockedPackage>,
 }
 
+/// The scope of a jar Kargo provisions for itself rather than resolves.
+///
+/// No POM ever says `tool`: the entry is there so that a jar nothing declared
+/// — the JUnit console launcher `kargo test` runs tests with — still gets the
+/// checksum and the provenance every other jar in the file has (kargo#232).
+///
+/// Everything that reads the file has to tell it apart from a dependency,
+/// which is what [`LockedPackage::is_tool`] is for: it belongs on no
+/// classpath, and the predicate that decides whether a project uses JUnit
+/// must not read its own launcher as the answer.
+pub const TOOL_SCOPE: &str = "tool";
+
 /// A single locked dependency with its resolved coordinates and checksum.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LockedPackage {
@@ -35,7 +47,8 @@ pub struct LockedPackage {
     ///
     /// `ksp` and `kapt` matter most here: a processor JAR is fetched by the
     /// pass that needs it, so its absence from the cache says nothing about
-    /// whether the lockfile is current.
+    /// whether the lockfile is current. [`TOOL_SCOPE`] is the one value that
+    /// is not a resolution scope at all.
     #[serde(default)]
     pub scope: Option<String>,
     /// The targets that need this package. Empty means all of them, which is
@@ -59,7 +72,26 @@ pub struct LockedDependencyRef {
     pub version: String,
 }
 
+impl LockedPackage {
+    /// Whether this entry is one of Kargo's own tool jars rather than
+    /// something the project depends on.
+    pub fn is_tool(&self) -> bool {
+        self.scope.as_deref() == Some(TOOL_SCOPE)
+    }
+}
+
 impl Lockfile {
+    /// Every locked package the project actually depends on.
+    ///
+    /// The tool jars are recorded in the same list because they are cached
+    /// artifacts with checksums like any other, but they are not dependencies:
+    /// nothing resolved them, nothing compiles against them, and a reader that
+    /// treats them as dependencies gets a wrong answer. Anything asking about
+    /// the dependency graph asks here.
+    pub fn dependencies(&self) -> impl Iterator<Item = &LockedPackage> {
+        self.package.iter().filter(|pkg| !pkg.is_tool())
+    }
+
     /// Load and parse a `Kargo.lock` file from the given path.
     pub fn from_path(path: &Path) -> miette::Result<Self> {
         let content = std::fs::read_to_string(path).map_err(|e| kargo_util::errors::KargoError::Lockfile {

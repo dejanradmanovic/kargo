@@ -85,3 +85,46 @@ fn assemble_separates_the_two_processor_scopes() {
         "processor_jars should be the union of both processor scopes"
     );
 }
+
+#[test]
+fn assemble_keeps_a_tool_jar_off_every_classpath() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    cached_jar(root, "com.example", "lib", "1.0.0");
+    cached_jar(root, "org.junit.platform", "junit-platform-console-standalone", "1.0.0");
+
+    let lockfile = kargo_core::lockfile::Lockfile {
+        package: vec![
+            locked("com.example", "lib", "compile"),
+            locked(
+                "org.junit.platform",
+                "junit-platform-console-standalone",
+                kargo_core::lockfile::TOOL_SCOPE,
+            ),
+        ],
+    };
+
+    let cp = kargo_compiler::classpath::assemble(root, &lockfile);
+
+    for (what, jars) in [
+        ("compile", &cp.compile_jars),
+        ("test", &cp.test_jars),
+        ("processor", &cp.processor_jars),
+        ("ksp", &cp.ksp_jars),
+        ("kapt", &cp.kapt_jars),
+    ] {
+        assert!(
+            !jars
+                .iter()
+                .any(|p| p.to_string_lossy().contains("junit-platform-console")),
+            "the console launcher reached the {what} classpath; an unrecognised scope used to \
+             fall through to `compile`, which would hand every source set the launcher's own \
+             bundled copy of JUnit"
+        );
+    }
+    assert_eq!(
+        cp.compile_jars.len(),
+        1,
+        "the dependency beside it still has to be assembled"
+    );
+}

@@ -45,8 +45,20 @@ targets = ["jvm", "ios-arm64"]
 | `version` | string | The exact resolved version. |
 | `checksum` | string | `sha256:` or `sha1:` digest of the artifact. |
 | `source` | string | Repository URL the artifact came from. |
-| `scope` | string | Resolved scope: `compile`, `runtime`, `provided`, `test`. |
+| `scope` | string | Resolved scope: `compile`, `runtime`, `provided`, `test`, `ksp`, `kapt` — or `tool`, below. |
 | `targets` | list | Targets whose graph includes this package. |
+
+### `scope = "tool"`
+
+One entry kind is not a dependency: the JUnit Platform console launcher that
+`kargo test` runs tests with. Nothing declares it and nothing compiles against
+it — Kargo provisions it for itself — but it is a cached jar, so it is recorded
+like any other to get the same checksum verification and the same record of
+which repository served it.
+
+It is on no classpath, it does not appear in `kargo tree`, and a project that
+drops its test framework stops having one. Leave it in the file: `kargo fetch`
+writes it back, and deleting it only loses the checksum.
 
 ### `[[package.dependencies]]`
 

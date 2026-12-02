@@ -8,7 +8,8 @@
 mod cached;
 mod fetching;
 mod prune;
-mod tools;
+mod record;
+pub(crate) mod tools;
 mod verify;
 
 use std::collections::HashMap;
@@ -22,6 +23,8 @@ use kargo_maven::download;
 use kargo_resolver::resolver::{self, ResolutionResult};
 use kargo_util::ui;
 
+pub(crate) use record::previous_sources;
+pub use record::resolution_to_lockfile_packages;
 pub use verify::verify_checksums;
 
 /// The scope a dev-dependency resolves in, and the one `--skip-dev` leaves
@@ -92,14 +95,8 @@ pub async fn fetch(project_root: &Path, opts: &FetchOptions) -> miette::Result<(
     )
     .await?;
 
-    let survey = cached::survey(&result, &cache);
-    let mut to_download = survey.missing.clone();
-    let verified = survey.verify(&cached::locked_checksums(existing_lock.as_ref()));
-    to_download.extend(verified.corrupted);
-    to_download.retain(|artifact| opts.scope.wants(&artifact.scope));
-
-    let spinner = ui::spinner(&format!("Downloading {} dependencies...", to_download.len()));
-    let downloaded = fetching::download_all(
+    let (to_download, verified) = selected(&result, &cache, existing_lock.as_ref(), opts.scope);
+    let downloaded = download(
         &fetching::Request {
             artifacts: to_download,
             repos: &repos,
@@ -109,21 +106,24 @@ pub async fn fetch(project_root: &Path, opts: &FetchOptions) -> miette::Result<(
         opts.verbose,
     )
     .await?;
-    spinner.finish_and_clear();
 
     let download_count = downloaded.len() as u32;
-    let recorded = record(&result, existing_lock.as_ref(), verified.checksums, downloaded);
+    let mut recorded = record::fetched(&result, existing_lock.as_ref(), verified.checksums, downloaded);
 
     // Before the prune, which is what keeps them: the two read one list, and
     // acquiring something the next step would delete is worse than either
     // (kargo#227).
-    let tools = provision_tools(&tools::Request {
-        manifest: &manifest,
-        result: &result,
-        cache: &cache,
-        repos: &repos,
-    })
+    let tools = provision_tools(
+        &tools::Request {
+            manifest: &manifest,
+            result: &result,
+            cache: &cache,
+            repos: &repos,
+        },
+        existing_lock.as_ref(),
+    )
     .await?;
+    recorded.extend(tools.packages);
 
     let pruned = prune::stale_artifacts(&cache, &manifest, &result);
     Lockfile::generate(recorded).write_to(&project_root.join("Kargo.lock"))?;
@@ -134,7 +134,7 @@ pub async fn fetch(project_root: &Path, opts: &FetchOptions) -> miette::Result<(
             downloaded: download_count,
             up_to_date: verified.up_to_date,
             pruned,
-            tools,
+            tools: tools.count,
             elapsed: started.elapsed(),
         },
         opts.verbose,
@@ -154,42 +154,68 @@ async fn resolve(request: &resolver::Request<'_>, verbose: bool) -> miette::Resu
     Ok(result)
 }
 
-/// Acquire the tool jars under a spinner.
+/// What the tool-jar step contributed: the count the closing line reports, and
+/// the packages the lockfile records.
+struct Tools {
+    count: u32,
+    packages: Vec<ResolvedPackageInfo>,
+}
+
+/// The artifacts this fetch has to download, and what the cache could vouch
+/// for without one.
+///
+/// Both answers come out of one survey, which is why they are returned
+/// together: the corrupted jars it deleted are also jars to download, and the
+/// checksums it kept are what the lockfile records for the rest.
+fn selected<'a>(
+    result: &'a ResolutionResult,
+    cache: &LocalCache,
+    existing: Option<&Lockfile>,
+    scope: Scope,
+) -> (Vec<&'a resolver::ResolvedArtifact>, cached::Verified<'a>) {
+    let survey = cached::survey(result, cache);
+    let mut to_download = survey.missing.clone();
+    let verified = survey.verify(&cached::locked_checksums(existing));
+    to_download.extend(verified.corrupted.iter().copied());
+    to_download.retain(|artifact| scope.wants(&artifact.scope));
+    (to_download, verified)
+}
+
+/// Download under a spinner: on a cold cache this is minutes of network with
+/// nothing else on the stream (kargo#191).
+async fn download(
+    request: &fetching::Request<'_>,
+    verbose: bool,
+) -> miette::Result<HashMap<String, fetching::Fetched>> {
+    let spinner = ui::spinner(&format!("Downloading {} dependencies...", request.artifacts.len()));
+    let downloaded = fetching::download_all(request, verbose).await;
+    spinner.finish_and_clear();
+    downloaded
+}
+
+/// Acquire the tool jars under a spinner, then record what is now cached.
 ///
 /// Spun for the same reason resolution is: on a cold cache the JUnit launcher
 /// alone is several megabytes, and a wait with nothing on the stream is
 /// indistinguishable from a hang (kargo#191).
-async fn provision_tools(request: &tools::Request<'_>) -> miette::Result<u32> {
+///
+/// Recording after the download rather than beside it, so the digest written
+/// is of the jar that is now in the cache (kargo#232).
+async fn provision_tools(request: &tools::Request<'_>, previous: Option<&Lockfile>) -> miette::Result<Tools> {
     let spinner = ui::spinner("Fetching tool jars...");
     let provisioned = tools::provision(request).await;
     spinner.finish_and_clear();
-    provisioned
-}
+    let provisioned = provisioned?;
 
-/// What the lockfile records: every resolved artifact, with the checksum and
-/// source this run learned or the previous lockfile already held.
-///
-/// Carrying the previous values forward is not a nicety. Nothing is a guess,
-/// which is what `source` used to be (kargo#185), and it is what keeps a
-/// narrowed fetch writing the lockfile a full one would: the graph is resolved
-/// whole either way, so an artifact this run chose not to download is recorded
-/// from what was already known rather than blanked (kargo#225).
-fn record(
-    result: &ResolutionResult,
-    existing: Option<&Lockfile>,
-    verified: HashMap<String, String>,
-    downloaded: HashMap<String, fetching::Fetched>,
-) -> Vec<ResolvedPackageInfo> {
-    let mut sources = previous_sources(existing);
-    let mut checksums = previous(existing, |pkg| pkg.checksum.clone());
-    checksums.extend(verified);
-
-    for (key, fetched) in downloaded {
-        sources.insert(key.clone(), fetched.source);
-        checksums.insert(key, fetched.checksum);
-    }
-
-    resolution_to_lockfile_packages(result, &checksums, &sources)
+    Ok(Tools {
+        count: provisioned.count,
+        packages: tools::recorded(&tools::Recording {
+            result: request.result,
+            cache: request.cache,
+            previous,
+            learned: &provisioned.sources,
+        }),
+    })
 }
 
 /// What a fetch did, as the closing line reports it.
@@ -199,7 +225,9 @@ struct Summary {
     up_to_date: u32,
     pruned: u32,
     /// Jars Kargo provisions for itself rather than resolves, counted apart
-    /// because they are not dependencies and are in no lockfile (kargo#227).
+    /// because they are not dependencies: the number is not comparable with
+    /// the others, however many of them `Kargo.lock` now records (kargo#227,
+    /// kargo#232).
     tools: u32,
     /// How long the whole fetch took, which is the part a cold cache makes
     /// worth knowing (kargo#226).
@@ -300,67 +328,8 @@ pub fn collect_declared_deps(manifest: &Manifest) -> Vec<(String, String, String
     declared
 }
 
-/// Convert resolution results into lockfile package descriptors.
-pub fn resolution_to_lockfile_packages(
-    result: &ResolutionResult,
-    checksums: &HashMap<String, String>,
-    sources: &HashMap<String, String>,
-) -> Vec<ResolvedPackageInfo> {
-    result
-        .artifacts
-        .iter()
-        .map(|a| {
-            let coord_key = format!("{}:{}:{}", a.group, a.artifact, a.version);
-            ResolvedPackageInfo {
-                group: a.group.clone(),
-                artifact: a.artifact.clone(),
-                version: a.version.clone(),
-                scope: Some(a.scope.clone()),
-                source: sources.get(&coord_key).cloned(),
-                checksum: checksums.get(&coord_key).cloned(),
-                targets: vec![],
-                dependencies: a
-                    .dependencies
-                    .iter()
-                    .map(|d| (d.group.clone(), d.artifact.clone(), d.version.clone()))
-                    .collect(),
-            }
-        })
-        .collect()
-}
-
-/// What the previous lockfile recorded about where each jar came from.
-///
-/// Carried forward for every artifact this run found already cached: nothing
-/// was fetched, so nothing new was learned, and dropping the field would lose
-/// provenance on every build after the first.
-pub(crate) fn previous_sources(existing: Option<&Lockfile>) -> HashMap<String, String> {
-    previous(existing, |pkg| pkg.source.clone())
-}
-
-/// One optional field of the previous lockfile, indexed by coordinate.
-///
-/// The key carries the version, so a package resolved at a new version finds
-/// nothing here -- which is the point: the old entry describes a different jar.
-fn previous<F>(existing: Option<&Lockfile>, field: F) -> HashMap<String, String>
-where
-    F: Fn(&kargo_core::lockfile::LockedPackage) -> Option<String>,
-{
-    let Some(lock) = existing else {
-        return HashMap::new();
-    };
-    lock.package
-        .iter()
-        .filter_map(|pkg| {
-            let value = field(pkg)?;
-            Some((format!("{}:{}:{}", pkg.group, pkg.name, pkg.version), value))
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
-    use kargo_core::lockfile::LockedPackage;
 
     use super::*;
 
@@ -473,77 +442,6 @@ mod tests {
                 !Scope::DevOnly.wants(scope),
                 "`{scope}` came from the layer below, so --dev-only leaves it alone"
             );
-        }
-    }
-
-    /// The invariant behind the two flags: the resolution is walked whole, so
-    /// what a narrowed fetch records is what a full one would. Everything the
-    /// narrowed run did not download is carried forward from the lockfile it
-    /// started from, rather than blanked.
-    #[test]
-    fn a_narrowed_fetch_records_what_it_did_not_download() {
-        let existing = Lockfile {
-            package: vec![locked("kotlin-test", DEV_SCOPE, Some("dev-sum"), Some("central"))],
-        };
-        let result = resolution(&[("kotlin-test", DEV_SCOPE)]);
-
-        let recorded = record(&result, Some(&existing), HashMap::new(), HashMap::new());
-
-        assert_eq!(recorded.len(), 1, "the lockfile stays complete");
-        assert_eq!(
-            (recorded[0].checksum.as_deref(), recorded[0].source.as_deref()),
-            (Some("dev-sum"), Some("central")),
-            "a --skip-dev run must not blank what the previous lockfile knew"
-        );
-    }
-
-    #[test]
-    fn a_coordinate_at_a_new_version_inherits_nothing() {
-        let existing = Lockfile {
-            package: vec![locked("guava", "compile", Some("old-sum"), Some("central"))],
-        };
-        let mut result = resolution(&[("guava", "compile")]);
-        result.artifacts[0].version = "34.0.0".to_string();
-
-        let recorded = record(&result, Some(&existing), HashMap::new(), HashMap::new());
-
-        assert_eq!(
-            (recorded[0].checksum.as_ref(), recorded[0].source.as_ref()),
-            (None, None),
-            "the old entry describes a different jar, so carrying it forward would lie"
-        );
-    }
-
-    fn locked(name: &str, scope: &str, checksum: Option<&str>, source: Option<&str>) -> LockedPackage {
-        LockedPackage {
-            name: name.into(),
-            group: "com.example".into(),
-            version: "1.0.0".into(),
-            checksum: checksum.map(str::to_string),
-            source: source.map(str::to_string),
-            scope: Some(scope.into()),
-            targets: vec![],
-            dependencies: vec![],
-        }
-    }
-
-    fn resolution(artifacts: &[(&str, &str)]) -> ResolutionResult {
-        ResolutionResult {
-            graph: kargo_resolver::graph::Graph::new(),
-            conflicts: kargo_resolver::conflict::Report::default(),
-            artifacts: artifacts
-                .iter()
-                .map(|(name, scope)| kargo_resolver::resolver::ResolvedArtifact {
-                    group: "com.example".into(),
-                    artifact: (*name).into(),
-                    version: "1.0.0".into(),
-                    scope: (*scope).into(),
-                    source: String::new(),
-                    checksum: None,
-                    dependencies: vec![],
-                })
-                .collect(),
-            version_requests: HashMap::new(),
         }
     }
 
