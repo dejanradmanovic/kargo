@@ -110,9 +110,6 @@ pub async fn fetch(project_root: &Path, opts: &FetchOptions) -> miette::Result<(
     let download_count = downloaded.len() as u32;
     let mut recorded = record::fetched(&result, existing_lock.as_ref(), verified.checksums, downloaded);
 
-    // Before the prune, which is what keeps them: the two read one list, and
-    // acquiring something the next step would delete is worse than either
-    // (kargo#227).
     let tools = provision_tools(
         &tools::Request {
             manifest: &manifest,

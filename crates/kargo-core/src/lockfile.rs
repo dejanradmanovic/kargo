@@ -73,8 +73,7 @@ pub struct LockedDependencyRef {
 }
 
 impl LockedPackage {
-    /// Whether this entry is one of Kargo's own tool jars rather than
-    /// something the project depends on.
+    /// Whether this entry carries the [`TOOL_SCOPE`].
     pub fn is_tool(&self) -> bool {
         self.scope.as_deref() == Some(TOOL_SCOPE)
     }

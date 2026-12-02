@@ -54,11 +54,6 @@ pub fn assemble(project_root: &Path, lockfile: &Lockfile) -> Classpath {
             "test" => test_only_jars.push(jar_path),
             "ksp" => ksp_jars.push(jar_path),
             "kapt" => kapt_jars.push(jar_path),
-            // On no classpath at all. A tool jar is Kargo's own -- the JUnit
-            // console launcher -- and the command that runs it asks for it by
-            // coordinate. Falling through to `compile_jars` would hand every
-            // main source set the launcher's bundled copy of JUnit
-            // (kargo#232).
             kargo_core::lockfile::TOOL_SCOPE => {}
             _ => compile_jars.push(jar_path),
         }
