@@ -71,8 +71,9 @@ pub fn compute(unit: &CompilationUnit, kotlin_version: &str) -> Fingerprint {
 /// [`max_mtime`], so without this the fast path would skip a build that is
 /// genuinely out of date.
 ///
-/// Cheap by construction: it reads no files, only the unit's own settings and
-/// the file names already on it.
+/// Cheap for the ordinary unit: it reads no sources, only the unit's own
+/// settings and the names already on its classpath. A classpath *directory* is
+/// the one entry it opens — see [`classpath_entry`].
 pub fn settings_hash(unit: &CompilationUnit, kotlin_version: &str) -> String {
     let mut hasher = Sha256::new();
     hash_settings(&mut hasher, unit, kotlin_version);
@@ -112,18 +113,77 @@ fn hash_settings(hasher: &mut Sha256, unit: &CompilationUnit, kotlin_version: &s
         hasher.update(b"\n");
     }
 
-    // Filenames only: hashing every JAR's bytes costs more than the
-    // staleness it would catch.
     let mut cp: Vec<String> = unit
         .classpath
         .iter()
-        .filter_map(|p| p.file_name().map(|f| f.to_string_lossy().to_string()))
+        .filter_map(|p| classpath_entry(p.as_path()))
         .collect();
     cp.sort();
-    for jar in &cp {
+    for entry in &cp {
         hasher.update(b"cp:");
-        hasher.update(jar.as_bytes());
+        hasher.update(entry.as_bytes());
         hasher.update(b"\n");
+    }
+}
+
+/// How one classpath entry identifies itself to a fingerprint.
+///
+/// A JAR answers with its file name alone. A resolved dependency carries its
+/// version there, so the name stands in for the bytes, and hashing every JAR on
+/// the classpath would cost more than the staleness it caught.
+///
+/// A directory cannot: `build/<target>/<profile>/classes` and the
+/// `generated/*/classes` trees are written by this same build and named by a
+/// constant, so the name says nothing about what a unit compiled against. The
+/// test unit compiles against the main output *by directory*, so with the name
+/// alone an edit to main left the test unit's settings hash untouched and the
+/// stale test classes ran against the new main output — a JVM linkage error
+/// where a compile error was the answer (kargo#216).
+fn classpath_entry(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_string_lossy().to_string();
+    if path.is_dir() {
+        return Some(format!("{name}:{}", dir_digest(path)));
+    }
+    Some(name)
+}
+
+/// A digest over everything a classpath directory holds: every file's path
+/// relative to the directory, paired with the hash of its bytes.
+///
+/// Contents rather than mtimes, so that restoring a unit's output from the
+/// build cache — which rewrites every file — leaves the digest where it was.
+fn dir_digest(dir: &Path) -> String {
+    let mut files = Vec::new();
+    collect_digests(dir, dir, &mut files);
+    files.sort();
+
+    let mut hasher = Sha256::new();
+    for file in &files {
+        hasher.update(file.as_bytes());
+        hasher.update(b"\n");
+    }
+    format!("{:x}", hasher.finalize())
+}
+
+/// Digest every file under `dir`, named relative to `root` and with `/`
+/// separators, so that the same output tree hashes the same whatever absolute
+/// path it sits at and whichever platform wrote it.
+fn collect_digests(root: &Path, dir: &Path, out: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_digests(root, &path, out);
+        } else if let Ok(bytes) = std::fs::read(&path) {
+            let name = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.push(format!("{name}:{:x}", Sha256::digest(&bytes)));
+        }
     }
 }
 

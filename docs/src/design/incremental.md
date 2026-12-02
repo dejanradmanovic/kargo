@@ -17,6 +17,7 @@ everything that could change its output:
 | Compiler version | Two Kotlin versions produce different bytecode |
 | Target | Same sources, different output |
 | Generated inputs | `BuildConfig`, KSP and KAPT output |
+| The output a unit compiles against | The tests compile against the main classes, so editing main recompiles them |
 
 Equal fingerprint, no compile. Different fingerprint, compile.
 
@@ -124,6 +125,7 @@ clean build differs from an incremental one, that is a bug worth
 | The build cache restored the output | Expected once; the build after it is incremental again |
 | A hook rewriting a source file every run | Make the hook idempotent |
 | Generated code containing a timestamp | Remove it — it changes the hash every build |
+| `kargo test` after any edit to main | Expected: the test sources are compiled against main's output |
 | `kargo update` ran | Expected: the dependency set is an input |
 | A profile's `compiler-args` changed | Expected |
 | The Kotlin version changed | Expected |
