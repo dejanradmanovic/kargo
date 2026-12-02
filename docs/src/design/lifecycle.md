@@ -78,6 +78,11 @@ Assemble the output for the target: a JAR for the JVM, a klib or framework for
 Native, a bundle for JS. [`kargo package`](../guide/packaging.md) does more
 elaborate work on top of this.
 
+Resources are staged beside the classes here, and this phase decides for itself
+whether to run: it has its own fingerprint over the resource files, so editing
+only a resource rebuilds the JAR without recompiling anything, and editing only
+Kotlin does not re-read the resources.
+
 ## Where hooks fire
 
 > ⚪ Planned.

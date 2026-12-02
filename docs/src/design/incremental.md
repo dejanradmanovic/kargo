@@ -28,6 +28,10 @@ Note that contents are hashed, not timestamps. Touching a file without changing
 it does not trigger a rebuild, and `git checkout` moving a file back to a previous
 state restores a hit rather than a miss.
 
+Resources have a fingerprint of their own, because they change a different
+output. Nothing under a resources directory reaches the compiler, so editing one
+rebuilds the jar and leaves the compile alone.
+
 ## The unit graph
 
 A build is a directed graph of units. Edges mean "must finish first" — a JVM unit

@@ -128,6 +128,45 @@ fn rebuilding_an_untouched_project_recompiles_nothing() {
 }
 
 #[test]
+fn a_resource_only_edit_reaches_the_jar() {
+    require_e2e!("a_resource_only_edit_reaches_the_jar");
+    let project = copy_sample("jvm-sample");
+    let dir = project.path();
+
+    kargo_ok(dir, &["build"]);
+    let jar = variant_dir(dir, "dev").join("output").join("jvm-sample-0.1.0.jar");
+    assert!(
+        jar_entry_text(&jar, "application.properties").contains("app.name=jvm-sample"),
+        "the first build packaged something other than the sample's own resource:\n{}",
+        jar_entry_text(&jar, "application.properties")
+    );
+
+    // No Kotlin file is touched, so nothing recompiles and the jar step is the
+    // only one that can notice (kargo#217). `kargo run` and `kargo test` read
+    // the staged copy rather than the jar, which is what made the stale jar
+    // invisible from inside the project.
+    let resource = dir
+        .join("src")
+        .join("main")
+        .join("resources")
+        .join("application.properties");
+    write(&resource, &read(&resource).replace("jvm-sample", "repackaged-sample"));
+
+    let rebuild = kargo_ok(dir, &["build"]);
+
+    assert!(
+        jar_entry_text(&jar, "application.properties").contains("app.name=repackaged-sample"),
+        "the jar still carries the resource from before the edit:\n{}",
+        jar_entry_text(&jar, "application.properties")
+    );
+    assert!(
+        rebuild.combined().contains("up-to-date"),
+        "a resource edit has to repackage without recompiling the source set:\n{}",
+        rebuild.combined()
+    );
+}
+
+#[test]
 fn a_release_build_lands_beside_the_dev_build() {
     require_e2e!("a_release_build_lands_beside_the_dev_build");
     let project = copy_sample("jvm-sample");

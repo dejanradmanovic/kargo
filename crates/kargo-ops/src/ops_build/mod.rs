@@ -211,7 +211,7 @@ pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<Bu
         ..prepared.phase(&ctx, opts)
     };
     let compilation = compile::run_main_compilation(phase)?;
-    let output_jar = package::package_output(phase, compilation.compiled)?;
+    let output_jar = package::package_output(phase, &compilation.main_unit, compilation.compiled)?;
 
     if !opts.quiet {
         report_outcome(phase, &compilation, output_jar.as_deref(), start.elapsed());
@@ -342,6 +342,30 @@ mod tests {
                 opts,
                 buildtools: None,
                 daemon: None,
+            }
+        }
+
+        /// The main unit a build would have assembled, holding the resource
+        /// roots given.
+        ///
+        /// Packaging reads the roots off the unit rather than re-deriving them
+        /// from the source sets, so a test that stages resources names them
+        /// here.
+        pub(crate) fn main_unit(
+            ctx: &BuildContext,
+            resource_dirs: Vec<std::path::PathBuf>,
+        ) -> kargo_compiler::unit::CompilationUnit {
+            kargo_compiler::unit::CompilationUnit {
+                name: "main".into(),
+                target: ctx.target,
+                sources: vec![],
+                resource_dirs,
+                classpath: vec![],
+                output_dir: ctx.classes_dir.clone(),
+                compiler_args: vec![],
+                is_test: false,
+                generated_sources: vec![],
+                processor_jars: vec![],
             }
         }
 

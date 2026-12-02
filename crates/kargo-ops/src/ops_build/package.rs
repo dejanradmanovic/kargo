@@ -3,46 +3,134 @@
 
 use std::path::{Path, PathBuf};
 
+use kargo_compiler::fingerprint;
+use kargo_compiler::unit::CompilationUnit;
 use kargo_util::errors::KargoError;
 use kargo_util::ui;
 
 use super::progress;
 use super::Phase;
 
-/// Stage the resources and, when there is fresh output to package, build the
-/// jar. A build that compiled nothing keeps the jar it already has.
-pub(super) fn package_output(phase: Phase<'_>, compiled: bool) -> miette::Result<Option<PathBuf>> {
+/// Stage the resources and build the jar, unless both halves of it — the
+/// classes and the staged resources — are already in the one on disk.
+///
+/// Resources reach no compiler, so a resource-only edit leaves the compile
+/// fingerprint untouched and `compiled` false. Before kargo#217 that skipped
+/// the jar step along with the compile, and the packaged artifact kept the old
+/// resource for as long as no Kotlin file changed — invisible under `kargo run`
+/// and `kargo test`, which read the staged directory rather than the jar, so
+/// the stale value only ever showed up in what was shipped.
+pub(super) fn package_output(
+    phase: Phase<'_>,
+    unit: &CompilationUnit,
+    compiled: bool,
+) -> miette::Result<Option<PathBuf>> {
     let ctx = phase.ctx;
-    let resource_dirs: Vec<PathBuf> = ctx
-        .discovered
-        .main_sources
-        .iter()
-        .flat_map(|ss| ss.resource_dirs.clone())
-        .collect();
-    copy_resources(&resource_dirs, &ctx.resources_dir);
+    let resources = Resources::of(ctx, unit);
+    let moved = resources.changed();
 
-    // One name for both exits below: a build that compiled nothing reports the
-    // jar a compiling one would have written.
+    if moved {
+        clear(&ctx.resources_dir);
+    }
+    copy_resources(&unit.resource_dirs, &ctx.resources_dir);
+
+    // One name for both exits below: a build that packaged nothing reports the
+    // jar a packaging one would have written.
     let jar = format!("{}-{}.jar", ctx.manifest.package.name, ctx.manifest.package.version);
-    let output_dir = ctx.build_dir.join("output");
-    let jar_path = output_dir.join(&jar);
+    let jar_path = ctx.build_dir.join("output").join(&jar);
 
     if !compiled {
-        return Ok(jar_path.is_file().then_some(jar_path));
+        if !moved {
+            return Ok(existing(&jar_path));
+        }
+        ui::detail("resources: changed (repackaging)");
     }
 
-    std::fs::create_dir_all(&output_dir).map_err(KargoError::Io)?;
-    // `jar` is a JVM launch over every class the compile produced, which is
-    // long enough to be worth attributing (kargo#191).
+    match write_jar(phase, &jar, &jar_path)? {
+        Some(path) => {
+            resources.mark_packaged()?;
+            Ok(Some(path))
+        }
+        // Nothing was written -- no `jar` tool, or no classes to put in one --
+        // so the marker stays where it was and the next build tries again.
+        None => Ok(existing(&jar_path)),
+    }
+}
+
+/// Create the output directory and run the JDK's `jar` into it.
+///
+/// Spun while it runs: `jar` is a JVM launch over every class the compile
+/// produced, which is long enough to be worth attributing (kargo#191).
+fn write_jar(phase: Phase<'_>, jar: &str, jar_path: &Path) -> miette::Result<Option<PathBuf>> {
+    let ctx = phase.ctx;
+    if let Some(output_dir) = jar_path.parent() {
+        std::fs::create_dir_all(output_dir).map_err(KargoError::Io)?;
+    }
+
     progress::during(phase, &format!("Packaging {jar}..."), || {
         package_jar(&Jar {
             jdk_home: &ctx.preflight.jdk.home,
             classes_dir: &ctx.classes_dir,
             resources_dir: &ctx.resources_dir,
-            jar_path: &jar_path,
+            jar_path,
             main_class: ctx.manifest.package.main_class.as_deref(),
         })
     })
+}
+
+/// The jar a previous build left, for a build that wrote none of its own.
+fn existing(jar_path: &Path) -> Option<PathBuf> {
+    jar_path.is_file().then(|| jar_path.to_path_buf())
+}
+
+/// Empty the staged resources, keeping the directory itself — `kargo run` and
+/// `kargo test` put it on the classpath, and [`copy_resources`] needs it to
+/// copy into.
+///
+/// Copying never removes, so without this a resource deleted from the source
+/// tree stays staged and keeps being packaged for the life of the build
+/// directory.
+fn clear(resources_dir: &Path) {
+    let _ = std::fs::remove_dir_all(resources_dir);
+    if let Err(e) = std::fs::create_dir_all(resources_dir) {
+        tracing::warn!("Failed to re-create {}: {e}", resources_dir.display());
+    }
+}
+
+/// The resources going into the jar, against the ones already in it.
+struct Resources {
+    fp_dir: PathBuf,
+    unit_name: String,
+    /// What the resource roots hold now.
+    roots: String,
+    /// What the jar on disk was packaged from, absent until one has been.
+    packaged: Option<String>,
+}
+
+impl Resources {
+    fn of(ctx: &crate::BuildContext, unit: &CompilationUnit) -> Self {
+        let fp_dir = fingerprint::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name);
+        Self {
+            roots: fingerprint::resources_hash(unit),
+            packaged: fingerprint::load_resources(&fp_dir, &unit.name),
+            unit_name: unit.name.clone(),
+            fp_dir,
+        }
+    }
+
+    /// Whether the jar holds other resources than the source tree does.
+    ///
+    /// A missing marker counts as changed: it means no build has recorded what
+    /// it packaged, and reading that as "unchanged" would leave a project
+    /// upgrading into this fix with the bug for as long as it only edited
+    /// resources.
+    fn changed(&self) -> bool {
+        self.packaged.as_deref() != Some(self.roots.as_str())
+    }
+
+    fn mark_packaged(&self) -> miette::Result<()> {
+        fingerprint::save_resources(&self.fp_dir, &self.unit_name, &self.roots)
+    }
 }
 
 pub(super) fn copy_resources(resource_dirs: &[PathBuf], target: &Path) {
@@ -157,8 +245,12 @@ mod tests {
         let opts = crate::ops_build::BuildOptions::default();
         write(&ctx.classes_dir.join("Main.class"), "");
 
-        let jar = package_output(fixture::phase(&ctx, &cache, &opts), true)
-            .expect("a missing jar tool is reported as `no jar`, not an error");
+        let jar = package_output(
+            fixture::phase(&ctx, &cache, &opts),
+            &fixture::main_unit(&ctx, vec![]),
+            true,
+        )
+        .expect("a missing jar tool is reported as `no jar`, not an error");
 
         assert!(
             jar.is_none(),
@@ -180,7 +272,12 @@ mod tests {
         write(&expected, "jar");
 
         assert_eq!(
-            package_output(fixture::phase(&ctx, &cache, &opts), false).expect("nothing to package is not a failure"),
+            package_output(
+                fixture::phase(&ctx, &cache, &opts),
+                &fixture::main_unit(&ctx, vec![]),
+                false
+            )
+            .expect("nothing to package is not a failure"),
             Some(expected),
             "the name is what `kargo run` looks for, so it has to follow the manifest"
         );
@@ -193,8 +290,12 @@ mod tests {
         let cache = kargo_maven::cache::LocalCache::new(tmp.path());
         let opts = crate::ops_build::BuildOptions::default();
 
-        let jar =
-            package_output(fixture::phase(&ctx, &cache, &opts), false).expect("nothing to package is not a failure");
+        let jar = package_output(
+            fixture::phase(&ctx, &cache, &opts),
+            &fixture::main_unit(&ctx, vec![]),
+            false,
+        )
+        .expect("nothing to package is not a failure");
 
         assert!(
             jar.is_none(),
@@ -208,15 +309,19 @@ mod tests {
         let ctx = fixture::context(tmp.path(), fixture::manifest(""));
         let cache = kargo_maven::cache::LocalCache::new(tmp.path());
         let opts = crate::ops_build::BuildOptions::default();
-        let existing = ctx.build_dir.join("output").join("demo-0.1.0.jar");
-        write(&existing, "jar");
+        let previous = ctx.build_dir.join("output").join("demo-0.1.0.jar");
+        write(&previous, "jar");
 
-        let jar =
-            package_output(fixture::phase(&ctx, &cache, &opts), false).expect("nothing to package is not a failure");
+        let jar = package_output(
+            fixture::phase(&ctx, &cache, &opts),
+            &fixture::main_unit(&ctx, vec![]),
+            false,
+        )
+        .expect("nothing to package is not a failure");
 
         assert_eq!(
             jar,
-            Some(existing),
+            Some(previous),
             "a skipped build still has an output, or `kargo run` would not find one"
         );
     }
@@ -224,23 +329,122 @@ mod tests {
     #[test]
     fn packaging_copies_the_resources_beside_the_classes() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let mut ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
         let cache = kargo_maven::cache::LocalCache::new(tmp.path());
         let opts = crate::ops_build::BuildOptions::default();
         let resource_root = tmp.path().join("src").join("main").join("resources");
         write(&resource_root.join("app.properties"), "k=v");
-        ctx.discovered.main_sources = vec![kargo_core::source_set::SourceSet {
-            name: "main".into(),
-            kotlin_dirs: vec![],
-            resource_dirs: vec![resource_root],
-            depends_on: std::collections::BTreeSet::new(),
-        }];
+        let unit = fixture::main_unit(&ctx, vec![resource_root]);
 
-        package_output(fixture::phase(&ctx, &cache, &opts), false).expect("nothing to package is not a failure");
+        package_output(fixture::phase(&ctx, &cache, &opts), &unit, false).expect("nothing to package is not a failure");
 
         assert!(
             ctx.resources_dir.join("app.properties").is_file(),
             "a resource that never reaches the output directory never reaches the jar"
+        );
+    }
+
+    /// The marker a successful build would have left: the staged resources
+    /// recorded as the ones the jar on disk was packaged from.
+    fn mark_packaged(ctx: &crate::BuildContext, unit: &CompilationUnit) {
+        let fp_dir = fingerprint::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name);
+        fingerprint::save_resources(&fp_dir, &unit.name, &fingerprint::resources_hash(unit))
+            .expect("the fingerprint directory is writable");
+    }
+
+    #[test]
+    fn an_uncompiled_build_whose_resources_are_unchanged_does_not_repackage() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+        let resource_root = tmp.path().join("src").join("main").join("resources");
+        write(&resource_root.join("application.conf"), "port = 8080");
+        let unit = fixture::main_unit(&ctx, vec![resource_root]);
+        mark_packaged(&ctx, &unit);
+
+        package_output(fixture::phase(&ctx, &cache, &opts), &unit, false).expect("nothing to package is not a failure");
+
+        assert!(
+            !ctx.build_dir.join("output").exists(),
+            "the jar step creates this directory before it runs, so a no-op build must \
+             leave it absent rather than relaunch `jar` on every build"
+        );
+    }
+
+    #[test]
+    fn an_uncompiled_build_repackages_when_a_resource_changed() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+        let resource = tmp
+            .path()
+            .join("src")
+            .join("main")
+            .join("resources")
+            .join("application.conf");
+        write(&resource, "port = 8080");
+        let unit = fixture::main_unit(&ctx, vec![resource.parent().expect("a parent").to_path_buf()]);
+        mark_packaged(&ctx, &unit);
+
+        // The repro: only the resource moves, so nothing recompiles (kargo#217).
+        write(&resource, "port = 9090");
+        package_output(fixture::phase(&ctx, &cache, &opts), &unit, false).expect("nothing to package is not a failure");
+
+        assert!(
+            ctx.build_dir.join("output").is_dir(),
+            "the jar holds the old value until it is rebuilt, and `kargo run` reads the \
+             staged copy instead, so nothing else would reveal it"
+        );
+    }
+
+    #[test]
+    fn a_resource_deleted_from_the_source_tree_stops_being_staged() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+        let root = tmp.path().join("src").join("main").join("resources");
+        write(&root.join("kept.properties"), "k=v");
+        write(&root.join("gone.properties"), "k=v");
+        let unit = fixture::main_unit(&ctx, vec![root.clone()]);
+        package_output(fixture::phase(&ctx, &cache, &opts), &unit, true).expect("nothing to package is not a failure");
+        mark_packaged(&ctx, &unit);
+
+        std::fs::remove_file(root.join("gone.properties")).expect("the temp file is removable");
+        package_output(fixture::phase(&ctx, &cache, &opts), &unit, false).expect("nothing to package is not a failure");
+
+        assert!(
+            !ctx.resources_dir.join("gone.properties").exists(),
+            "copying never removes, so a deleted resource would stay staged and keep being \
+             packaged for the life of the build directory"
+        );
+        assert!(
+            ctx.resources_dir.join("kept.properties").is_file(),
+            "the resources that remain have to be staged again after the clear"
+        );
+    }
+
+    #[test]
+    fn packaging_that_produced_no_jar_records_nothing() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+        let resource_root = tmp.path().join("src").join("main").join("resources");
+        write(&resource_root.join("application.conf"), "port = 8080");
+        write(&ctx.classes_dir.join("Main.class"), "");
+        let unit = fixture::main_unit(&ctx, vec![resource_root]);
+
+        // There is no JDK under the temp dir, so `jar` cannot run.
+        package_output(fixture::phase(&ctx, &cache, &opts), &unit, true)
+            .expect("a missing jar tool is reported as `no jar`, not an error");
+
+        let fp_dir = fingerprint::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name);
+        assert!(
+            fingerprint::load_resources(&fp_dir, "main").is_none(),
+            "recording a hash no jar was built from would skip the repackage that is still owed"
         );
     }
 
