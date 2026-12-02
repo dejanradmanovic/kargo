@@ -1,9 +1,9 @@
 //! Under `--offline`, a cache miss names the coordinate and the cache, not a
 //! connection.
 //!
-//! Its own target because the switch is process-wide, and because the point of
-//! the test is that no repository is contacted — a mock server here would only
-//! prove that one particular URL went unasked.
+//! Its own target because the switch and `KARGO_HOME` are process-wide, and
+//! because the point is that no repository is contacted — a mock server here
+//! would only prove that one particular URL went unasked.
 
 use kargo_ops::ops_fetch::{fetch, FetchOptions};
 use kargo_util::net;
@@ -22,6 +22,12 @@ logback-classic = "ch.qos.logback:logback-classic:1.5.38"
 async fn an_empty_cache_offline_names_what_is_missing() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     std::fs::write(tmp.path().join("Kargo.toml"), MANIFEST).expect("the temp dir is writable");
+
+    // Otherwise the developer's own store decides the answer: with
+    // `logback-classic` already cached, the first missing coordinate is one of
+    // its transitives and the message names that instead.
+    let home = tempfile::tempdir().expect("a temp dir is available");
+    std::env::set_var("KARGO_HOME", home.path());
 
     net::set_offline(true);
     let result = fetch(tmp.path(), &FetchOptions::default()).await;
