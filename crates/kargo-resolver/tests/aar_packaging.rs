@@ -39,11 +39,22 @@ const ANNOTATION: &str = r#"<?xml version="1.0"?>
     <version>1.9.1</version>
 </project>"#;
 
+/// `com.google.guava:guava:33.0.0-jre`, whose POM declares the
+/// maven-bundle-plugin's OSGi packaging and whose artifact is a plain jar.
+const GUAVA: &str = r#"<?xml version="1.0"?>
+<project>
+    <groupId>com.google.guava</groupId>
+    <artifactId>guava</artifactId>
+    <version>33.0.0-jre</version>
+    <packaging>bundle</packaging>
+</project>"#;
+
 async fn repository() -> MockServer {
     let server = MockServer::start().await;
     for (layout, xml) in [
         ("androidx/appcompat/appcompat/1.7.0/appcompat-1.7.0.pom", APPCOMPAT),
         ("androidx/annotation/annotation/1.9.1/annotation-1.9.1.pom", ANNOTATION),
+        ("com/google/guava/guava/33.0.0-jre/guava-33.0.0-jre.pom", GUAVA),
     ] {
         Mock::given(method("GET"))
             .and(path(format!("/{layout}")))
@@ -59,10 +70,14 @@ async fn repository() -> MockServer {
 }
 
 async fn resolved(server: &MockServer) -> Vec<ResolvedArtifact> {
-    let manifest = Manifest::parse_toml(
+    resolved_from(server, "appcompat = \"androidx.appcompat:appcompat:1.7.0\"").await
+}
+
+async fn resolved_from(server: &MockServer, dependency: &str) -> Vec<ResolvedArtifact> {
+    let manifest = Manifest::parse_toml(&format!(
         "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n\
-         \n[dependencies]\nappcompat = \"androidx.appcompat:appcompat:1.7.0\"\n",
-    )
+         \n[dependencies]\n{dependency}\n"
+    ))
     .expect("the test manifest is valid TOML");
     let tmp = tempfile::tempdir().expect("a temp dir for the cache");
     let cache = LocalCache::new(tmp.path());
@@ -135,4 +150,23 @@ async fn a_coordinate_with_no_pom_falls_back_to_jar_packaging() {
     let artifacts = resolved(&server).await;
 
     assert_eq!(packaging_of(&artifacts, "appcompat"), JAR_PACKAGING);
+}
+
+/// The failure this guards against: `<packaging>` is not the file extension.
+/// Most of the ecosystem's packagings name a jar under another name, and taking
+/// the declared word literally asked Central for `guava-33.0.0-jre.bundle` --
+/// which no repository has, so Guava locked with no checksum and reached no
+/// classpath.
+#[tokio::test]
+async fn a_bundle_packaging_resolves_as_the_jar_it_is() {
+    let server = repository().await;
+
+    let artifacts = resolved_from(&server, "guava = \"com.google.guava:guava:33.0.0-jre\"").await;
+
+    assert_eq!(
+        packaging_of(&artifacts, "guava"),
+        JAR_PACKAGING,
+        "`bundle` is the maven-bundle-plugin's packaging; the artifact beside that POM \
+         is `guava-33.0.0-jre.jar`"
+    );
 }

@@ -216,14 +216,19 @@ impl<'a> Walk<'a> {
         }
     }
 
+    // What the coordinate's file is published under, which is the declared
+    // `<packaging>` reduced to a packaging that names a real file: Guava says
+    // `bundle` and publishes a jar.
+    //
     // A POM no repository served leaves the coordinate as a jar: that is
     // Maven's own default for a POM that says nothing, and the fetch reports
     // the artifact as missing either way.
     fn packaging_of(&self, entry: &QueueEntry) -> String {
-        self.poms
+        let declared = self
+            .poms
             .get(&entry.coord_key())
-            .map_or(repository::JAR_PACKAGING, Pom::packaging)
-            .to_string()
+            .map_or(repository::JAR_PACKAGING, Pom::packaging);
+        kargo_core::dependency::artifact_packaging(declared).to_string()
     }
 
     // The override is what `kargo tree --conflicts` exists to print, and it

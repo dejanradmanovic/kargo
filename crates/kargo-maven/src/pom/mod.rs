@@ -120,13 +120,19 @@ impl Pom {
             .or(self.parent.as_ref().map(|p| p.group_id.as_str()))
     }
 
-    /// What this artifact publishes: `jar` for most of the ecosystem, `aar`
-    /// for an Android library, `pom` for a BOM.
+    /// `<packaging>` as the POM declares it: `jar` for most of the ecosystem,
+    /// `aar` for an Android library, `bundle` for anything built by the
+    /// maven-bundle-plugin, `pom` for a BOM.
     ///
     /// `jar` when the POM says nothing, which is Maven's own default and the
     /// only reason a reader can treat the field as always present. Deliberately
     /// not inherited from the parent: Maven does not inherit `<packaging>`, and
     /// a POM under an `aar` parent is still a jar unless it says otherwise.
+    ///
+    /// This is the declared word, not the file extension — most packagings are
+    /// a jar with a label on it. Anything deciding which file to fetch has to
+    /// put it through
+    /// [`artifact_packaging`](kargo_core::dependency::artifact_packaging).
     pub fn packaging(&self) -> &str {
         self.packaging
             .as_deref()

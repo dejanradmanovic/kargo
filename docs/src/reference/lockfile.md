@@ -47,7 +47,7 @@ targets = ["jvm", "ios-arm64"]
 | `source` | string | Repository URL the artifact came from. |
 | `scope` | string | Resolved scope: `compile`, `runtime`, `provided`, `test`, `ksp`, `kapt`. `tool` marks a jar Kargo provisions for itself, such as the test launcher. |
 | `targets` | list | Targets whose graph includes this package. |
-| `packaging` | string | What the package publishes, when that is not a jar: `aar` for an Android library. Omitted for a jar, which is what an absent field means. |
+| `packaging` | string | What file the package publishes, when that is not a jar: `aar` for an Android library. Not every `<packaging>` a POM declares — `bundle`, `maven-plugin` and the rest name a jar under another name and are recorded as one. Omitted for a jar, which is what an absent field means. |
 
 ### `[[package.dependencies]]`
 

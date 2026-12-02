@@ -16,6 +16,26 @@ pub const JAR_PACKAGING: &str = "jar";
 /// rather than put on a classpath as it arrives.
 pub const AAR_PACKAGING: &str = "aar";
 
+/// The packaging a coordinate's file is actually published under, which is
+/// not always the `<packaging>` its POM declares.
+///
+/// Most packagings are a jar with a label on it. `bundle` is the
+/// maven-bundle-plugin's OSGi packaging and Guava declares it;
+/// `maven-plugin`, `ejb` and `eclipse-plugin` are jars too. Taking the
+/// declared word as the file extension asks a repository for
+/// `guava-33.0.0-jre.bundle`, which no repository has — so such an artifact
+/// locks with no checksum and reaches no classpath.
+///
+/// Only a packaging Kargo can actually do something with is kept, which today
+/// is [`AAR_PACKAGING`]. Everything else resolves to [`JAR_PACKAGING`], which
+/// is what every one of them was fetched as before packaging was read at all.
+pub fn artifact_packaging(declared: &str) -> &'static str {
+    match declared {
+        AAR_PACKAGING => AAR_PACKAGING,
+        _ => JAR_PACKAGING,
+    }
+}
+
 /// A dependency specification in Kargo.toml.
 ///
 /// Supports both shorthand (`"group:artifact:version"`) and detailed forms.

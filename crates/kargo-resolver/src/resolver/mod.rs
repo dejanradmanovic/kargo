@@ -44,8 +44,10 @@ pub struct ResolvedArtifact {
     pub version: String,
     /// `compile`, `test`, `ksp` or `kapt`: which classpaths it belongs on.
     pub scope: String,
-    /// The POM's `<packaging>`, which says which file to fetch: `jar` for most
-    /// of the ecosystem, `aar` for an Android library.
+    /// The packaging that says which file to fetch: `jar` for most of the
+    /// ecosystem, `aar` for an Android library. Not the declared
+    /// `<packaging>`, which for most of the ecosystem is a jar under another
+    /// name.
     pub packaging: String,
     /// URL of the repository it was found in, if that is known.
     ///
