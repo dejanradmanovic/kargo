@@ -1,6 +1,6 @@
 # Environment Variables
 
-> **Status:** 🟢 The variables below are set during builds. ⚪ Variables marked planned depend on features that are not built yet (workspaces, flavors reaching the build path).
+> **Status:** 🟢 The variables below are set during builds. 🟡 `KARGO_JOBS` is set, but describes no limit the build itself observes. ⚪ Variables marked planned depend on features that are not built yet (workspaces, flavors reaching the build path).
 
 Kargo exports a standard set of variables to compiler invocations, hooks, and
 plugins, so a script never has to be told where it is or what it is building.
@@ -29,13 +29,20 @@ number or compute a Docker tag.
 | `KARGO_BUILD_DIR` | `/home/jane/my-app/build` | 🟢 |
 | `KARGO_TARGET` | `jvm` | 🟢 |
 | `KARGO_PROFILE` | `release` | 🟢 |
-| `KARGO_JOBS` | `8` | 🟢 |
+| `KARGO_JOBS` | `8` | 🟡 |
 | `KARGO_KOTLIN_VERSION` | `2.4.21` | 🟢 |
 | `KARGO_TOOLCHAIN_DIR` | `~/.kargo/toolchains/kotlin-2.4.21` | 🟢 |
 | `KARGO_CACHE_DIR` | `~/.kargo/cache` | ⚪ |
 
 `KARGO_TOOLCHAIN_DIR` is how a hook reaches `kotlinc` or `kotlin-daemon-client`
 without guessing a path or depending on a global install.
+
+`KARGO_JOBS` is [`[build] jobs`](config.md#build) passed through verbatim, and
+that is all it is: nothing in Kargo runs concurrently because of it, so it is a
+number a hook can read rather than a budget a hook is sharing. Sizing your own
+parallelism to it is choosing that number yourself — which is reasonable, since
+it defaults to the core count, but it is not coordination. It does not bound
+downloads either; those have a limit of their own.
 
 ## Flavors and variants
 

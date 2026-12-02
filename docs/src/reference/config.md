@@ -49,13 +49,28 @@ style = "official"
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `jobs` | integer | CPU count | Parallel compilation jobs. |
+| `jobs` | integer | CPU count | ⚪ Parallel compilation jobs. Parsed and exported as `KARGO_JOBS`; nothing acts on it yet. |
 | `default-target` | string | none | Target used when a project declares several and you pass no `--target`. |
 | `compiler-backend` | `"cli"` \| `"build-tools"` | `"build-tools"` | How the compiler is invoked. `build-tools` compiles incrementally; `cli` spawns `kotlinc`. |
 | `daemon` | bool | `true` | Reuse a long-lived compiler process between builds. |
 
-Lower `jobs` on a machine where builds compete with other work; raise it on a
-dedicated builder.
+`jobs` has no effect today, and setting it will not change a build. Two
+separate reasons, both worth knowing:
+
+- There is one compilation unit per build — every main source set is flattened
+  into it — so there is no second compile for a job limit to schedule. See
+  [the unit graph](../design/incremental.md#the-unit-graph).
+- Within that one unit, the only parallelism the Kotlin compiler offers is
+  `-Xbackend-threads`, and Kargo does not pass it. Its code-generation workers
+  append to unsynchronised lists in every version Kargo supports, so a build
+  that uses it can fail with an internal compiler exception instead of
+  compiling — rarely, and never twice in the same place. You can still pass it
+  yourself through [`[profile] compiler-args`](manifest.md), with that risk.
+
+`jobs` does not bound downloads either. Those are capped separately at 8
+concurrent requests, which is about being a good citizen towards a repository
+rather than about this machine's cores, so the two are deliberately not the same
+number.
 
 The default, `build-tools`, compiles through the Kotlin Build Tools API, so a
 one-file change recompiles one file rather than the whole source set. It needs

@@ -48,6 +48,10 @@ missing.
 
 ## 5. Plan the unit graph
 
+> ⚪ One unit, not a graph, today: every main source set is flattened into a
+> single `main` unit, and `kargo test` compiles a `test` unit after it. The
+> graph is the model being built towards, not what the build plans now.
+
 Discover [source sets](../reference/source-sets.md) from the project layout and
 build a graph of [compilation units](../reference/glossary.md#compilation-unit).
 Each unit is one compiler invocation; edges are "must compile before".
@@ -66,8 +70,11 @@ participates in incremental builds correctly.
 ## 7. Compile
 
 Surviving units are dispatched to the compiler backend for their target —
-`kotlinc`, `kotlinc-js`, or `kotlinc-native`. Independent units run in parallel up
-to `KARGO_JOBS`.
+`kotlinc`, `kotlinc-js`, or `kotlinc-native`.
+
+> ⚪ Compilation is single-threaded. There is one unit per build, so there is
+> nothing to overlap, and `[build] jobs` bounds nothing today — see
+> [`jobs`](../reference/config.md#build).
 
 A fingerprint miss checks the [build cache](../guide/build-cache.md) before
 actually compiling; a hit restores the output instead.

@@ -3,6 +3,9 @@
 //! Models the ordering constraints between compilation units:
 //! KSP/KAPT code generation -> main compilation -> test compilation.
 //! Uses `petgraph` to perform topological sorting.
+//!
+//! Not reached from the build path: every main source set is flattened into one
+//! `main` unit, so there is no ordering yet for a graph to express.
 
 use petgraph::graph::{DiGraph, NodeIndex};
 use petgraph::visit::Topo;
