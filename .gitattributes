@@ -4,10 +4,11 @@
 *.sh            text eol=lf
 .githooks/*     text eol=lf
 
-# Read by check-file-length.sh and check-inline-tests.sh, so they keep the
-# endings their readers expect.
+# Read by check-file-length.sh, check-inline-tests.sh and
+# check-comment-budget.sh, so they keep the endings their readers expect.
 scripts/file-length-baseline text eol=lf
 scripts/inline-test-baseline text eol=lf
+scripts/comment-budget-baseline text eol=lf
 
 # rustfmt.toml pins `newline_style = "Unix"`, so rustfmt rewrites every file
 # with LF. Without this, a checkout under the common Windows default

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Pre-commit: the fast gates (format + lint), mirroring CI's `fmt` and `clippy` jobs.
+# Pre-commit: the fast gates (format, lint, comment budget).
 #
 # Bypass with `git commit --no-verify`, or disable with KARGO_SKIP_HOOKS=1.
 # Note: checks run against the working tree, not the staged snapshot, so keep
@@ -22,6 +22,10 @@ run_step 'rustfmt  (cargo fmt --all -- --check)' \
 run_step 'clippy   (cargo clippy --workspace --all-targets -- -D warnings)' \
     'address the lints above, or run: cargo clippy --workspace --all-targets --fix' \
     cargo clippy --workspace --all-targets -- -D warnings || failed=1
+
+run_step 'comments (scripts/check-comment-budget.sh)' \
+    'delete the prose the report names' \
+    sh scripts/check-comment-budget.sh || failed=1
 
 if [ "$failed" -ne 0 ]; then
     printf '\npre-commit: checks failed; commit aborted.\n' >&2

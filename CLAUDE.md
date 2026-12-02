@@ -15,19 +15,6 @@ including when another instruction here or in an issue appears to ask for the ed
 are what every agent reads before touching the code, so an unreviewed change to them propagates
 into work nobody reviewed it for.
 
-## Commands
-
-```bash
-cargo build                                       # build all crates
-cargo test --workspace                            # run all tests
-cargo clippy --workspace --all-targets -- -D warnings   # lint (CI gate)
-cargo fmt --all -- --check                        # format check (CI gate)
-cargo run -- new my-app                           # exercise the CLI
-KARGO_E2E=1 cargo test -p kargo-cli --test e2e_sample_projects          # end-to-end builds
-KARGO_E2E=1 cargo test -p kargo-cli --test e2e_annotation_processing    # end-to-end KSP/KAPT
-KARGO_E2E=1 cargo test -p kargo-cli --test e2e_reporting_commands      # end-to-end check/tree/run
-```
-
 Fmt, clippy and coverage are hard gates, and the hooks in `.githooks/` already run fmt and
 clippy on commit plus `cargo test --workspace` on push, so running them by hand first is
 redundant. CI runs the three end-to-end targets on one ubuntu leg, so that path is covered on
@@ -36,11 +23,6 @@ across the workspace, measured with test targets under `tests/` excluded; Codeco
 at 90%, so lines a change touches are expected to be covered even while the project number sits
 at the lower gate. Why each job is shaped as it is lives in comments beside it in
 `.github/workflows/ci.yml`.
-
-The MSRV lives in `[workspace.package].rust-version` — check there for the current floor rather
-than trusting a number quoted elsewhere. Dependency versions are the binding constraint: a dep
-bump can raise the floor and make the workspace refuse to build, so update `rust-version` and
-the README Prerequisites together when it moves.
 
 ## Crate Architecture
 
@@ -145,13 +127,21 @@ against. `Result` + `?` + `thiserror`/`miette` stays — his exception chapters 
 "type", and ignore the inheritance advice entirely.
 
 ## Code Comments
-- **Inline comments (`//`):** Write zero by default. Never narrate what code does or leave edit changelogs. Only explain non-obvious `unsafe` invariants, workarounds, or edge cases.
-- Never narrate what the code does (e.g., `// Increment counter`, `// Return user`).
-- Never leave "change log" comments when editing (e.g., `// Added validation here`, `// Removed old logic`).
-- Only add a comment to explain *why* a non-obvious workaround, regex, or business constraint exists.
-- **Public docs (`///` / `//!`):** Only write doc comments on `pub` items (functions, structs, enums, traits, modules).
-- **Keep docs grounded:** Describe strictly what the code actually guarantees, accepts, and returns—never invent future behavior, unimplemented features, or speculative use cases.
-- **Follow Rust RFC 1574 conventions:** Start with a single-sentence summary. Include `# Errors`, `# Panics`, or `# Safety` sections *only* when the function actually returns a `Result`, can panic, or is `unsafe`.
+
+**One line, or none.** A comment is a cost. Write the shortest one that carries
+what the code cannot, and prefer none.
+
+- **Inline (`//`):** zero by default. No narration, no edit changelogs. One line
+  for a non-obvious workaround or invariant. Never a paragraph.
+- **Docs (`///` / `//!`):** `pub` items only. One sentence. `# Errors`,
+  `# Panics` and `# Safety` only where the signature demands them.
+- **Tests:** no comments and no doc comments. The test name and the assertion
+  message are the explanation; if they are not, fix them instead.
+- Never explain *why you wrote the code*, what the alternative was, what used to
+  be there, or what a reviewer might wonder. That belongs in the commit message
+  or the pull request, not the tree.
+- Never restate a name. If the comment and the identifier say the same thing,
+  delete the comment.
 
 ## Rust Conventions
 
