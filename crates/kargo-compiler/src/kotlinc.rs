@@ -1,6 +1,12 @@
 //! JVM Kotlin compiler (kotlinc) invocation and argument building.
 //!
 //! Implements [`TargetCompiler`] for JVM and Android JVM targets.
+//!
+//! Two ways to reach the compiler, with the same arguments either way: the
+//! `kotlinc` launcher, which starts a JVM and a cold compiler per build, and
+//! the [daemon client](crate::daemon::client), which hands those arguments to
+//! a compiler that is already warm. The launcher is the fallback -- a
+//! distribution without the daemon jars, or a build that asked for no daemon.
 
 use std::path::{Path, PathBuf};
 
@@ -10,9 +16,17 @@ use kargo_util::errors::KargoError;
 
 use crate::argfile;
 use crate::classpath::to_classpath_string;
+use crate::daemon::{self, Daemon};
 use crate::dispatch::TargetCompiler;
 use crate::env::BuildEnv;
 use crate::unit::{CompilationOutput, CompilationUnit, Diagnostic, DiagnosticSeverity};
+
+/// What a compile produced, whichever way it was reached.
+struct Compiled {
+    success: bool,
+    /// Everything the compiler said, in the shape `kotlinc` writes it.
+    output: String,
+}
 
 /// Compiler backend for JVM and Android JVM targets.
 pub struct JvmCompiler {
@@ -20,6 +34,8 @@ pub struct JvmCompiler {
     toolchain: ToolchainPaths,
     jdk_home: PathBuf,
     java_target: String,
+    /// The daemon to compile in, or `None` to spawn the launcher.
+    daemon: Option<Daemon>,
 }
 
 impl JvmCompiler {
@@ -30,7 +46,25 @@ impl JvmCompiler {
             toolchain,
             jdk_home,
             java_target,
+            daemon: None,
         }
+    }
+
+    /// Compile in this daemon rather than a fresh JVM per build.
+    ///
+    /// Ignored when the distribution does not ship the daemon jars, because
+    /// the alternative -- failing a build over a missing daemon -- is worse
+    /// than compiling it the slow way.
+    pub fn with_daemon(mut self, daemon: Daemon) -> Self {
+        if daemon::client::Invocation::available(&self.toolchain.home) {
+            self.daemon = Some(daemon);
+        } else {
+            tracing::debug!(
+                "no daemon jars in {}, compiling with the kotlinc launcher",
+                self.toolchain.home.display()
+            );
+        }
+        self
     }
 
     fn invoke(
@@ -52,32 +86,17 @@ impl JvmCompiler {
 
         let args = build_args(unit, &all_sources, &self.java_target, output_dir);
 
-        let kotlinc_bin = self.compiler_binary(&self.toolchain);
-        tracing::debug!("kotlinc: {} {}", kotlinc_bin.display(), args.join(" "));
-
         let argfile_path = env.build_dir().join(format!("kotlinc-{}-args.txt", unit.name));
         let argfile_arg = argfile::write(&argfile_path, &args)?;
 
-        let mut cmd = kargo_util::process::CommandBuilder::new(kotlinc_bin.to_string_lossy().to_string());
-        cmd = cmd
-            .arg(argfile_arg)
-            .env("JAVA_HOME", self.jdk_home.to_string_lossy().to_string());
+        let compiled = match &self.daemon {
+            Some(daemon) => self.through_daemon(daemon, &argfile_arg, env, &unit.name)?,
+            None => self.through_launcher(&argfile_arg, env)?,
+        };
 
-        for (k, v) in &env.vars {
-            cmd = cmd.env(k, v);
-        }
-
-        let output = cmd.exec().map_err(|e| KargoError::ProcessSpawn {
-            program: "kotlinc".to_string(),
-            message: e.to_string(),
-        })?;
-
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let mut diagnostics = parse_diagnostics(&stdout, &stderr);
-
-        if !output.status.success() && diagnostics.is_empty() {
-            let raw = format!("{stdout}\n{stderr}").trim().to_string();
+        let mut diagnostics = parse_diagnostics(&compiled.output, "");
+        if !compiled.success && diagnostics.is_empty() {
+            let raw = compiled.output.trim().to_string();
             if !raw.is_empty() {
                 diagnostics.push(Diagnostic {
                     severity: DiagnosticSeverity::Error,
@@ -90,9 +109,106 @@ impl JvmCompiler {
 
         Ok(CompilationOutput {
             classes_dir: output_dir.clone(),
-            success: output.status.success(),
+            success: compiled.success,
             diagnostics,
         })
+    }
+
+    /// Hand the arguments to a warm compiler.
+    fn through_daemon(
+        &self,
+        daemon: &Daemon,
+        argfile_arg: &str,
+        env: &BuildEnv,
+        unit_name: &str,
+    ) -> miette::Result<Compiled> {
+        let invocation = daemon::client::Invocation {
+            kotlin_home: &self.toolchain.home,
+            jdk_home: &self.jdk_home,
+            daemon,
+        };
+        if !daemon::client::ensure_running(&invocation) {
+            tracing::debug!("no daemon to compile in, spawning the launcher");
+            return self.through_launcher(argfile_arg, env);
+        }
+
+        let args = invocation.compile_args(argfile_arg);
+        tracing::debug!("daemon client: {} {}", invocation.java().display(), args.join(" "));
+
+        let log = env.build_dir().join(format!("daemon-{unit_name}.log"));
+        let logged = self.spawn_logging_to(&invocation.java(), &args, env, &log)?;
+        let read = daemon::client::read(&logged.output, "");
+        if read.started_own_daemon {
+            tracing::debug!("the daemon Kargo recorded did not answer; forgetting it");
+            daemon::client::forget_stale(&daemon.run_dir);
+        }
+
+        Ok(Compiled {
+            success: read.success,
+            output: read.diagnostics,
+        })
+    }
+
+    /// Spawn the launcher, which starts a JVM and a cold compiler.
+    fn through_launcher(&self, argfile_arg: &str, env: &BuildEnv) -> miette::Result<Compiled> {
+        let kotlinc_bin = self.compiler_binary(&self.toolchain);
+        tracing::debug!("kotlinc: {} {argfile_arg}", kotlinc_bin.display());
+
+        let output = self.spawn(&kotlinc_bin, &[argfile_arg.to_string()], env, "kotlinc")?;
+        Ok(Compiled {
+            success: output.status.success(),
+            output: format!(
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            ),
+        })
+    }
+
+    fn spawn(
+        &self,
+        program: &Path,
+        args: &[String],
+        env: &BuildEnv,
+        name: &str,
+    ) -> miette::Result<std::process::Output> {
+        self.command(program, args, env).exec().map_err(|e| {
+            KargoError::ProcessSpawn {
+                program: name.to_string(),
+                message: e.to_string(),
+            }
+            .into()
+        })
+    }
+
+    /// Spawn with the child's output going to `log`, for a program that may
+    /// leave a daemon behind.
+    fn spawn_logging_to(
+        &self,
+        program: &Path,
+        args: &[String],
+        env: &BuildEnv,
+        log: &Path,
+    ) -> miette::Result<kargo_util::process::Logged> {
+        self.command(program, args, env)
+            .exec_logging_to(log)
+            .map_err(|e| KargoError::ProcessSpawn {
+                program: "java".to_string(),
+                message: e.to_string(),
+            })
+            .map_err(Into::into)
+    }
+
+    fn command(&self, program: &Path, args: &[String], env: &BuildEnv) -> kargo_util::process::CommandBuilder {
+        let mut cmd = kargo_util::process::CommandBuilder::new(program.to_string_lossy().to_string())
+            .env("JAVA_HOME", self.jdk_home.to_string_lossy().to_string());
+        for arg in args {
+            cmd = cmd.arg(arg.clone());
+        }
+        for (k, v) in &env.vars {
+            cmd = cmd.env(k, v);
+        }
+        cmd
     }
 }
 
@@ -233,6 +349,69 @@ fn split_location(location: &str) -> (Option<String>, Option<u32>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A distribution `lib/` holding the jars a daemon needs, or all but one.
+    fn distribution(root: &std::path::Path, complete: bool) -> PathBuf {
+        let lib = root.join("lib");
+        std::fs::create_dir_all(&lib).expect("the temp dir is writable");
+        let jars = [
+            "kotlin-daemon-client.jar",
+            "kotlin-compiler.jar",
+            "kotlin-stdlib.jar",
+            "kotlin-daemon.jar",
+        ];
+        for jar in jars {
+            if !complete && jar == "kotlin-daemon.jar" {
+                continue;
+            }
+            std::fs::write(lib.join(jar), b"jar").expect("the temp dir is writable");
+        }
+        root.to_path_buf()
+    }
+
+    fn compiler(home: PathBuf) -> JvmCompiler {
+        JvmCompiler::new(
+            KotlinTarget::Jvm,
+            ToolchainPaths {
+                home,
+                version: kargo_toolchain::version::KotlinVersion::new(2, 3, 0),
+                kotlinc: PathBuf::from("kotlinc"),
+                kotlin_native: None,
+            },
+            PathBuf::from("/jdks/25"),
+            "21".to_string(),
+        )
+    }
+
+    fn daemon(run_dir: PathBuf) -> Daemon {
+        Daemon::at(run_dir)
+    }
+
+    #[test]
+    fn a_distribution_with_the_daemon_jars_compiles_in_a_daemon() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let home = distribution(tmp.path(), true);
+
+        let compiler = compiler(home).with_daemon(daemon(tmp.path().join("rd")));
+
+        assert!(
+            compiler.daemon.is_some(),
+            "the jars are there, so the build gets a warm compiler"
+        );
+    }
+
+    #[test]
+    fn a_distribution_missing_a_daemon_jar_falls_back_to_the_launcher() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let home = distribution(tmp.path(), false);
+
+        let compiler = compiler(home).with_daemon(daemon(tmp.path().join("rd")));
+
+        assert!(
+            compiler.daemon.is_none(),
+            "failing a build over a missing daemon jar would be worse than compiling it slowly"
+        );
+    }
 
     /// The severities, paired with the marker `kotlinc` writes for each.
     const SEVERITIES: [(DiagnosticSeverity, &str); 3] = [

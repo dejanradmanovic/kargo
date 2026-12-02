@@ -91,6 +91,10 @@ pub(super) struct Phase<'a> {
     /// The build-tools backend, when the build is using one. `None` compiles
     /// by spawning `kotlinc`, which is what every phase did before kargo#215.
     pub(super) buildtools: Option<&'a kargo_compiler::buildtools::Toolchain>,
+    /// The daemon to compile in. Used by whichever backend runs: the
+    /// build-tools one asks the API for it, and the `kotlinc` path goes
+    /// through the daemon client (kargo#219).
+    pub(super) daemon: Option<&'a kargo_compiler::daemon::Daemon>,
 }
 
 /// What [`prepare`] found and put in place, owning what a [`Phase`] borrows.
@@ -117,6 +121,7 @@ impl Prepared {
             cache: &self.cache,
             opts,
             buildtools: None,
+            daemon: None,
         }
     }
 }
@@ -198,9 +203,11 @@ pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<Bu
         return Ok(result_of(ctx, None));
     }
 
-    let buildtools = backend::provision(&ctx, prepared.cache()).await;
+    let daemon = backend::daemon(&ctx);
+    let buildtools = backend::provision(&ctx, prepared.cache(), daemon.clone()).await;
     let phase = Phase {
         buildtools: buildtools.as_ref(),
+        daemon: daemon.as_ref(),
         ..prepared.phase(&ctx, opts)
     };
     let compilation = compile::run_main_compilation(phase)?;
@@ -266,7 +273,7 @@ fn outcome_summary(phase: Phase<'_>, compilation: &compile::CompilationOutput, e
     let what = work_done(
         compilation.compiled,
         compilation.main_unit.sources.len(),
-        phase.buildtools.is_some(),
+        compilation.incremental,
     );
 
     format!(
@@ -334,6 +341,7 @@ mod tests {
                 cache,
                 opts,
                 buildtools: None,
+                daemon: None,
             }
         }
 
@@ -473,6 +481,7 @@ mod tests {
     fn compilation(compiled: bool, source_count: usize) -> compile::CompilationOutput {
         compile::CompilationOutput {
             compiled,
+            incremental: false,
             main_unit: kargo_compiler::unit::CompilationUnit {
                 name: "main".into(),
                 target: KotlinTarget::Jvm,

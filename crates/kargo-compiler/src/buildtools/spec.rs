@@ -26,6 +26,8 @@ pub struct Spec<'a> {
     pub build_dir: &'a Path,
     /// The compiler arguments, in `kotlinc` spelling.
     pub args: &'a [String],
+    /// Where the compiler runs. `None` keeps it in the shim's own JVM.
+    pub daemon: Option<&'a crate::daemon::Daemon>,
 }
 
 impl Spec<'_> {
@@ -52,6 +54,13 @@ impl Spec<'_> {
         append(&mut out, "module-build", &self.build_dir.to_string_lossy());
         for arg in self.args {
             append(&mut out, "arg", arg);
+        }
+        if let Some(daemon) = self.daemon {
+            append(&mut out, "daemon-run-dir", &daemon.run_dir.to_string_lossy());
+            append(&mut out, "daemon-idle-millis", &daemon.idle.as_millis().to_string());
+            for arg in &daemon.jvm_args {
+                append(&mut out, "daemon-jvm-arg", arg);
+            }
         }
         out
     }
@@ -83,6 +92,16 @@ mod tests {
             project_dir: Path::new("/p"),
             build_dir: Path::new("/p/build"),
             args,
+            daemon: None,
+        }
+    }
+
+    fn daemon() -> crate::daemon::Daemon {
+        crate::daemon::Daemon {
+            run_dir: PathBuf::from("/home/.kargo/daemon/2.4.21"),
+            idle: std::time::Duration::from_secs(900),
+            jvm_args: vec!["-Xmx2g".to_string()],
+            description: "Kotlin 2.4.21, JDK at /jdks/25".to_string(),
         }
     }
 
@@ -135,6 +154,39 @@ mod tests {
                 "the shim reads the first `{key}`, so a second would be ignored silently: {rendered}"
             );
         }
+    }
+
+    #[test]
+    fn a_spec_without_a_daemon_names_none() {
+        let rendered = spec(&[], &[]).render();
+
+        assert!(
+            !rendered.contains("daemon"),
+            "the shim reads the run directory's absence as in-process: {rendered}"
+        );
+    }
+
+    #[test]
+    fn a_daemon_is_described_by_its_run_directory_and_lifetime() {
+        let daemon = daemon();
+        let rendered = Spec {
+            daemon: Some(&daemon),
+            ..spec(&[], &[])
+        }
+        .render();
+
+        assert!(
+            rendered.contains("daemon-run-dir=/home/.kargo/daemon/2.4.21"),
+            "the run directory is both where the daemon lives and how it is found again: {rendered}"
+        );
+        assert!(
+            rendered.contains("daemon-idle-millis=900000"),
+            "the idle timeout goes over as milliseconds, which is what the API takes: {rendered}"
+        );
+        assert!(
+            rendered.contains("daemon-jvm-arg=-Xmx2g"),
+            "a configured JVM argument has to reach the daemon it configures: {rendered}"
+        );
     }
 
     #[test]

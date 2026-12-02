@@ -22,6 +22,8 @@ crates/kargo-compiler/src/buildtools/provision.rs distribution_libraries
 crates/kargo-compiler/src/buildtools/shim.rs key
 crates/kargo-compiler/src/buildtools/spec.rs mod:spec
 crates/kargo-compiler/src/buildtools/state.rs staleness
+crates/kargo-compiler/src/daemon/client.rs translate_line
+crates/kargo-compiler/src/daemon/mod.rs has_run_file
 crates/kargo-compiler/src/diagnostics.rs Record
 crates/kargo-compiler/src/kotlinc.rs parse_diagnostic_line
 crates/kargo-compiler/src/plugins/kapt/diagnose.rs processor_error_summary
@@ -76,4 +78,5 @@ crates/kargo-toolchain/src/install.rs flatten_single_child
 crates/kargo-toolchain/src/sdk/android.rs inventory_android_sdk
 crates/kargo-toolchain/src/sdk/jdk.rs parse_java_version
 crates/kargo-toolchain/src/sdk/mod.rs extract_zip_to
+crates/kargo-util/src/process.rs spawn_without_inheriting_stdio
 crates/kargo-util/src/ui.rs Level

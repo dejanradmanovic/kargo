@@ -10,6 +10,7 @@
 //! falls back to `kotlinc` and still produces the same output, only slower.
 
 use kargo_compiler::buildtools;
+use kargo_compiler::daemon::{self, Daemon};
 use kargo_core::config::CompilerBackend;
 use kargo_core::target::KotlinTarget;
 use kargo_toolchain::version::KotlinVersion;
@@ -22,6 +23,24 @@ use kargo_util::ui;
 /// the two have no common surface worth a second shim. The API is experimental
 /// in Kotlin itself, so this floor is expected to move.
 const MINIMUM_KOTLIN: (u64, u64) = (2, 4);
+
+/// The daemon this build may compile in, or `None` for a fresh JVM.
+///
+/// One decision for both backends, because the question is the same either
+/// way and the answer has to be: a build that asked for no daemon must not
+/// get one through whichever path it happens to take.
+pub(super) fn daemon(ctx: &crate::BuildContext) -> Option<Daemon> {
+    if !ctx.config.build.daemon_allowed() {
+        tracing::debug!("compiling in a fresh JVM: the daemon is turned off");
+        return None;
+    }
+
+    Some(Daemon::for_identity(&daemon::Identity {
+        kotlin_version: &ctx.preflight.toolchain.version.to_string(),
+        jdk_home: &ctx.preflight.jdk.home,
+        jvm_args: &[],
+    }))
+}
 
 /// Why this build is not a candidate for the backend, or `None` when it is.
 ///
@@ -56,6 +75,7 @@ fn not_a_candidate(backend: CompilerBackend, target: KotlinTarget, kotlin: &Kotl
 pub(super) async fn provision(
     ctx: &crate::BuildContext,
     cache: &kargo_maven::cache::LocalCache,
+    daemon: Option<Daemon>,
 ) -> Option<buildtools::Toolchain> {
     let kotlin = &ctx.preflight.toolchain.version;
     if let Some(reason) = not_a_candidate(ctx.config.build.backend(), ctx.target, kotlin) {
@@ -73,6 +93,7 @@ pub(super) async fn provision(
         kotlin_version: &ctx.preflight.toolchain.version.to_string(),
         kotlin_home: &ctx.preflight.toolchain.home,
         jdk_home: &ctx.preflight.jdk.home,
+        daemon,
     };
 
     or_fallback(buildtools::provision::ensure(request).await)
@@ -99,6 +120,40 @@ fn or_fallback(provisioned: miette::Result<buildtools::Toolchain>) -> Option<bui
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_build_that_asked_for_no_daemon_gets_none() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let mut ctx =
+            crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        ctx.config.build.daemon = false;
+
+        assert!(
+            daemon(&ctx).is_none(),
+            "an opt-out that left a JVM running would be worse than no opt-out"
+        );
+    }
+
+    #[test]
+    fn a_build_gets_a_daemon_scoped_to_its_toolchain() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+
+        let daemon = daemon(&ctx).expect("the daemon is on unless something says otherwise");
+
+        assert!(
+            daemon
+                .description
+                .contains(&ctx.preflight.toolchain.version.to_string()),
+            "a daemon holds one compiler, and the report has to say which: {}",
+            daemon.description
+        );
+        assert!(
+            daemon.run_dir.starts_with(kargo_util::dirs_path().join("daemon")),
+            "it lives under the Kargo home, where `cache stats` looks for it: {}",
+            daemon.run_dir.display()
+        );
+    }
 
     fn kotlin(major: u64, minor: u64) -> KotlinVersion {
         KotlinVersion::new(major, minor, 0)

@@ -41,6 +41,9 @@ pub struct Cli {
     /// Work from the local cache only, reaching no repository
     #[arg(long, global = true)]
     pub offline: bool,
+    /// Compile in a fresh JVM instead of reusing the compiler daemon
+    #[arg(long, global = true)]
+    pub no_daemon: bool,
 }
 
 impl Cli {

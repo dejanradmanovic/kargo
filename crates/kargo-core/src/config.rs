@@ -53,6 +53,10 @@ pub struct Build {
     /// change recompiles one file or the whole source set.
     #[serde(default, rename = "compiler-backend")]
     pub compiler_backend: CompilerBackend,
+    /// Whether compilation reuses a long-lived compiler process. Off leaves
+    /// every build paying Kotlin compiler startup.
+    #[serde(default = "default_daemon")]
+    pub daemon: bool,
 }
 
 impl Default for Build {
@@ -61,8 +65,16 @@ impl Default for Build {
             jobs: default_jobs(),
             default_target: None,
             compiler_backend: CompilerBackend::default(),
+            daemon: default_daemon(),
         }
     }
+}
+
+/// A warm compiler is the point of having one, so it is on unless something
+/// says otherwise. `--no-daemon` is the per-build way to say that, and a CI
+/// runner that builds once sets this instead.
+fn default_daemon() -> bool {
+    true
 }
 
 fn default_jobs() -> u32 {
@@ -92,6 +104,9 @@ pub enum CompilerBackend {
     BuildTools,
 }
 
+/// The environment variable that overrides `[build] daemon`.
+const DAEMON_VAR: &str = "KARGO_NO_DAEMON";
+
 /// The environment variable that overrides `[build] compiler-backend`.
 const BACKEND_VAR: &str = "KARGO_COMPILER_BACKEND";
 
@@ -106,6 +121,26 @@ impl Build {
     pub fn backend(&self) -> CompilerBackend {
         resolve_backend(self.compiler_backend, std::env::var(BACKEND_VAR).ok().as_deref())
     }
+
+    /// Whether this build may use the compiler daemon.
+    ///
+    /// `--no-daemon` is the flag, `KARGO_NO_DAEMON` the variable for a CI
+    /// runner that cannot pass one, and `[build] daemon = false` the standing
+    /// setting. Any of them turning it off is enough: every one of the three
+    /// is someone saying they do not want a process left behind.
+    pub fn daemon_allowed(&self) -> bool {
+        resolve_daemon(
+            self.daemon,
+            kargo_util::daemon::disabled(),
+            std::env::var_os(DAEMON_VAR).is_some(),
+        )
+    }
+}
+
+/// [`Build::daemon_allowed`] with the environment supplied, for the reason
+/// [`resolve_backend`] takes its value that way.
+fn resolve_daemon(configured: bool, flag: bool, variable: bool) -> bool {
+    configured && !flag && !variable
 }
 
 /// [`Build::backend`] with the variable's value supplied.
@@ -272,6 +307,20 @@ pub fn dirs_path() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn any_of_the_three_switches_turns_the_daemon_off() {
+        assert!(
+            resolve_daemon(true, false, false),
+            "a warm compiler is the point, so nothing saying otherwise means yes"
+        );
+        for (configured, flag, variable) in [(false, false, false), (true, true, false), (true, false, true)] {
+            assert!(
+                !resolve_daemon(configured, flag, variable),
+                "configured={configured} flag={flag} variable={variable} is someone asking for                  no process to be left behind"
+            );
+        }
+    }
 
     #[test]
     fn the_variable_overrides_the_configured_backend() {

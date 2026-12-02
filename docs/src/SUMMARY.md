@@ -26,6 +26,7 @@
 - [Toolchains](guide/toolchains.md)
 - [Secrets and Environment](guide/secrets.md)
 - [The Build Cache](guide/build-cache.md)
+- [The Compiler Daemon](guide/daemon.md)
 - [Auditing Dependencies](guide/audit.md)
 - [Publishing](guide/publishing.md)
 - [Packaging](guide/packaging.md)

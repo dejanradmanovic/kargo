@@ -22,13 +22,29 @@ use super::Phase;
 pub(super) struct CompilationOutput {
     pub(super) compiled: bool,
     pub(super) main_unit: CompilationUnit,
+    /// Whether the build-tools backend is what compiled it, rather than the
+    /// launcher it falls back to. The `Finished` line reports this, so it has
+    /// to be what happened and not merely what was available.
+    pub(super) incremental: bool,
 }
 
 /// Compile the main source set, unless it is already current.
 pub(super) fn run_main_compilation(phase: Phase<'_>) -> miette::Result<CompilationOutput> {
     let main_unit = assemble_unit(phase);
-    let compiled = compile_if_stale(phase, &main_unit)?;
-    Ok(CompilationOutput { compiled, main_unit })
+    let done = compile_if_stale(phase, &main_unit)?;
+    Ok(CompilationOutput {
+        compiled: done.compiled,
+        incremental: done.incremental,
+        main_unit,
+    })
+}
+
+/// What a compile phase did, as the `Finished` line needs it.
+struct Done {
+    /// Whether anything was compiled at all.
+    compiled: bool,
+    /// Whether the build-tools backend did it.
+    incremental: bool,
 }
 
 /// Describe the main compilation unit: its sources, classpath and arguments.
@@ -79,7 +95,7 @@ pub(crate) fn assemble_unit(phase: Phase<'_>) -> CompilationUnit {
 
 /// Bring the unit's output up to date, and report whether that produced
 /// anything -- a unit the fingerprint says is current produces nothing.
-fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<bool> {
+fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<Done> {
     let ctx = phase.ctx;
     let kotlin_version = ctx.preflight.toolchain.version.to_string();
     let fp_dir = fingerprint::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name);
@@ -93,7 +109,10 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
             if phase.opts.verbose {
                 print_diagnostics(&diagnostics::load(&fp_dir, "main").unwrap_or_default());
             }
-            return Ok(false);
+            return Ok(Done {
+                compiled: false,
+                incremental: false,
+            });
         }
         Decision::NeedsRebuild(fp) => fp,
     };
@@ -109,37 +128,48 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
         // No record is written: nothing compiled, so there are no diagnostics
         // to keep. `diagnostics::load` checks the fingerprint it was saved
         // against, so an older one cannot be mistaken for this build's.
-        return Ok(true);
+        return Ok(Done {
+            compiled: true,
+            incremental: false,
+        });
     }
 
-    let output = invoke_compiler(phase, unit)?;
+    let invoked = invoke_compiler(phase, unit)?;
     incremental::mark_complete(&fp_dir, "main", &fingerprint, unit, &kotlin_version)?;
-    diagnostics::save(&fp_dir, "main", &fingerprint, &output.diagnostics)?;
+    diagnostics::save(&fp_dir, "main", &fingerprint, &invoked.output.diagnostics)?;
     let _ = build_cache.put(&fingerprint, &ctx.classes_dir);
-    Ok(true)
+    Ok(Done {
+        compiled: true,
+        incremental: invoked.incremental,
+    })
+}
+
+/// A compile, and which backend did it.
+struct Invoked {
+    output: kargo_compiler::unit::CompilationOutput,
+    incremental: bool,
 }
 
 /// Run the target's compiler, then javac over anything KAPT generated.
 ///
 /// The compile is the longest stretch of a build with nothing on the stream, so
 /// [`progress`] names it while it runs.
-fn invoke_compiler(
-    phase: Phase<'_>,
-    unit: &CompilationUnit,
-) -> miette::Result<kargo_compiler::unit::CompilationOutput> {
+fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<Invoked> {
     let ctx = phase.ctx;
-    let output = match compile_incrementally(phase, unit)? {
-        Some(output) => output,
+    let (output, incremental) = match compile_incrementally(phase, unit)? {
+        Some(output) => (output, true),
         None => {
-            let compiler = dispatch::resolve(
-                ctx.target,
-                ctx.preflight.toolchain.clone(),
-                ctx.preflight.jdk.home.clone(),
-                ctx.preflight.java_target.clone(),
-            );
-            progress::during(phase, &progress_message("Compiling", unit), || {
+            let compiler = dispatch::resolve(dispatch::Request {
+                target: ctx.target,
+                toolchain: ctx.preflight.toolchain.clone(),
+                jdk_home: ctx.preflight.jdk.home.clone(),
+                java_target: ctx.preflight.java_target.clone(),
+                daemon: phase.daemon.cloned(),
+            });
+            let output = progress::during(phase, &progress_message("Compiling", unit), || {
                 compiler.compile(unit, &ctx.env)
-            })?
+            })?;
+            (output, false)
         }
     };
 
@@ -156,7 +186,7 @@ fn invoke_compiler(
     }
 
     compile_generated_java(phase, unit)?;
-    Ok(output)
+    Ok(Invoked { output, incremental })
 }
 
 /// Compile through the build-tools backend, if this build has one.
@@ -363,10 +393,10 @@ mod tests {
         }
 
         // No compiler exists under the temp dir, so reaching one would fail.
-        let compiled = compile_if_stale(phase, &unit).expect("an up-to-date unit is not recompiled");
+        let done = compile_if_stale(phase, &unit).expect("an up-to-date unit is not recompiled");
 
         assert!(
-            !compiled,
+            !done.compiled,
             "a unit the fingerprint says is current produces nothing, which is what makes the              build report `up-to-date` instead of a file count"
         );
     }

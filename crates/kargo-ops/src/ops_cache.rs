@@ -1,16 +1,17 @@
 //! Operation: manage the build cache, compiler metadata, and Kotlin daemon.
 
-use std::path::Path;
+use std::iter::once;
+use std::path::{Path, PathBuf};
 
 use kargo_compiler::build_cache::BuildCache;
-use kargo_util::errors::KargoError;
+use kargo_compiler::daemon;
 use kargo_util::fs::dir_size;
 use kargo_util::ui;
 
 /// Print cache statistics.
 pub fn stats() -> miette::Result<()> {
     let cwd = std::env::current_dir().ok();
-    for line in stats_lines(&cache_root(), cwd.as_deref()) {
+    for line in stats_lines(&cache_root(), cwd.as_deref(), &daemon::running()) {
         ui::data(&line);
     }
     Ok(())
@@ -36,7 +37,7 @@ fn cache_root() -> std::path::PathBuf {
 ///
 /// `project_dir` is optional because the command is legal outside a project,
 /// where there is no `.kargo/` to report on.
-fn stats_lines(cache_root: &Path, project_dir: Option<&Path>) -> Vec<String> {
+fn stats_lines(cache_root: &Path, project_dir: Option<&Path>, daemons: &[String]) -> Vec<String> {
     let cache = BuildCache::new(cache_root.to_path_buf(), None);
 
     let artifacts = kargo_maven::cache::shared_store();
@@ -49,6 +50,15 @@ fn stats_lines(cache_root: &Path, project_dir: Option<&Path>) -> Vec<String> {
         format!("Artifact cache: {}", artifacts.display()),
         format!("  Size:    {}", format_size(dir_size(&artifacts))),
     ];
+
+    lines.push(String::new());
+    match daemons {
+        [] => lines.push("Compiler daemon: not running".to_string()),
+        running => {
+            lines.push("Compiler daemon:".to_string());
+            lines.extend(running.iter().map(|d| format!("  {d}")));
+        }
+    }
 
     let Some(project_dir) = project_dir else {
         return lines;
@@ -105,37 +115,159 @@ fn clean_at(cache_root: &Path, project_dir: Option<&Path>) -> miette::Result<Vec
     Ok(removed)
 }
 
-/// Stop the Kotlin compiler daemon (if any).
+/// Stop the compiler daemons Kargo started.
+///
+/// Addressed to the run directories under the Kargo home rather than to the
+/// daemon's default location, because those are the ones Kargo owns: before
+/// kargo#219 this looked for a `kotlin-daemon-client` launcher that the
+/// distribution does not ship, so it reported "not running" on every machine,
+/// whatever was running.
 pub async fn stop_daemon() -> miette::Result<()> {
-    let cwd = std::env::current_dir().map_err(KargoError::Io)?;
-    let preflight = crate::ops_setup::preflight(&cwd).await;
+    let live = daemon::live();
+    let tools = if live.is_empty() { None } else { daemon_tools().await };
 
-    let kotlinc = match preflight {
-        Ok(ref pf) => pf.toolchain.kotlinc.clone(),
-        // Outside a project, or with a project whose toolchain will not
-        // resolve, any installed toolchain will do: the daemon is global.
-        Err(_) => {
-            any_installed_kotlinc(&kargo_util::dirs_path().join("toolchains")).ok_or_else(|| KargoError::Toolchain {
-                message: "no Kotlin toolchain found, so no daemon could be running".into(),
-            })?
-        }
-    };
+    let stopping = tools.clone().unwrap_or_default();
+    let reported = outcome(&live, tools.is_some(), daemon::running(), |dirs| {
+        stop_each(dirs, |run_dir| ask_to_stop(&stopping, run_dir))
+    });
 
-    let daemon_client = daemon_client_beside(&kotlinc);
-    if daemon_client.is_file() {
-        let cmd =
-            kargo_util::process::CommandBuilder::new(daemon_client.to_string_lossy().to_string()).arg("--shutdown");
-        match cmd.exec() {
-            Ok(output) if output.status.success() => {
-                ui::status_success("Stopped", "Kotlin daemon");
-                return Ok(());
-            }
-            _ => {}
+    for line in reported {
+        line.report();
+    }
+    Ok(())
+}
+
+/// What a stop reports, given what was found and a way to stop it.
+///
+/// `stop` is passed in so the three answers -- nothing running, something
+/// running that cannot be stopped, and one line per daemon -- are decided here
+/// rather than inside the process spawn.
+fn outcome(
+    live: &[PathBuf],
+    have_tools: bool,
+    running: Vec<String>,
+    stop: impl Fn(&[PathBuf]) -> Vec<Stopped>,
+) -> Vec<Stopped> {
+    match plan(live, have_tools) {
+        Stop::Nothing => vec![Stopped::NoneRunning],
+        Stop::Unstoppable => once(Stopped::NoTools)
+            .chain(running.into_iter().map(Stopped::Also))
+            .collect(),
+        Stop::These(dirs) => stop(dirs),
+    }
+}
+
+/// What a stop has to do, given what was found.
+#[derive(Debug, PartialEq, Eq)]
+enum Stop<'a> {
+    /// No daemon is running.
+    Nothing,
+    /// One is, and there is nothing to stop it with.
+    Unstoppable,
+    /// Stop the daemon in each of these run directories.
+    These(&'a [PathBuf]),
+}
+
+/// Decide between those three.
+fn plan<'a>(live: &'a [PathBuf], have_tools: bool) -> Stop<'a> {
+    match (live.is_empty(), have_tools) {
+        (true, _) => Stop::Nothing,
+        (false, false) => Stop::Unstoppable,
+        (false, true) => Stop::These(live),
+    }
+}
+
+/// One line of what a stop did.
+#[derive(Debug, PartialEq, Eq)]
+enum Stopped {
+    /// Nothing was running.
+    NoneRunning,
+    /// Something is, and nothing can stop it.
+    NoTools,
+    /// Named alongside [`NoTools`](Self::NoTools).
+    Also(String),
+    /// This daemon was stopped.
+    Daemon(String),
+    /// Its run directory named a daemon that had already gone.
+    AlreadyGone,
+    /// The client could not be run at all.
+    Failed(String),
+}
+
+impl Stopped {
+    fn report(&self) {
+        match self {
+            Self::NoneRunning | Self::AlreadyGone => ui::status_info("Daemon", "not running"),
+            Self::NoTools => ui::status_warn("Daemon", "no Kotlin toolchain and JDK to stop it with"),
+            Self::Also(description) => ui::detail(description),
+            Self::Daemon(description) => ui::status_success("Stopped", description),
+            Self::Failed(why) => ui::status_warn("Daemon", &format!("could not be stopped: {why}")),
         }
     }
+}
 
-    ui::status_info("Daemon", "not running (or already stopped)");
-    Ok(())
+/// Stop each daemon, and say what came of it.
+///
+/// `ask` is the client invocation, injected so that the deciding -- what the
+/// client's answer means, and what a run directory that named a dead daemon
+/// leaves behind -- is testable without a JVM.
+fn stop_each(dirs: &[PathBuf], ask: impl Fn(&Path) -> Result<String, String>) -> Vec<Stopped> {
+    dirs.iter()
+        .map(|run_dir| match ask(run_dir) {
+            Ok(said) if daemon::client::stopped(&said) => {
+                daemon::client::forget_stale(run_dir);
+                Stopped::Daemon(daemon::describe(run_dir))
+            }
+            Ok(_) => {
+                daemon::client::forget_stale(run_dir);
+                Stopped::AlreadyGone
+            }
+            Err(why) => Stopped::Failed(why),
+        })
+        .collect()
+}
+
+/// A toolchain and a JDK to run the daemon client with.
+///
+/// Any installed pair will do: a stop connects to whatever is listening in the
+/// run directory, so this is about having a `java` and the client jar at all.
+async fn daemon_tools() -> Option<(PathBuf, PathBuf)> {
+    let cwd = std::env::current_dir().ok()?;
+    if let Ok(preflight) = crate::ops_setup::preflight(&cwd).await {
+        return Some((preflight.toolchain.home, preflight.jdk.home));
+    }
+
+    let kotlinc = any_installed_kotlinc(&kargo_util::dirs_path().join("toolchains"))?;
+    // `<home>/bin/kotlinc`, so the distribution is two levels up.
+    let kotlin_home = kotlinc.parent()?.parent()?.to_path_buf();
+    let jdk = kargo_toolchain::sdk::discover_jdk(None)?;
+    Some((kotlin_home, jdk.home))
+}
+
+/// Ask the client to stop the daemon in `run_dir`, and return what it said.
+fn ask_to_stop(tools: &(PathBuf, PathBuf), run_dir: &Path) -> Result<String, String> {
+    let (kotlin_home, jdk_home) = tools;
+    let stopped = daemon::Daemon::at(run_dir.to_path_buf());
+    let invocation = daemon::client::Invocation {
+        kotlin_home,
+        jdk_home,
+        daemon: &stopped,
+    };
+
+    let mut cmd = kargo_util::process::CommandBuilder::new(invocation.java().to_string_lossy().to_string());
+    for arg in invocation.stop_args() {
+        cmd = cmd.arg(arg);
+    }
+
+    cmd.exec()
+        .map(|output| {
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            )
+        })
+        .map_err(|e| e.to_string())
 }
 
 /// The first `kotlinc` launcher under a toolchains directory, if any.
@@ -146,23 +278,6 @@ fn any_installed_kotlinc(toolchains_dir: &Path) -> Option<std::path::PathBuf> {
         .flatten()
         .map(|entry| kargo_toolchain::discovery::launcher(&entry.path(), "kotlinc"))
         .find(|bin| bin.is_file())
-}
-
-/// The daemon client beside a `kotlinc`.
-///
-/// It follows the same launcher convention, so it needs the same `.bat` on
-/// Windows -- spawning works without the suffix there, but the `is_file()`
-/// guard on the bare name does not.
-fn daemon_client_beside(kotlinc: &Path) -> std::path::PathBuf {
-    kotlinc.with_file_name(daemon_client_name())
-}
-
-fn daemon_client_name() -> &'static str {
-    if cfg!(windows) {
-        "kotlin-daemon-client.bat"
-    } else {
-        "kotlin-daemon-client"
-    }
 }
 
 fn format_size(bytes: u64) -> String {
@@ -215,12 +330,12 @@ mod tests {
     fn stats_lines_reports_an_empty_cache_without_a_project_section() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
 
-        let lines = stats_lines(&tmp.path().join("build-cache"), None);
+        let lines = stats_lines(&tmp.path().join("build-cache"), None, &[]);
 
         assert_eq!(
             lines.len(),
-            6,
-            "the build cache's path, entries and size, then the artifact cache's path and size: {lines:?}"
+            8,
+            "the build cache's path, entries and size, the artifact cache's path and size, then              whether a daemon is running: {lines:?}"
         );
         assert!(lines[1].contains("Entries: 0"), "got: {lines:?}");
         assert!(lines[2].contains("0 B"), "got: {lines:?}");
@@ -232,7 +347,7 @@ mod tests {
     fn stats_lines_reports_the_artifact_cache() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
 
-        let report = stats_lines(&tmp.path().join("build-cache"), None).join("\n");
+        let report = stats_lines(&tmp.path().join("build-cache"), None, &[]).join("\n");
 
         assert!(report.contains("Artifact cache:"), "got: {report}");
         assert!(
@@ -246,7 +361,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let project = project_with_metadata(tmp.path());
 
-        let report = stats_lines(&tmp.path().join("build-cache"), Some(&project)).join("\n");
+        let report = stats_lines(&tmp.path().join("build-cache"), Some(&project), &[]).join("\n");
 
         assert!(report.contains("Project metadata (.kargo/):"), "got: {report}");
         assert!(
@@ -260,12 +375,12 @@ mod tests {
     fn stats_lines_omits_the_project_section_when_nothing_is_cached() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
 
-        let lines = stats_lines(&tmp.path().join("build-cache"), Some(tmp.path()));
+        let lines = stats_lines(&tmp.path().join("build-cache"), Some(tmp.path()), &[]);
 
         assert_eq!(
             lines.len(),
-            6,
-            "a project that has never been built adds nothing to the two caches that are always reported: {lines:?}"
+            8,
+            "a project that has never been built adds nothing to the two caches and the daemon              line that are always reported: {lines:?}"
         );
     }
 
@@ -336,16 +451,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_daemon_client_follows_the_platform_launcher_convention() {
-        let name = daemon_client_name();
-        assert_eq!(
-            name.ends_with(".bat"),
-            cfg!(windows),
-            "the Kotlin distribution ships `.bat` launchers on Windows only, got `{name}`"
-        );
-    }
-
     /// A toolchain directory holding a `kotlinc` launcher under both names, so
     /// the fixture works on either platform.
     fn fake_toolchain(root: &Path, name: &str) -> PathBuf {
@@ -411,18 +516,167 @@ mod tests {
     }
 
     #[test]
-    fn the_daemon_client_sits_beside_kotlinc() {
-        let client = daemon_client_beside(Path::new("/toolchains/kotlin-2.3.0/bin/kotlinc"));
+    fn nothing_running_is_nothing_to_stop() {
+        assert_eq!(
+            plan(&[], true),
+            Stop::Nothing,
+            "a stop on a machine with no daemon has to say so rather than claim a stop"
+        );
+    }
+
+    #[test]
+    fn a_daemon_with_nothing_to_stop_it_with_is_still_reported() {
+        let live = [PathBuf::from("/rd/abc")];
 
         assert_eq!(
-            client.parent(),
-            Some(Path::new("/toolchains/kotlin-2.3.0/bin")),
-            "it ships in the same bin directory"
+            plan(&live, false),
+            Stop::Unstoppable,
+            "`something is running and I cannot stop it` is the useful answer, not silence"
         );
+    }
+
+    #[test]
+    fn every_live_run_directory_is_stopped() {
+        let live = [PathBuf::from("/rd/abc"), PathBuf::from("/rd/def")];
+
         assert_eq!(
-            client.file_name().map(|n| n.to_string_lossy().to_string()),
-            Some(daemon_client_name().to_string()),
-            "and carries the platform's launcher suffix"
+            plan(&live, true),
+            Stop::These(&live),
+            "one daemon per compiler version, so a machine that built two projects has two"
+        );
+    }
+
+    #[test]
+    fn a_machine_with_no_daemon_reports_one_line_and_stops_nothing() {
+        let reported = outcome(&[], true, vec![], |_| panic!("there is nothing to stop"));
+
+        assert_eq!(reported, vec![Stopped::NoneRunning]);
+    }
+
+    #[test]
+    fn a_daemon_that_cannot_be_stopped_is_named_anyway() {
+        let live = [PathBuf::from("/rd/abc")];
+        let running = vec!["Kotlin 2.4.21, JDK at /jdks/25".to_string()];
+
+        let reported = outcome(&live, false, running, |_| panic!("there is nothing to stop it with"));
+
+        assert_eq!(
+            reported,
+            vec![
+                Stopped::NoTools,
+                Stopped::Also("Kotlin 2.4.21, JDK at /jdks/25".to_string())
+            ],
+            "`something is running and I cannot stop it` has to say which something"
+        );
+    }
+
+    #[test]
+    fn daemons_that_can_be_stopped_are_handed_to_the_stopper() {
+        let live = [PathBuf::from("/rd/abc")];
+
+        let reported = outcome(&live, true, vec![], |dirs| {
+            dirs.iter().map(|_| Stopped::Daemon("a daemon".to_string())).collect()
+        });
+
+        assert_eq!(reported, vec![Stopped::Daemon("a daemon".to_string())]);
+    }
+
+    #[test]
+    fn a_daemon_that_answers_a_stop_is_reported_as_stopped() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let run_dir = tmp.path().join("abc");
+        std::fs::create_dir_all(&run_dir).expect("the temp dir is writable");
+        std::fs::write(run_dir.join("kotlin-daemon.1.run"), b"").expect("the temp dir is writable");
+        daemon::mark(&run_dir, "Kotlin 2.4.21, JDK at /jdks/25").expect("the temp dir is writable");
+
+        let reported = stop_each(std::slice::from_ref(&run_dir), |_| Ok("Daemon shut down".to_string()));
+
+        assert_eq!(
+            reported,
+            vec![Stopped::Daemon("Kotlin 2.4.21, JDK at /jdks/25".to_string())],
+            "what it held is the useful half of the line"
+        );
+        assert!(
+            !run_dir.join("kotlin-daemon.1.run").exists(),
+            "the run file described a daemon that is now gone, and leaving it would have the \
+             next build skip starting one"
+        );
+    }
+
+    #[test]
+    fn a_run_directory_whose_daemon_had_already_gone_says_so() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let run_dir = tmp.path().join("abc");
+        std::fs::create_dir_all(&run_dir).expect("the temp dir is writable");
+        std::fs::write(run_dir.join("kotlin-daemon.1.run"), b"").expect("the temp dir is writable");
+
+        let reported = stop_each(std::slice::from_ref(&run_dir), |_| {
+            Ok("No daemon found to shut down".to_string())
+        });
+
+        assert_eq!(
+            reported,
+            vec![Stopped::AlreadyGone],
+            "the client exits 0 either way, so `Stopped` here would be a claim about nothing"
+        );
+        assert!(
+            !run_dir.join("kotlin-daemon.1.run").exists(),
+            "the stale file is what made it look alive"
+        );
+    }
+
+    #[test]
+    fn a_client_that_will_not_run_is_reported_rather_than_swallowed() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        let reported = stop_each(&[tmp.path().to_path_buf()], |_| Err("no java".to_string()));
+
+        assert_eq!(
+            reported,
+            vec![Stopped::Failed("no java".to_string())],
+            "a stop that could not be attempted must not read as one that succeeded"
+        );
+    }
+
+    #[test]
+    fn every_daemon_gets_its_own_line() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let dirs = [tmp.path().join("a"), tmp.path().join("b")];
+        for dir in &dirs {
+            std::fs::create_dir_all(dir).expect("the temp dir is writable");
+        }
+
+        let reported = stop_each(&dirs, |_| Ok("Daemon shut down".to_string()));
+
+        assert_eq!(
+            reported.len(),
+            2,
+            "one daemon per compiler version, so a machine that built two projects has two"
+        );
+    }
+
+    #[test]
+    fn the_stats_say_when_no_daemon_is_running() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        let lines = stats_lines(&tmp.path().join("cache"), None, &[]);
+
+        assert!(
+            lines.contains(&"Compiler daemon: not running".to_string()),
+            "kargo#219: a daemon nothing reports on is one nobody knows to stop: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn the_stats_name_every_daemon_that_is_running() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let running = ["Kotlin 2.4.21, JDK at /jdks/25".to_string()];
+
+        let lines = stats_lines(&tmp.path().join("cache"), None, &running);
+
+        assert!(
+            lines.iter().any(|line| line.contains("2.4.21")),
+            "which compiler it holds is what decides whether it is the one you want: {lines:?}"
         );
     }
 }

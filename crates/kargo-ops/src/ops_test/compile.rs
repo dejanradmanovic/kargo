@@ -124,12 +124,13 @@ fn invoke_compiler(session: &Session<'_>, unit: &CompilationUnit) -> miette::Res
         jobs: session.config.build.jobs,
     });
 
-    let compiler = dispatch::resolve(
-        build.target,
-        build.preflight.toolchain.clone(),
-        build.preflight.jdk.home.clone(),
-        build.preflight.java_target.clone(),
-    );
+    let compiler = dispatch::resolve(dispatch::Request {
+        target: build.target,
+        toolchain: build.preflight.toolchain.clone(),
+        jdk_home: build.preflight.jdk.home.clone(),
+        java_target: build.preflight.java_target.clone(),
+        daemon: session.daemon.clone(),
+    });
 
     let output = compiler.compile(unit, &env)?;
     if output.success {

@@ -75,6 +75,9 @@ This is the Kotlin compiler's own incremental compilation, which Kargo drives
 through the Kotlin Build Tools API. The `kotlinc` command-line compiler cannot
 do it at all, which is why Kargo only falls back to that.
 
+What is left of the wall clock after this is compiler startup, and
+[the daemon](../guide/daemon.md) is what removes that.
+
 It needs:
 
 - **Kotlin 2.4 or later.** Earlier versions compile the whole source set.

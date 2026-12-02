@@ -34,6 +34,7 @@ use crate::cli::{Cli, Command};
 /// exactly one group and is named in exactly one place.
 pub async fn dispatch(cli: Cli) -> Result<()> {
     kargo_util::net::set_offline(cli.offline);
+    kargo_util::daemon::set_disabled(cli.no_daemon);
 
     if let Some(result) = project(&cli).await {
         return result;

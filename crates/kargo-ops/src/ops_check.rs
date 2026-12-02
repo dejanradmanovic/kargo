@@ -242,12 +242,13 @@ fn run_gated(phase: ops_build::Phase<'_>, unit: &CompilationUnit, start: Instant
 /// `--quiet` and a redirected stream do to a spinner is decided once.
 fn type_check(phase: ops_build::Phase<'_>, unit: &CompilationUnit) -> miette::Result<CompilationOutput> {
     let ctx = phase.ctx;
-    let compiler = dispatch::resolve(
-        ctx.target,
-        ctx.preflight.toolchain.clone(),
-        ctx.preflight.jdk.home.clone(),
-        ctx.preflight.java_target.clone(),
-    );
+    let compiler = dispatch::resolve(dispatch::Request {
+        target: ctx.target,
+        toolchain: ctx.preflight.toolchain.clone(),
+        jdk_home: ctx.preflight.jdk.home.clone(),
+        java_target: ctx.preflight.java_target.clone(),
+        daemon: phase.daemon.cloned(),
+    });
 
     ops_build::progress::during(phase, &ops_build::progress_message("Type-checking", unit), || {
         compiler.check_only(unit, &ctx.env)
