@@ -34,10 +34,6 @@ const API_ARTIFACT: &str = "kotlin-build-tools-api";
 const REQUIRED_ARTIFACTS: [&str; 3] = [
     "kotlin-build-tools-impl",
     "kotlin-compiler-embeddable",
-    // The daemon execution policy reaches for `DaemonReportingTargets` here.
-    // Without it a compile in the shim's own JVM is fine and one in a daemon
-    // fails at class load, so the backend would run and never warm
-    // (kargo#219).
     "kotlin-daemon-client",
 ];
 

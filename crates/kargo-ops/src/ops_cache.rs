@@ -150,8 +150,6 @@ fn outcome(
 ) -> Vec<Stopped> {
     match plan(live, have_tools) {
         Stop::Nothing => vec![Stopped::NoneRunning],
-        // Still named: "something is running and I cannot stop it" is the
-        // useful answer.
         Stop::Unstoppable => once(Stopped::NoTools)
             .chain(running.into_iter().map(Stopped::Also))
             .collect(),
@@ -217,7 +215,6 @@ fn stop_each(dirs: &[PathBuf], ask: impl Fn(&Path) -> Result<String, String>) ->
     dirs.iter()
         .map(|run_dir| match ask(run_dir) {
             Ok(said) if daemon::client::stopped(&said) => {
-                // The run files describe a daemon that is gone either way.
                 daemon::client::forget_stale(run_dir);
                 Stopped::Daemon(daemon::describe(run_dir))
             }
@@ -262,8 +259,6 @@ fn ask_to_stop(tools: &(PathBuf, PathBuf), run_dir: &Path) -> Result<String, Str
         cmd = cmd.arg(arg);
     }
 
-    // The client exits 0 whether or not it found a daemon, so what it said is
-    // the only thing that knows.
     cmd.exec()
         .map(|output| {
             format!(

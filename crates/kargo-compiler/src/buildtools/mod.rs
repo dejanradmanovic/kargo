@@ -107,25 +107,15 @@ impl Toolchain {
         let work_dir = state::prepare(&job.state_dir(), &settings, output_dir)?;
 
         if let Some(daemon) = &self.daemon {
-            // The API starts the daemon itself, inside the shim, so this is
-            // the only place that knows both its run directory and what went
-            // into it -- and without the record `kargo cache stats` can only
-            // print the digest that names the directory.
             if let Err(e) = crate::daemon::mark(&daemon.run_dir, &daemon.description) {
                 tracing::debug!("could not record what {} holds: {e}", daemon.run_dir.display());
             }
         }
 
-        // The same arguments `kotlinc` would be given, minus the sources and
-        // the destination: the API takes both as parameters of its own, and
-        // warns that `-d` becomes an error in Kotlin 2.5. Everything else has
-        // to match what the CLI path would have used.
         let args = without_destination(&crate::kotlinc::build_args(job.unit, &[], job.java_target, output_dir));
 
         let spec_file = spec::Spec {
             implementation: &self.implementation,
-            // Every source, every build: the backend decides which of them a
-            // change reached, which is the whole point of it.
             sources: &job.unit.all_sources(),
             output_dir,
             work_dir: &work_dir,
@@ -151,10 +141,6 @@ impl Toolchain {
             cmd = cmd.env(key, value);
         }
 
-        // To a file rather than a pipe: the shim may leave a compiler daemon
-        // behind, and a daemon that inherited Kargo's pipes holds them for its
-        // whole life -- which is how the first build to start one hung instead
-        // of finishing (kargo#219).
         let log = spec_file.with_extension("log");
         let logged = cmd.exec_logging_to(&log).map_err(|e| KargoError::ProcessSpawn {
             program: "java".to_string(),

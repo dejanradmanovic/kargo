@@ -52,8 +52,6 @@ const DAEMON_MAIN_CLASS: &str = "org.jetbrains.kotlin.daemon.KotlinCompileDaemon
 /// rejected and a second one started beside it.
 const DAEMON_JVM_FLAGS: [&str; 3] = [
     "-Djava.awt.headless=true",
-    // The daemon talks RMI, and binds to the loopback address the client
-    // looks on.
     "-Djava.rmi.server.hostname=127.0.0.1",
     "--add-exports=java.base/sun.nio.ch=ALL-UNNAMED",
 ];
@@ -598,8 +596,6 @@ mod tests {
 
     #[test]
     fn a_failed_compile_is_read_from_the_result_code_not_the_exit_status() {
-        // The client exits 0 here: the status says the client ran, not that
-        // the compilation passed.
         let outcome = read("Compilation succeeded, result code: 1", "");
 
         assert!(

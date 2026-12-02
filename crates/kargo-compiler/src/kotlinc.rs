@@ -135,24 +135,15 @@ impl JvmCompiler {
         let args = invocation.compile_args(argfile_arg);
         tracing::debug!("daemon client: {} {}", invocation.java().display(), args.join(" "));
 
-        // To a file rather than a pipe, for the reason the build-tools
-        // backend does it: a daemon that inherited Kargo's pipes would hold
-        // them for its whole life.
         let log = env.build_dir().join(format!("daemon-{unit_name}.log"));
         let logged = self.spawn_logging_to(&invocation.java(), &args, env, &log)?;
         let read = daemon::client::read(&logged.output, "");
         if read.started_own_daemon {
-            // Kargo's run file said a daemon was there and none answered. The
-            // client's own daemon dies with it, so this build got no warmth;
-            // clearing the file is what makes the next one start a daemon
-            // that lasts.
             tracing::debug!("the daemon Kargo recorded did not answer; forgetting it");
             daemon::client::forget_stale(&daemon.run_dir);
         }
 
         Ok(Compiled {
-            // The client exits 0 whether or not the compilation passed, so
-            // its own output is the only thing that knows.
             success: read.success,
             output: read.diagnostics,
         })

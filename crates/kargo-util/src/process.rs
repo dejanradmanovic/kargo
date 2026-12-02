@@ -97,9 +97,6 @@ impl CommandBuilder {
             .stdin(Stdio::null())
             .stdout(Stdio::from(out))
             .stderr(Stdio::from(err));
-        // Non-inheriting for the same reason the daemon's own spawn is: this
-        // child may itself start a daemon, and a handle of Kargo's that
-        // reaches it is one the daemon keeps.
         let status = spawn_without_inheriting_stdio(&mut command)?.wait()?;
 
         Ok(Logged {
@@ -132,9 +129,6 @@ impl CommandBuilder {
             .stdout(Stdio::from(out))
             .stderr(Stdio::from(err));
         detach(&mut command);
-        // The handle it must not inherit is Kargo's stdout: a daemon holding
-        // the shell's pipe leaves `kargo build | grep` waiting for the
-        // daemon's whole life.
         spawn_without_inheriting_stdio(&mut command)?;
         Ok(())
     }

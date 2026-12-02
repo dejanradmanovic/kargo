@@ -45,10 +45,6 @@ print_stdout = "warn"
 print_stderr = "warn"
 
 [workspace.dependencies]
-# Windows-only, and for one thing: taking the inherit flag off Kargo's own
-# standard handles while a long-lived child is spawned. Without it a compiler
-# daemon inherits the shell's pipe and holds it for its whole life
-# (kargo#219).
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
 # Serialization
 serde = { version = "1", features = ["derive"] }
