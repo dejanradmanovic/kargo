@@ -126,23 +126,37 @@ pub async fn stop_daemon() -> miette::Result<()> {
     let live = daemon::live();
     let tools = if live.is_empty() { None } else { daemon_tools().await };
 
-    let reported = match plan(&live, tools.is_some()) {
-        Stop::Nothing => vec![Stopped::NoneRunning],
-        // Still named: "something is running and I cannot stop it" is the
-        // useful answer.
-        Stop::Unstoppable => once(Stopped::NoTools)
-            .chain(daemon::running().into_iter().map(Stopped::Also))
-            .collect(),
-        Stop::These(dirs) => {
-            let tools = tools.unwrap_or_default();
-            stop_each(dirs, |run_dir| ask_to_stop(&tools, run_dir))
-        }
-    };
+    let stopping = tools.clone().unwrap_or_default();
+    let reported = outcome(&live, tools.is_some(), daemon::running(), |dirs| {
+        stop_each(dirs, |run_dir| ask_to_stop(&stopping, run_dir))
+    });
 
     for line in reported {
         line.report();
     }
     Ok(())
+}
+
+/// What a stop reports, given what was found and a way to stop it.
+///
+/// `stop` is passed in so the three answers -- nothing running, something
+/// running that cannot be stopped, and one line per daemon -- are decided here
+/// rather than inside the process spawn.
+fn outcome(
+    live: &[PathBuf],
+    have_tools: bool,
+    running: Vec<String>,
+    stop: impl Fn(&[PathBuf]) -> Vec<Stopped>,
+) -> Vec<Stopped> {
+    match plan(live, have_tools) {
+        Stop::Nothing => vec![Stopped::NoneRunning],
+        // Still named: "something is running and I cannot stop it" is the
+        // useful answer.
+        Stop::Unstoppable => once(Stopped::NoTools)
+            .chain(running.into_iter().map(Stopped::Also))
+            .collect(),
+        Stop::These(dirs) => stop(dirs),
+    }
 }
 
 /// What a stop has to do, given what was found.
@@ -535,6 +549,41 @@ mod tests {
             Stop::These(&live),
             "one daemon per compiler version, so a machine that built two projects has two"
         );
+    }
+
+    #[test]
+    fn a_machine_with_no_daemon_reports_one_line_and_stops_nothing() {
+        let reported = outcome(&[], true, vec![], |_| panic!("there is nothing to stop"));
+
+        assert_eq!(reported, vec![Stopped::NoneRunning]);
+    }
+
+    #[test]
+    fn a_daemon_that_cannot_be_stopped_is_named_anyway() {
+        let live = [PathBuf::from("/rd/abc")];
+        let running = vec!["Kotlin 2.4.21, JDK at /jdks/25".to_string()];
+
+        let reported = outcome(&live, false, running, |_| panic!("there is nothing to stop it with"));
+
+        assert_eq!(
+            reported,
+            vec![
+                Stopped::NoTools,
+                Stopped::Also("Kotlin 2.4.21, JDK at /jdks/25".to_string())
+            ],
+            "`something is running and I cannot stop it` has to say which something"
+        );
+    }
+
+    #[test]
+    fn daemons_that_can_be_stopped_are_handed_to_the_stopper() {
+        let live = [PathBuf::from("/rd/abc")];
+
+        let reported = outcome(&live, true, vec![], |dirs| {
+            dirs.iter().map(|_| Stopped::Daemon("a daemon".to_string())).collect()
+        });
+
+        assert_eq!(reported, vec![Stopped::Daemon("a daemon".to_string())]);
     }
 
     #[test]

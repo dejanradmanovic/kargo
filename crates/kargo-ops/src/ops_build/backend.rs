@@ -122,6 +122,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_build_that_asked_for_no_daemon_gets_none() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let mut ctx =
+            crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));
+        ctx.config.build.daemon = false;
+
+        assert!(
+            daemon(&ctx).is_none(),
+            "an opt-out that left a JVM running would be worse than no opt-out"
+        );
+    }
+
+    #[test]
     fn a_build_gets_a_daemon_scoped_to_its_toolchain() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let ctx = crate::ops_build::tests::fixture::context(tmp.path(), crate::ops_build::tests::fixture::manifest(""));

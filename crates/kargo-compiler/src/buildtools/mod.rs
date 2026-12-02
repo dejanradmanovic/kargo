@@ -267,6 +267,19 @@ mod tests {
         }
     }
 
+    /// The same, compiling in a daemon whose run directory is under `root`.
+    fn toolchain_with_daemon(java: PathBuf, root: &Path) -> Toolchain {
+        Toolchain {
+            daemon: Some(crate::daemon::Daemon {
+                run_dir: root.join("daemon"),
+                idle: std::time::Duration::from_secs(900),
+                jvm_args: vec![],
+                description: "Kotlin 2.4.21, JDK at /jdks/25".to_string(),
+            }),
+            ..toolchain(java)
+        }
+    }
+
     /// A unit of one source file, writing into `root`.
     fn unit(root: &Path) -> CompilationUnit {
         let source = root.join("Main.kt");
@@ -344,6 +357,28 @@ mod tests {
         assert!(
             unit.output_dir.is_dir(),
             "the compiler is told this path, not asked to make it"
+        );
+    }
+
+    #[test]
+    fn a_daemon_compile_records_what_the_daemon_holds() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let unit = unit(tmp.path());
+        let job = Job {
+            unit: &unit,
+            java_target: "21",
+            project_dir: tmp.path(),
+            profile: "dev",
+            kotlin_version: "2.4.21",
+        };
+
+        // Fails at the spawn, by which time the record has been written.
+        let _ = toolchain_with_daemon(tmp.path().join("no-such-java"), tmp.path()).compile(job, &env(tmp.path()));
+
+        assert_eq!(
+            std::fs::read_to_string(tmp.path().join("daemon").join("kargo-daemon")).ok().as_deref(),
+            Some("Kotlin 2.4.21, JDK at /jdks/25"),
+            "the API starts the daemon inside the shim, so this is the only place that knows both the directory and what went into it"
         );
     }
 
