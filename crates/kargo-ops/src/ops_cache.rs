@@ -1,5 +1,6 @@
 //! Operation: manage the build cache, compiler metadata, and Kotlin daemon.
 
+use std::iter::once;
 use std::path::{Path, PathBuf};
 
 use kargo_compiler::build_cache::BuildCache;
@@ -125,22 +126,21 @@ pub async fn stop_daemon() -> miette::Result<()> {
     let live = daemon::live();
     let tools = if live.is_empty() { None } else { daemon_tools().await };
 
-    match plan(&live, tools.is_some()) {
-        Stop::Nothing => ui::status_info("Daemon", "not running"),
-        Stop::Unstoppable => {
-            // Still named: "something is running and I cannot stop it" is the
-            // useful answer.
-            ui::status_warn("Daemon", "no Kotlin toolchain and JDK to stop it with");
-            for description in daemon::running() {
-                ui::detail(&description);
-            }
-        }
+    let reported = match plan(&live, tools.is_some()) {
+        Stop::Nothing => vec![Stopped::NoneRunning],
+        // Still named: "something is running and I cannot stop it" is the
+        // useful answer.
+        Stop::Unstoppable => once(Stopped::NoTools)
+            .chain(daemon::running().into_iter().map(Stopped::Also))
+            .collect(),
         Stop::These(dirs) => {
             let tools = tools.unwrap_or_default();
-            for run_dir in dirs {
-                stop_one(&tools, run_dir);
-            }
+            stop_each(dirs, |run_dir| ask_to_stop(&tools, run_dir))
         }
+    };
+
+    for line in reported {
+        line.report();
     }
     Ok(())
 }
@@ -165,6 +165,57 @@ fn plan<'a>(live: &'a [PathBuf], have_tools: bool) -> Stop<'a> {
     }
 }
 
+/// One line of what a stop did.
+#[derive(Debug, PartialEq, Eq)]
+enum Stopped {
+    /// Nothing was running.
+    NoneRunning,
+    /// Something is, and nothing can stop it.
+    NoTools,
+    /// Named alongside [`NoTools`](Self::NoTools).
+    Also(String),
+    /// This daemon was stopped.
+    Daemon(String),
+    /// Its run directory named a daemon that had already gone.
+    AlreadyGone,
+    /// The client could not be run at all.
+    Failed(String),
+}
+
+impl Stopped {
+    fn report(&self) {
+        match self {
+            Self::NoneRunning | Self::AlreadyGone => ui::status_info("Daemon", "not running"),
+            Self::NoTools => ui::status_warn("Daemon", "no Kotlin toolchain and JDK to stop it with"),
+            Self::Also(description) => ui::detail(description),
+            Self::Daemon(description) => ui::status_success("Stopped", description),
+            Self::Failed(why) => ui::status_warn("Daemon", &format!("could not be stopped: {why}")),
+        }
+    }
+}
+
+/// Stop each daemon, and say what came of it.
+///
+/// `ask` is the client invocation, injected so that the deciding -- what the
+/// client's answer means, and what a run directory that named a dead daemon
+/// leaves behind -- is testable without a JVM.
+fn stop_each(dirs: &[PathBuf], ask: impl Fn(&Path) -> Result<String, String>) -> Vec<Stopped> {
+    dirs.iter()
+        .map(|run_dir| match ask(run_dir) {
+            Ok(said) if daemon::client::stopped(&said) => {
+                // The run files describe a daemon that is gone either way.
+                daemon::client::forget_stale(run_dir);
+                Stopped::Daemon(daemon::describe(run_dir))
+            }
+            Ok(_) => {
+                daemon::client::forget_stale(run_dir);
+                Stopped::AlreadyGone
+            }
+            Err(why) => Stopped::Failed(why),
+        })
+        .collect()
+}
+
 /// A toolchain and a JDK to run the daemon client with.
 ///
 /// Any installed pair will do: a stop connects to whatever is listening in the
@@ -182,7 +233,8 @@ async fn daemon_tools() -> Option<(PathBuf, PathBuf)> {
     Some((kotlin_home, jdk.home))
 }
 
-fn stop_one(tools: &(PathBuf, PathBuf), run_dir: &Path) {
+/// Ask the client to stop the daemon in `run_dir`, and return what it said.
+fn ask_to_stop(tools: &(PathBuf, PathBuf), run_dir: &Path) -> Result<String, String> {
     let (kotlin_home, jdk_home) = tools;
     let stopped = daemon::Daemon::at(run_dir.to_path_buf());
     let invocation = daemon::client::Invocation {
@@ -196,32 +248,17 @@ fn stop_one(tools: &(PathBuf, PathBuf), run_dir: &Path) {
         cmd = cmd.arg(arg);
     }
 
-    match cmd.exec() {
-        Ok(output) => {
-            let said = format!(
+    // The client exits 0 whether or not it found a daemon, so what it said is
+    // the only thing that knows.
+    cmd.exec()
+        .map(|output| {
+            format!(
                 "{}{}",
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
-            );
-            report_stop(run_dir, &said);
-            // Either way the run files describe a daemon that is gone.
-            daemon::client::forget_stale(run_dir);
-        }
-        Err(e) => ui::status_warn("Daemon", &format!("could not be stopped: {e}")),
-    }
-}
-
-/// Report one stop, from what the client said rather than how it exited.
-///
-/// The client exits 0 whether or not it found a daemon, so reporting `Stopped`
-/// on the status would claim to have stopped something on a machine where
-/// nothing was running.
-fn report_stop(run_dir: &Path, said: &str) {
-    if daemon::client::stopped(said) {
-        ui::status_success("Stopped", &daemon::describe(run_dir));
-    } else {
-        ui::status_info("Daemon", "not running");
-    }
+            )
+        })
+        .map_err(|e| e.to_string())
 }
 
 /// The first `kotlinc` launcher under a toolchains directory, if any.
@@ -496,6 +533,80 @@ mod tests {
         assert_eq!(
             plan(&live, true),
             Stop::These(&live),
+            "one daemon per compiler version, so a machine that built two projects has two"
+        );
+    }
+
+    #[test]
+    fn a_daemon_that_answers_a_stop_is_reported_as_stopped() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let run_dir = tmp.path().join("abc");
+        std::fs::create_dir_all(&run_dir).expect("the temp dir is writable");
+        std::fs::write(run_dir.join("kotlin-daemon.1.run"), b"").expect("the temp dir is writable");
+        daemon::mark(&run_dir, "Kotlin 2.4.21, JDK at /jdks/25").expect("the temp dir is writable");
+
+        let reported = stop_each(std::slice::from_ref(&run_dir), |_| Ok("Daemon shut down".to_string()));
+
+        assert_eq!(
+            reported,
+            vec![Stopped::Daemon("Kotlin 2.4.21, JDK at /jdks/25".to_string())],
+            "what it held is the useful half of the line"
+        );
+        assert!(
+            !run_dir.join("kotlin-daemon.1.run").exists(),
+            "the run file described a daemon that is now gone, and leaving it would have the \
+             next build skip starting one"
+        );
+    }
+
+    #[test]
+    fn a_run_directory_whose_daemon_had_already_gone_says_so() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let run_dir = tmp.path().join("abc");
+        std::fs::create_dir_all(&run_dir).expect("the temp dir is writable");
+        std::fs::write(run_dir.join("kotlin-daemon.1.run"), b"").expect("the temp dir is writable");
+
+        let reported = stop_each(std::slice::from_ref(&run_dir), |_| {
+            Ok("No daemon found to shut down".to_string())
+        });
+
+        assert_eq!(
+            reported,
+            vec![Stopped::AlreadyGone],
+            "the client exits 0 either way, so `Stopped` here would be a claim about nothing"
+        );
+        assert!(
+            !run_dir.join("kotlin-daemon.1.run").exists(),
+            "the stale file is what made it look alive"
+        );
+    }
+
+    #[test]
+    fn a_client_that_will_not_run_is_reported_rather_than_swallowed() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+        let reported = stop_each(&[tmp.path().to_path_buf()], |_| Err("no java".to_string()));
+
+        assert_eq!(
+            reported,
+            vec![Stopped::Failed("no java".to_string())],
+            "a stop that could not be attempted must not read as one that succeeded"
+        );
+    }
+
+    #[test]
+    fn every_daemon_gets_its_own_line() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let dirs = [tmp.path().join("a"), tmp.path().join("b")];
+        for dir in &dirs {
+            std::fs::create_dir_all(dir).expect("the temp dir is writable");
+        }
+
+        let reported = stop_each(&dirs, |_| Ok("Daemon shut down".to_string()));
+
+        assert_eq!(
+            reported.len(),
+            2,
             "one daemon per compiler version, so a machine that built two projects has two"
         );
     }
