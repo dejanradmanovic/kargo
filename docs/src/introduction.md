@@ -43,7 +43,7 @@ If you have used [Cargo], you already know how Kargo feels:
 ```bash
 kargo new my-app
 cd my-app
-kargo add org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0
+kargo add org.jetbrains.kotlinx:kotlinx-coroutines-core
 kargo run
 ```
 
