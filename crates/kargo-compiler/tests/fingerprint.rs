@@ -364,10 +364,12 @@ fn the_fingerprint_byte_format_is_unchanged() {
     // silently invalidates every project's build cache. This spells the byte
     // sequence out independently: if the two ever disagree, the format moved
     // and that has to be a deliberate decision, not a refactor's side effect.
-    //
-    // No source file exists, so `compute` contributes no `src:` lines and the
-    // expectation stays readable.
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let source = tmp.path().join("Main.kt");
+    write(&source, "fun main() {}");
+
     let mut u = unit("main", PathBuf::from("/out"));
+    u.sources = vec![source.clone()];
     u.compiler_args = vec!["-Werror".into()];
     u.classpath = vec![PathBuf::from("/d/b.jar"), PathBuf::from("/d/a.jar")];
     u.processor_jars = vec![PathBuf::from("/d/p.jar")];
@@ -375,10 +377,18 @@ fn the_fingerprint_byte_format_is_unchanged() {
     let mut hasher = Sha256::new();
     for part in [
         "unit:", "main", "\n", "kotlin:", "2.3.0", "\n", "target:", "jvm", "\n", "test:", "false", "\n", "arg:",
-        "-Werror", "\n", "cp:", "a.jar", "\n", "cp:", "b.jar", "\n", "proc:", "p.jar", "\n",
+        "-Werror", "\n", "cp:", "a.jar", "\n", "cp:", "b.jar", "\n",
     ] {
         hasher.update(part.as_bytes());
     }
+    hasher.update(b"src:");
+    hasher.update(source.to_string_lossy().as_bytes());
+    hasher.update(b":");
+    hasher.update(Sha256::digest(b"fun main() {}"));
+    hasher.update(b"\n");
+    hasher.update(b"proc:");
+    hasher.update(b"p.jar");
+    hasher.update(b"\n");
     let expected = format!("{:x}", hasher.finalize());
 
     assert_eq!(
@@ -491,7 +501,7 @@ fn the_settings_hash_reads_nothing_it_is_only_named() {
 fn the_settings_hash_tracks_the_contents_of_a_classpath_directory() {
     let tmp = tempfile::tempdir().expect("a temp dir is available");
     // What `kargo test` puts first on the test unit's classpath: the directory
-    // the main build just wrote (kargo#216).
+    // the main build just wrote.
     let classes = tmp.path().join("build").join("jvm").join("dev").join("classes");
     write(&classes.join("GreeterKt.class"), "greet(String)");
 
@@ -820,4 +830,35 @@ fn the_fingerprint_path_is_named_after_the_unit() {
 
     assert_eq!(fingerprint::path(fp_dir, "main"), fp_dir.join("main.txt"));
     assert_ne!(fingerprint::path(fp_dir, "main"), fingerprint::path(fp_dir, "test"));
+}
+
+#[test]
+fn compute_hashes_many_sources_in_a_stable_order() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let mut u = unit("main", tmp.path().join("out"));
+    // Enough files to be split across several threads.
+    u.sources = (0..64)
+        .map(|i| {
+            let src = tmp.path().join(format!("Source{i}.kt"));
+            write(&src, &format!("fun f{i}() {{}}"));
+            src
+        })
+        .collect();
+
+    let first = fingerprint::compute(&u, "2.3.0");
+    u.sources.reverse();
+    let reversed = fingerprint::compute(&u, "2.3.0");
+
+    assert_eq!(
+        first, reversed,
+        "the digests are combined in sorted order, so neither the order the unit lists \
+         its sources in nor the order the threads finish in may change the hash"
+    );
+
+    write(&tmp.path().join("Source37.kt"), "fun f37() { println(1) }");
+    assert_ne!(
+        first,
+        fingerprint::compute(&u, "2.3.0"),
+        "one edited file among many still has to change the fingerprint"
+    );
 }

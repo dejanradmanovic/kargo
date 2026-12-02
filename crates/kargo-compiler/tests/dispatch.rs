@@ -99,7 +99,7 @@ fn a_unit_with_nothing_to_compile_succeeds_without_running_the_compiler() {
     let u = unit("main", PathBuf::from("/project/build/classes"));
 
     let output = compiler
-        .compile(&u, &env())
+        .compile(&u, &u.sources, &env())
         .expect("a unit with no sources is a no-op, not a failure");
 
     assert!(output.success);
@@ -112,7 +112,9 @@ fn an_unsupported_target_fails_with_a_pointer_to_the_status_page() {
     let compiler = resolve(KotlinTarget::WasmJs);
     let u = unit("main", PathBuf::from("/out"));
 
-    let err = compiler.compile(&u, &env()).expect_err("WASM has no backend yet");
+    let err = compiler
+        .compile(&u, &u.sources, &env())
+        .expect_err("WASM has no backend yet");
     let rendered = format!("{err:?}");
 
     assert!(
@@ -131,7 +133,7 @@ fn an_unsupported_target_also_fails_to_type_check() {
     let u = unit("main", PathBuf::from("/out"));
 
     let err = compiler
-        .check_only(&u, &env())
+        .check_only(&u, &u.sources, &env())
         .expect_err("there is nothing to type-check with");
 
     assert!(

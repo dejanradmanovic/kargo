@@ -148,7 +148,7 @@ fn the_jvm_backend_spawns_the_launcher_with_only_an_argfile() {
         jobs: 1,
     });
 
-    let output = compiler.compile(&unit, &env).unwrap();
+    let output = compiler.compile(&unit, &unit.sources, &env).unwrap();
     assert!(output.success, "{:?}", output.diagnostics);
 
     let command_line = std::fs::read_to_string(&recorded)

@@ -24,7 +24,15 @@ pub fn sha256_file(path: &Path) -> miette::Result<String> {
 /// Compute the SHA-256 hash of a file using streaming (BufReader), returning
 /// a lowercase hex string. Does not load the entire file into memory.
 pub fn sha256_file_streaming(path: &std::path::Path) -> std::io::Result<String> {
-    use sha2::Digest;
+    Ok(hex(&sha256_file_digest(path)?))
+}
+
+/// Compute the SHA-256 hash of a file, returning the 32 raw digest bytes.
+///
+/// For a caller that feeds the result straight into another hasher, which is
+/// what the build fingerprint does: the hex form is twice the bytes and costs
+/// a `String` per file.
+pub fn sha256_file_digest(path: &std::path::Path) -> std::io::Result<[u8; 32]> {
     let file = std::fs::File::open(path)?;
     let mut reader = std::io::BufReader::with_capacity(64 * 1024, file);
     let mut hasher = Sha256::new();
@@ -36,7 +44,15 @@ pub fn sha256_file_streaming(path: &std::path::Path) -> std::io::Result<String> 
         }
         hasher.update(&buf[..n]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(hasher.finalize().into())
+}
+
+fn hex(digest: &[u8; 32]) -> String {
+    use std::fmt::Write;
+    digest.iter().fold(String::with_capacity(64), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    })
 }
 
 /// Compute the SHA-256 hash of a byte slice, returning a lowercase hex string.

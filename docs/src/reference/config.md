@@ -28,6 +28,7 @@ token-cmd = "op read 'op://Dev/Nexus/token'"
 [cache]
 dir = "~/.kargo/build-cache"
 max-size = "10GB"
+write = true
 remote = "https://cache.example.com/kargo"
 remote-auth = "${env:KARGO_CACHE_TOKEN}"
 remote-push = false
@@ -116,6 +117,7 @@ plaintext file, and it works with anything that has a CLI — 1Password, `pass`,
 |---|---|---|---|
 | `dir` | string | `~/.kargo/build-cache` | Local build cache location, which `KARGO_HOME` moves along with everything else Kargo keeps globally. |
 | `max-size` | string | `10GB` | LRU eviction threshold. `"500MB"`, `"10GB"`. A value that is not a size is reported and ignored, leaving the default. |
+| `write` | bool | `true` | Whether a build stores its output here. Reading is unaffected: `false` still restores from entries that are already there. |
 | `remote` | string | none | ⚪ Remote cache base URL. |
 | `remote-auth` | string | none | ⚪ Bearer token for the remote cache. |
 | `remote-push` | bool | `false` | ⚪ Whether this machine uploads. |

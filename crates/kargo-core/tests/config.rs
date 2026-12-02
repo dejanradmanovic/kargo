@@ -158,3 +158,24 @@ fn an_unknown_compiler_backend_is_a_parse_error() {
         "a misspelled backend has to be reported, not silently read as the default"
     );
 }
+
+#[test]
+fn the_cache_writes_unless_told_not_to() {
+    let default: config::Global = toml::from_str("").unwrap();
+    assert_eq!(
+        default.cache.write, None,
+        "absent means the build stores its output, which is what every cache before this          key did"
+    );
+
+    let off: config::Global = toml::from_str(
+        "[cache]
+write = false
+",
+    )
+    .unwrap();
+    assert_eq!(
+        off.cache.write,
+        Some(false),
+        "`write = false` is how a machine that never returns to an earlier state stops          paying for entries it will not read"
+    );
+}

@@ -49,7 +49,7 @@ fn unit(target: KotlinTarget) -> CompilationUnit {
 #[test]
 fn compiling_for_js_is_not_implemented_and_says_so() {
     let err = JsCompiler::new(KotlinTarget::Js)
-        .compile(&unit(KotlinTarget::Js), &env())
+        .compile(&unit(KotlinTarget::Js), &[], &env())
         .expect_err("JS compilation is a Phase 5 feature");
 
     let msg = format!("{err:?}");
@@ -63,7 +63,7 @@ fn compiling_for_js_is_not_implemented_and_says_so() {
 #[test]
 fn type_checking_for_js_is_not_implemented_and_says_so() {
     let err = JsCompiler::new(KotlinTarget::Js)
-        .check_only(&unit(KotlinTarget::Js), &env())
+        .check_only(&unit(KotlinTarget::Js), &[], &env())
         .expect_err("JS type-checking is a Phase 5 feature");
 
     let msg = format!("{err:?}");
@@ -78,7 +78,7 @@ fn the_js_error_names_the_wasm_target_it_was_asked_for() {
     // JsCompiler also serves the two wasm targets, so the message has to carry
     // the target rather than hardcode "js".
     let err = JsCompiler::new(KotlinTarget::WasmJs)
-        .compile(&unit(KotlinTarget::WasmJs), &env())
+        .compile(&unit(KotlinTarget::WasmJs), &[], &env())
         .unwrap_err();
 
     assert!(
@@ -90,7 +90,7 @@ fn the_js_error_names_the_wasm_target_it_was_asked_for() {
 #[test]
 fn compiling_for_a_native_target_is_not_implemented_and_says_so() {
     let err = NativeCompiler::new(KotlinTarget::LinuxX64)
-        .compile(&unit(KotlinTarget::LinuxX64), &env())
+        .compile(&unit(KotlinTarget::LinuxX64), &[], &env())
         .expect_err("native compilation is a Phase 5 feature");
 
     let msg = format!("{err:?}");
@@ -104,7 +104,7 @@ fn compiling_for_a_native_target_is_not_implemented_and_says_so() {
 #[test]
 fn type_checking_a_native_target_is_not_implemented_and_says_so() {
     let err = NativeCompiler::new(KotlinTarget::IosArm64)
-        .check_only(&unit(KotlinTarget::IosArm64), &env())
+        .check_only(&unit(KotlinTarget::IosArm64), &[], &env())
         .expect_err("native type-checking is a Phase 5 feature");
 
     assert!(format!("{err:?}").contains("ios-arm64"), "got: {err:?}");
@@ -120,7 +120,7 @@ fn every_native_target_fails_rather_than_silently_succeeding() {
         KotlinTarget::AndroidNativeArm64,
     ] {
         assert!(
-            NativeCompiler::new(target).compile(&unit(target), &env()).is_err(),
+            NativeCompiler::new(target).compile(&unit(target), &[], &env()).is_err(),
             "{target:?} has no compiler yet, and reporting success would produce \
              an empty build directory with no explanation"
         );

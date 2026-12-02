@@ -294,3 +294,154 @@ fn an_entry_within_the_limit_is_kept() {
         "the default limit is 10GB, so an ordinary build is never evicted"
     );
 }
+
+#[test]
+fn restoring_removes_a_class_the_cached_entry_does_not_have() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let cache = BuildCache::new(tmp.path().join("cache"), None);
+
+    let two = tmp.path().join("two");
+    fs::create_dir_all(&two).expect("the temp dir is writable");
+    fs::write(two.join("Main.class"), b"main").expect("the temp file is writable");
+    fs::write(two.join("Gone.class"), b"gone").expect("the temp file is writable");
+    cache.put(&fingerprint("two-classes"), &two).expect("storable");
+
+    let one = tmp.path().join("one");
+    fs::create_dir_all(&one).expect("the temp dir is writable");
+    fs::write(one.join("Main.class"), b"main").expect("the temp file is writable");
+    cache.put(&fingerprint("one-class"), &one).expect("storable");
+
+    let output = tmp.path().join("classes");
+    fs::create_dir_all(&output).expect("the temp dir is writable");
+    fs::write(output.join("Main.class"), b"main").expect("the temp file is writable");
+    fs::write(output.join("Gone.class"), b"gone").expect("the temp file is writable");
+
+    assert!(cache.restore(&fingerprint("one-class"), &output).expect("restorable"));
+
+    assert!(
+        !output.join("Gone.class").exists(),
+        "copying only creates and overwrites, so a class the entry does not have used to \
+         survive the restore and go on reaching the classpath and the jar"
+    );
+    assert!(
+        output.join("Main.class").is_file(),
+        "what the entry does hold has to be there afterwards"
+    );
+}
+
+#[test]
+fn the_size_put_records_is_what_a_walk_of_the_entry_finds() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let root = tmp.path().join("cache");
+    let cache = BuildCache::new(root.clone(), None);
+
+    cache
+        .put(&fingerprint("measured"), &classes_dir(tmp.path(), "classes", 4096))
+        .expect("storable");
+
+    assert_eq!(
+        cache.size(),
+        kargo_util::fs::dir_size(&root) - fs::metadata(root.join(".kargo-cache-size")).map_or(0, |m| m.len()),
+        "the size is now summed from what the copy reported rather than from a second \
+         walk of the tree it just wrote, so the two have to still agree"
+    );
+}
+
+#[test]
+fn putting_a_key_that_is_already_cached_leaves_the_entry_alone() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let cache = BuildCache::new(tmp.path().join("cache"), None);
+    let fp = fingerprint("already-there");
+
+    let classes = tmp.path().join("classes");
+    fs::create_dir_all(&classes).expect("the temp dir is writable");
+    fs::write(classes.join("Main.class"), b"first").expect("the temp file is writable");
+    cache.put(&fp, &classes).expect("storable");
+
+    // Standing in for a second build of the same state: the key says the
+    // inputs are the ones already cached, so the entry needs no rewriting.
+    fs::write(classes.join("Main.class"), b"second").expect("the temp file is writable");
+    cache.put(&fp, &classes).expect("storable");
+
+    let restored = tmp.path().join("restored");
+    assert!(cache.restore(&fp, &restored).expect("restorable"));
+    assert_eq!(
+        fs::read(restored.join("Main.class")).expect("the restored class is readable"),
+        b"first",
+        "the key is a digest of every input, so a finished entry under it already holds          what a second put would write and the copy is skipped entirely"
+    );
+}
+
+#[test]
+fn an_entry_an_interrupted_put_left_behind_is_not_a_hit() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let root = tmp.path().join("cache");
+    let cache = BuildCache::new(root.clone(), None);
+    let fp = fingerprint("half-copied");
+
+    let partial = root.join("half-copied");
+    fs::create_dir_all(&partial).expect("the temp dir is writable");
+    fs::write(partial.join("Main.class"), b"half").expect("the temp file is writable");
+
+    assert!(
+        cache.get(&fp).is_none(),
+        "the marker is written last, so an entry without one was never finished and          restoring it would hand the build a partial output tree"
+    );
+    assert!(
+        !cache
+            .restore(&fp, &tmp.path().join("restored"))
+            .expect("a miss is normal"),
+        "an unfinished entry is a miss, not a restore"
+    );
+}
+
+#[test]
+fn an_interrupted_put_is_replaced_rather_than_trusted() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let root = tmp.path().join("cache");
+    let cache = BuildCache::new(root.clone(), None);
+    let fp = fingerprint("half-copied");
+
+    let partial = root.join("half-copied");
+    fs::create_dir_all(&partial).expect("the temp dir is writable");
+    fs::write(partial.join("Stale.class"), b"half").expect("the temp file is writable");
+
+    let classes = tmp.path().join("classes");
+    fs::create_dir_all(&classes).expect("the temp dir is writable");
+    fs::write(classes.join("Main.class"), b"whole").expect("the temp file is writable");
+    cache.put(&fp, &classes).expect("storable");
+
+    let restored = tmp.path().join("restored");
+    assert!(cache.restore(&fp, &restored).expect("restorable"));
+    assert!(
+        restored.join("Main.class").is_file() && !restored.join("Stale.class").exists(),
+        "the skip is for finished entries only; an unfinished one has to be rebuilt          from the output rather than completed in place"
+    );
+}
+
+#[test]
+fn a_read_only_cache_stores_nothing_but_still_restores() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let root = tmp.path().join("cache");
+    let fp = fingerprint("read-only");
+
+    BuildCache::new(root.clone(), None)
+        .put(&fp, &classes_dir(tmp.path(), "seeded", 32))
+        .expect("storable");
+
+    let read_only = BuildCache::new(root.clone(), None).writing(false);
+    read_only
+        .put(&fingerprint("not-stored"), &classes_dir(tmp.path(), "fresh", 32))
+        .expect("a put that does nothing is not a failure");
+
+    assert!(
+        read_only.get(&fingerprint("not-stored")).is_none(),
+        "the write side is off, so nothing this build compiled was stored"
+    );
+    assert!(
+        read_only
+            .restore(&fp, &tmp.path().join("restored"))
+            .expect("restorable"),
+        "reading is unaffected: an entry already there is still worth restoring, which is          what makes the key safe to set on a machine with a warm cache"
+    );
+}

@@ -154,15 +154,13 @@ pub fn collect_files_recursive_pub(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn collect_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_files_recursive(&path, out);
-        } else if path.extension().is_some_and(|ext| ext == "kt" || ext == "java") {
-            out.push(path);
+    kargo_util::fs::walk_files(dir, &mut |entry| {
+        let name = entry.file_name();
+        if Path::new(&name)
+            .extension()
+            .is_some_and(|ext| ext == "kt" || ext == "java")
+        {
+            out.push(entry.path());
         }
-    }
+    });
 }

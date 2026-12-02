@@ -29,8 +29,8 @@ fn rewind_mtime(built: &BuiltUnit) {
 /// Run the check, then record the result the way a successful build would.
 fn build_once(built: &BuiltUnit) {
     match check(built) {
-        Decision::NeedsRebuild(fp) => {
-            incremental::mark_complete(&built.fp_dir, &built.unit.name, &fp, &built.unit, "2.3.0")
+        Decision::NeedsRebuild(stale) => {
+            incremental::mark_complete(&built.fp_dir, &built.unit.name, &stale)
                 .expect("recording a completed build succeeds");
         }
         Decision::UpToDate => panic!("expected a rebuild on the first check"),
@@ -280,14 +280,16 @@ fn a_legacy_marker_without_a_count_still_allows_a_skip() {
 #[test]
 fn mark_complete_writes_both_markers() {
     let built = BuiltUnit::new();
-    let fp = fingerprint::compute(&built.unit, "2.3.0");
+    let Decision::NeedsRebuild(stale) = check(&built) else {
+        panic!("the first check has no marker to read");
+    };
 
-    incremental::mark_complete(&built.fp_dir, "main", &fp, &built.unit, "2.3.0").expect("recording a build succeeds");
+    incremental::mark_complete(&built.fp_dir, "main", &stale).expect("recording a build succeeds");
 
     assert_eq!(
         fingerprint::load(&built.fp_dir, "main"),
-        Some(fp),
-        "the fingerprint has to be stored for the slow path"
+        Some(fingerprint::compute(&built.unit, "2.3.0")),
+        "the fingerprint has to be stored for the slow path, and it is the one the decision \n         carried rather than one recomputed afterwards"
     );
     let (_, count) =
         fingerprint::load_mtime(&built.fp_dir, "main").expect("the mtime marker has to be stored for the fast path");
@@ -300,8 +302,10 @@ fn mark_complete_keeps_units_independent() {
     let mut test_unit = built.unit.clone();
     test_unit.name = "test".into();
 
-    let main_fp = fingerprint::compute(&built.unit, "2.3.0");
-    incremental::mark_complete(&built.fp_dir, "main", &main_fp, &built.unit, "2.3.0").expect("writable");
+    let Decision::NeedsRebuild(stale) = check(&built) else {
+        panic!("the first check has no marker to read");
+    };
+    incremental::mark_complete(&built.fp_dir, "main", &stale).expect("writable");
 
     assert!(
         fingerprint::load(&built.fp_dir, "test").is_none(),
@@ -327,8 +331,8 @@ fn check_outputless(unit: &kargo_compiler::unit::CompilationUnit, built: &BuiltU
     incremental::check_without_output(unit, &built.fp_dir, "2.3.0")
 }
 
-/// kargo#198: `assemble_unit` hands the check unit the *build's* `classes_dir`,
-/// so a populated output directory says a build happened -- not that a check
+/// `assemble_unit` hands the check unit the *build's* `classes_dir`, so a
+/// populated output directory says a build happened -- not that a check
 /// did. Probing it would skip the first check a project ever runs.
 #[test]
 fn a_check_is_stale_when_a_build_populated_the_output_but_nothing_checked_it() {
@@ -356,10 +360,10 @@ fn a_checked_unit_stays_up_to_date_with_no_output_of_its_own() {
     let mut unit = check_unit(&built);
     unit.output_dir = built.project.join("build").join("nothing-is-written-here");
 
-    let Decision::NeedsRebuild(fp) = check_outputless(&unit, &built) else {
+    let Decision::NeedsRebuild(stale) = check_outputless(&unit, &built) else {
         panic!("the first check has no marker to read");
     };
-    incremental::mark_complete(&built.fp_dir, &unit.name, &fp, &unit, "2.3.0").expect("the marker is writable");
+    incremental::mark_complete(&built.fp_dir, &unit.name, &stale).expect("the marker is writable");
 
     assert!(
         !unit.output_dir.exists(),
@@ -367,7 +371,7 @@ fn a_checked_unit_stays_up_to_date_with_no_output_of_its_own() {
     );
     assert!(
         matches!(check_outputless(&unit, &built), Decision::UpToDate),
-        "the second check over an unchanged tree is the one kargo#198 is about, got {}",
+        "the second check over an unchanged tree is the one that has to be skipped, got {}",
         describe(&check_outputless(&unit, &built))
     );
 }
@@ -377,10 +381,10 @@ fn editing_a_source_makes_a_checked_unit_stale_again() {
     let built = BuiltUnit::new();
     let unit = check_unit(&built);
 
-    let Decision::NeedsRebuild(fp) = check_outputless(&unit, &built) else {
+    let Decision::NeedsRebuild(stale) = check_outputless(&unit, &built) else {
         panic!("the first check has no marker to read");
     };
-    incremental::mark_complete(&built.fp_dir, &unit.name, &fp, &unit, "2.3.0").expect("the marker is writable");
+    incremental::mark_complete(&built.fp_dir, &unit.name, &stale).expect("the marker is writable");
     write(&built.source, "fun main() { println(\"edited\") }");
     rewind_mtime_for(&built, &unit.name);
 
@@ -399,10 +403,10 @@ fn a_check_marker_does_not_make_the_build_look_current() {
     let built = BuiltUnit::new();
     let unit = check_unit(&built);
 
-    let Decision::NeedsRebuild(fp) = check_outputless(&unit, &built) else {
+    let Decision::NeedsRebuild(stale) = check_outputless(&unit, &built) else {
         panic!("the first check has no marker to read");
     };
-    incremental::mark_complete(&built.fp_dir, &unit.name, &fp, &unit, "2.3.0").expect("the marker is writable");
+    incremental::mark_complete(&built.fp_dir, &unit.name, &stale).expect("the marker is writable");
 
     assert!(
         fingerprint::load(&built.fp_dir, "main").is_none(),
@@ -420,4 +424,27 @@ fn a_check_marker_does_not_make_the_build_look_current() {
 /// the fixture's own unit; this takes the name because a check unit has another.
 fn rewind_mtime_for(built: &BuiltUnit, unit_name: &str) {
     fingerprint::save_mtime(&built.fp_dir, unit_name, 1, built.unit.sources.len()).expect("the marker is writable");
+}
+
+#[test]
+fn the_decision_carries_the_expanded_sources_for_the_compiler() {
+    let mut built = BuiltUnit::new();
+    let generated = built.project.join("build").join("generated").join("ksp");
+    write(&generated.join("Generated.kt"), "class Generated");
+    write(&generated.join("notes.txt"), "not a source");
+    built.unit.generated_sources = vec![generated.clone()];
+
+    let Decision::NeedsRebuild(stale) = check(&built) else {
+        panic!("the first check has no marker to read");
+    };
+
+    assert!(
+        stale.sources.contains(&built.source) && stale.sources.contains(&generated.join("Generated.kt")),
+        "the compiler is handed this list instead of walking the generated directories a          second time, so it has to hold what the unit would have expanded to: {:?}",
+        stale.sources
+    );
+    assert!(
+        !stale.sources.contains(&generated.join("notes.txt")),
+        "only Kotlin and Java files are sources, which is what keeps the fingerprint's          view and the compiler's the same list"
+    );
 }

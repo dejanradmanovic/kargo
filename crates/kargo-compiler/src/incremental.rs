@@ -9,7 +9,7 @@
 //! Fingerprint data lives in `.kargo/fingerprints/<target>/<profile>/` so it
 //! does not pollute the `build/` output directory.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::fingerprint::{self, Fingerprint};
 use crate::unit::CompilationUnit;
@@ -19,21 +19,56 @@ use crate::unit::CompilationUnit;
 pub enum Decision {
     /// Inputs haven't changed; skip compilation.
     UpToDate,
-    /// Inputs have changed; recompile. The new fingerprint should be saved after success.
-    NeedsRebuild(Fingerprint),
+    /// Inputs have changed; recompile. [`mark_complete`] saves what it carries
+    /// once the compile succeeds.
+    NeedsRebuild(Stale),
+}
+
+/// A unit that has to be built, and the markers to write once it has been.
+///
+/// The values are the ones the decision was reached from, carried rather than
+/// recomputed: [`mark_complete`] would otherwise stat every source file and
+/// hash the settings a second time, moments after the check did.
+///
+/// Carrying them is also the more conservative answer. A source file touched
+/// *during* the compile is recorded as it was before it, so the next build
+/// sees something newer than the marker and rebuilds; recomputing afterwards
+/// would record the newer time and skip it.
+#[derive(Debug)]
+pub struct Stale {
+    /// The fingerprint of the inputs as they were when this was decided.
+    pub fingerprint: Fingerprint,
+    /// The unit's sources, expanded once to reach this decision and handed on
+    /// so the compiler does not walk the generated directories again.
+    pub sources: Vec<PathBuf>,
+    mtime: u64,
+    source_count: usize,
+    settings: String,
 }
 
 /// Check whether a compilation unit needs to be rebuilt.
 ///
 /// `fp_dir` is the fingerprint storage directory
 /// (typically `.kargo/fingerprints/<target>/<profile>/`).
+///
+/// Three tiers decide it, cheapest first. The stored mtime marker is read
+/// before anything is computed, because its absence is the answer on a first
+/// build and stating every source to discover that is a full pass over the
+/// tree. If it is there, the unit's newest mtime, its source count and its
+/// [`settings_hash`](crate::fingerprint::settings_hash) are compared against
+/// it: the count catches a deleted file, which lowers no mtime, and the
+/// settings catch what no source mtime can -- a Kotlin upgrade, edited
+/// compiler arguments, or a change to the compiled output this unit sits on
+/// top of. Only a unit that fails that comparison is hashed in full.
 pub fn check(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> Decision {
     // If output directory doesn't exist or is empty, definitely rebuild.
     // The directory may have been re-created (e.g. by BuildContext) after
     // a clean, so an empty dir must also trigger a rebuild.
     if !unit.output_dir.is_dir() || dir_is_empty(&unit.output_dir) {
-        let fp = fingerprint::compute(unit, kotlin_version);
-        return Decision::NeedsRebuild(fp);
+        let sources = unit.all_sources();
+        let markers = markers(unit, kotlin_version, &sources);
+        let fingerprint = fingerprint::compute_over(unit, &sources, kotlin_version);
+        return Decision::NeedsRebuild(markers.into_stale(fingerprint, sources));
     }
 
     compare(unit, fp_dir, kotlin_version)
@@ -50,73 +85,87 @@ pub fn check(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> Dec
 /// build had populated would look current before its first check.
 ///
 /// So the markers under `fp_dir` are the only evidence here, and their absence
-/// is what makes the first run happen (kargo#198).
+/// is what makes the first run happen.
 pub fn check_without_output(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> Decision {
     compare(unit, fp_dir, kotlin_version)
 }
 
-/// Compare the unit against the markers a previous successful run left.
 fn compare(unit: &CompilationUnit, fp_dir: &Path, kotlin_version: &str) -> Decision {
-    // Fast path: mtime + source count + settings comparison.
-    //
-    // Removing a file doesn't increase max mtime, so we also check that the
-    // number of source files hasn't changed. And `max_mtime` looks only at
-    // sources — not Kargo.toml, not the toolchain — so a change to the
-    // settings (compiler args, Kotlin version) leaves every mtime where it was.
-    // Comparing the settings hash is what stops that being read as up-to-date.
-    // It is also the only tier that notices a change to compiled output the
-    // unit sits on top of: the test unit's own sources and mtimes say nothing
-    // about the main classes it compiles against (kargo#216).
-    let current_mtime = fingerprint::max_mtime(unit);
-    let current_count = unit.sources.len();
-    let current_settings = fingerprint::settings_hash(unit, kotlin_version);
+    let sources = unit.all_sources();
+
     if let Some((stored_mtime, stored_count)) = fingerprint::load_mtime(fp_dir, &unit.name) {
-        let count_matches = stored_count == 0 || current_count == stored_count;
+        let current = markers(unit, kotlin_version, &sources);
+        let count_matches = stored_count == 0 || current.source_count == stored_count;
         let settings_match =
-            fingerprint::load_settings(fp_dir, &unit.name).is_some_and(|stored| stored == current_settings);
-        if current_mtime <= stored_mtime
+            fingerprint::load_settings(fp_dir, &unit.name).is_some_and(|stored| stored == current.settings);
+        if current.mtime <= stored_mtime
             && count_matches
             && settings_match
             && fingerprint::load(fp_dir, &unit.name).is_some()
         {
             return Decision::UpToDate;
         }
+
+        return slow_path(unit, fp_dir, kotlin_version, sources, current);
     }
 
-    // Slow path: full content-based fingerprint
-    let current = fingerprint::compute(unit, kotlin_version);
+    let current = markers(unit, kotlin_version, &sources);
+    slow_path(unit, fp_dir, kotlin_version, sources, current)
+}
+
+fn slow_path(
+    unit: &CompilationUnit,
+    fp_dir: &Path,
+    kotlin_version: &str,
+    sources: Vec<PathBuf>,
+    current: Markers,
+) -> Decision {
+    let fingerprint = fingerprint::compute_over(unit, &sources, kotlin_version);
 
     match fingerprint::load(fp_dir, &unit.name) {
-        Some(stored) if stored == current => {
-            // Content hasn't actually changed (e.g. file was touched but not
-            // modified), so re-prime both markers and let the next build take
-            // the fast path. A unit built before the settings marker existed
-            // gets one written here.
-            let _ = fingerprint::save_mtime(fp_dir, &unit.name, current_mtime, current_count);
-            let _ = fingerprint::save_settings(fp_dir, &unit.name, &current_settings);
+        Some(stored) if stored == fingerprint => {
+            // Touched but not modified: re-primed so the next build takes
+            // the fast path.
+            let _ = fingerprint::save_mtime(fp_dir, &unit.name, current.mtime, current.source_count);
+            let _ = fingerprint::save_settings(fp_dir, &unit.name, &current.settings);
             Decision::UpToDate
         }
-        _ => Decision::NeedsRebuild(current),
+        _ => Decision::NeedsRebuild(current.into_stale(fingerprint, sources)),
+    }
+}
+
+struct Markers {
+    mtime: u64,
+    source_count: usize,
+    settings: String,
+}
+
+impl Markers {
+    fn into_stale(self, fingerprint: Fingerprint, sources: Vec<PathBuf>) -> Stale {
+        Stale {
+            fingerprint,
+            sources,
+            mtime: self.mtime,
+            source_count: self.source_count,
+            settings: self.settings,
+        }
+    }
+}
+
+fn markers(unit: &CompilationUnit, kotlin_version: &str, sources: &[PathBuf]) -> Markers {
+    Markers {
+        mtime: fingerprint::max_mtime_of(sources),
+        source_count: unit.sources.len(),
+        settings: fingerprint::settings_hash(unit, kotlin_version),
     }
 }
 
 /// Save the fingerprint, mtime, and settings markers after a successful
 /// compilation.
-///
-/// Takes `kotlin_version` for the same reason [`check`] does: it is an input to
-/// the build that lives outside the unit, and the settings marker the fast path
-/// reads has to record it.
-pub fn mark_complete(
-    fp_dir: &Path,
-    unit_name: &str,
-    fp: &Fingerprint,
-    unit: &CompilationUnit,
-    kotlin_version: &str,
-) -> miette::Result<()> {
-    fingerprint::save(fp_dir, unit_name, fp)?;
-    let mtime = fingerprint::max_mtime(unit);
-    fingerprint::save_mtime(fp_dir, unit_name, mtime, unit.sources.len())?;
-    fingerprint::save_settings(fp_dir, unit_name, &fingerprint::settings_hash(unit, kotlin_version))?;
+pub fn mark_complete(fp_dir: &Path, unit_name: &str, stale: &Stale) -> miette::Result<()> {
+    fingerprint::save(fp_dir, unit_name, &stale.fingerprint)?;
+    fingerprint::save_mtime(fp_dir, unit_name, stale.mtime, stale.source_count)?;
+    fingerprint::save_settings(fp_dir, unit_name, &stale.settings)?;
     Ok(())
 }
 

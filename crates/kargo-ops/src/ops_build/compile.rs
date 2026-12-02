@@ -51,7 +51,7 @@ struct Done {
 ///
 /// `kargo check` type-checks this same unit under a different name, so the two
 /// commands cannot disagree about the sources, the classpath or the compiler
-/// plugins a project needs (kargo#180).
+/// plugins a project needs.
 pub(crate) fn assemble_unit(phase: Phase<'_>) -> CompilationUnit {
     let ctx = phase.ctx;
     let mut compile_classpath = ctx.classpath.compile_jars.clone();
@@ -100,12 +100,12 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
     let kotlin_version = ctx.preflight.toolchain.version.to_string();
     let fp_dir = fingerprint::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name);
 
-    let fingerprint = match incremental::check(unit, &fp_dir, &kotlin_version) {
+    let stale = match incremental::check(unit, &fp_dir, &kotlin_version) {
         Decision::UpToDate => {
             ui::detail("main: up-to-date (skipped)");
             // Only under `-v`, because that is the only time a compile that
             // *did* run would have printed them. A skip has to look like the
-            // run it stands in for (kargo#209).
+            // run it stands in for.
             if phase.opts.verbose {
                 print_diagnostics(&diagnostics::load(&fp_dir, "main").unwrap_or_default());
             }
@@ -114,17 +114,17 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
                 incremental: false,
             });
         }
-        Decision::NeedsRebuild(fp) => fp,
+        Decision::NeedsRebuild(stale) => stale,
     };
 
     let build_cache = crate::build_cache(&ctx.config);
-    if build_cache.restore(&fingerprint, &ctx.classes_dir)? {
+    if build_cache.restore(&stale.fingerprint, &ctx.classes_dir)? {
         ui::detail("main: restored from cache");
         // The restored classes are not the ones the incremental state
         // describes, and nothing in that state can notice: the next build
         // would compile a delta on top of another build's output.
         buildtools::state::discard(&restore_invalidates(ctx, unit))?;
-        incremental::mark_complete(&fp_dir, "main", &fingerprint, unit, &kotlin_version)?;
+        incremental::mark_complete(&fp_dir, "main", &stale)?;
         // No record is written: nothing compiled, so there are no diagnostics
         // to keep. `diagnostics::load` checks the fingerprint it was saved
         // against, so an older one cannot be mistaken for this build's.
@@ -134,10 +134,10 @@ fn compile_if_stale(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<
         });
     }
 
-    let invoked = invoke_compiler(phase, unit)?;
-    incremental::mark_complete(&fp_dir, "main", &fingerprint, unit, &kotlin_version)?;
-    diagnostics::save(&fp_dir, "main", &fingerprint, &invoked.output.diagnostics)?;
-    let _ = build_cache.put(&fingerprint, &ctx.classes_dir);
+    let invoked = invoke_compiler(phase, unit, &stale.sources)?;
+    diagnostics::save(&fp_dir, "main", &stale.fingerprint, &invoked.output.diagnostics)?;
+    let _ = build_cache.put(&stale.fingerprint, &ctx.classes_dir);
+    incremental::mark_complete(&fp_dir, "main", &stale)?;
     Ok(Done {
         compiled: true,
         incremental: invoked.incremental,
@@ -154,9 +154,9 @@ struct Invoked {
 ///
 /// The compile is the longest stretch of a build with nothing on the stream, so
 /// [`progress`] names it while it runs.
-fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<Invoked> {
+fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit, sources: &[PathBuf]) -> miette::Result<Invoked> {
     let ctx = phase.ctx;
-    let (output, incremental) = match compile_incrementally(phase, unit)? {
+    let (output, incremental) = match compile_incrementally(phase, unit, sources)? {
         Some(output) => (output, true),
         None => {
             let compiler = dispatch::resolve(dispatch::Request {
@@ -167,7 +167,7 @@ fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<I
                 daemon: phase.daemon.cloned(),
             });
             let output = progress::during(phase, &progress_message("Compiling", unit), || {
-                compiler.compile(unit, &ctx.env)
+                compiler.compile(unit, sources, &ctx.env)
             })?;
             (output, false)
         }
@@ -199,6 +199,7 @@ fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit) -> miette::Result<I
 fn compile_incrementally(
     phase: Phase<'_>,
     unit: &CompilationUnit,
+    sources: &[PathBuf],
 ) -> miette::Result<Option<kargo_compiler::unit::CompilationOutput>> {
     let ctx = phase.ctx;
     let Some(toolchain) = phase.buildtools else {
@@ -207,6 +208,7 @@ fn compile_incrementally(
 
     let job = buildtools::Job {
         unit,
+        sources,
         java_target: &ctx.preflight.java_target,
         project_dir: &ctx.project_dir,
         profile: &ctx.profile_name,
@@ -241,10 +243,12 @@ fn compiled_or_fallback(outcome: buildtools::Outcome) -> Option<kargo_compiler::
 /// The incremental state a cache restore invalidates.
 ///
 /// The same path the backend compiles against, asked of the same function, so
-/// a restore cannot leave state behind by discarding somewhere else.
+/// a restore cannot leave state behind by discarding somewhere else. Only the
+/// path is wanted, so there are no sources to name.
 fn restore_invalidates(ctx: &crate::BuildContext, unit: &CompilationUnit) -> PathBuf {
     buildtools::Job {
         unit,
+        sources: &[],
         java_target: &ctx.preflight.java_target,
         project_dir: &ctx.project_dir,
         profile: &ctx.profile_name,
@@ -387,9 +391,8 @@ mod tests {
         let fp_dir = fingerprint::storage_dir(&ctx.project_dir, "jvm", "dev");
         let kotlin_version = ctx.preflight.toolchain.version.to_string();
         write(&ctx.classes_dir.join("Marker.class"), "");
-        if let Decision::NeedsRebuild(fp) = incremental::check(&unit, &fp_dir, &kotlin_version) {
-            incremental::mark_complete(&fp_dir, "main", &fp, &unit, &kotlin_version)
-                .expect("the fingerprint directory is writable");
+        if let Decision::NeedsRebuild(stale) = incremental::check(&unit, &fp_dir, &kotlin_version) {
+            incremental::mark_complete(&fp_dir, "main", &stale).expect("the fingerprint directory is writable");
         }
 
         // No compiler exists under the temp dir, so reaching one would fail.

@@ -17,6 +17,11 @@ use crate::fingerprint::Fingerprint;
 
 const SIZE_FILE: &str = ".kargo-cache-size";
 
+/// Written last by [`BuildCache::put`], so its presence is what tells a
+/// finished entry from one an interrupted build left half-copied. Its
+/// contents are the timestamp eviction orders by.
+const MARKER_FILE: &str = ".kargo-cache-marker";
+
 /// The limit when `[cache] max-size` names none: 10GB, as
 /// `docs/src/reference/config.md` states.
 const DEFAULT_MAX_BYTES: u64 = 10 * 1024 * 1024 * 1024;
@@ -25,6 +30,7 @@ const DEFAULT_MAX_BYTES: u64 = 10 * 1024 * 1024 * 1024;
 pub struct BuildCache {
     root: PathBuf,
     max_bytes: u64,
+    writes: bool,
 }
 
 impl BuildCache {
@@ -42,29 +48,65 @@ impl BuildCache {
             }),
             None => DEFAULT_MAX_BYTES,
         };
-        Self { root, max_bytes }
+        Self {
+            root,
+            max_bytes,
+            writes: true,
+        }
+    }
+
+    /// Whether a build stores its output here, from `[cache] write`.
+    ///
+    /// Off, `put` does nothing and the cache is read-only. The write side is
+    /// the expensive half -- a full copy of the output tree per compile, and a
+    /// second copy of it on disk -- and its only reader is a build that
+    /// returns to a state the tree has already been in. A machine that does
+    /// not do that, a single-shot CI job being the clear case, pays for every
+    /// entry and reads none of them.
+    pub fn writing(mut self, writes: bool) -> Self {
+        self.writes = writes;
+        self
     }
 
     /// Check if a cached build exists for the given fingerprint.
+    ///
+    /// Only a finished entry is a hit. A directory with no marker is what an
+    /// interrupted `put` leaves behind, and restoring one would hand the build
+    /// a half-copied output tree as though it were a complete one.
     pub fn get(&self, fp: &Fingerprint) -> Option<PathBuf> {
         let entry_dir = self.entry_dir(fp);
-        if entry_dir.is_dir() {
-            let marker = entry_dir.join(".kargo-cache-marker");
-            if let Err(e) = fs::write(&marker, chrono_now()) {
-                tracing::warn!("Failed to update cache marker {}: {e}", marker.display());
-            }
-            Some(entry_dir)
-        } else {
-            None
+        if !is_complete(&entry_dir) {
+            return None;
         }
+        touch(&entry_dir);
+        Some(entry_dir)
     }
 
     /// Store build output in the cache under the fingerprint key.
     ///
-    /// Copies the contents of `classes_dir` into the cache and updates
-    /// the tracked total size incrementally.
+    /// A key that is already there is left alone. The key is a digest of every
+    /// input the output is a function of, so a finished entry under it already
+    /// holds what this would write; all it needs is its eviction timestamp
+    /// moved. That is the whole of the cache's purpose -- returning to a state
+    /// the tree has been in before -- and it used to be the case that deleted
+    /// the entry and copied the identical bytes back over it.
+    ///
+    /// Otherwise the contents of `classes_dir` are copied in, and the entry's
+    /// size is tracked from what the copy reported rather than by walking back
+    /// over the tree it just wrote.
+    ///
+    /// Does nothing at all when [`writing`](Self::writing) is off.
     pub fn put(&self, fp: &Fingerprint, classes_dir: &Path) -> miette::Result<()> {
+        if !self.writes {
+            return Ok(());
+        }
+
         let entry_dir = self.entry_dir(fp);
+
+        if is_complete(&entry_dir) {
+            touch(&entry_dir);
+            return Ok(());
+        }
 
         if entry_dir.exists() {
             let old_size = dir_size(&entry_dir);
@@ -74,28 +116,33 @@ impl BuildCache {
             self.adjust_tracked_size(-(old_size as i64));
         }
 
-        copy_dir_recursive(classes_dir, &entry_dir)?;
-
-        let marker = entry_dir.join(".kargo-cache-marker");
-        if let Err(e) = fs::write(&marker, chrono_now()) {
-            tracing::warn!("Failed to write cache marker {}: {e}", marker.display());
-        }
-
-        let new_size = dir_size(&entry_dir);
-        self.adjust_tracked_size(new_size as i64);
+        let copied = copy_dir_recursive(classes_dir, &entry_dir)?;
+        let marker_bytes = touch(&entry_dir);
+        self.adjust_tracked_size(copied.saturating_add(marker_bytes) as i64);
 
         self.evict_if_needed();
         Ok(())
     }
 
     /// Restore cached artifacts to the target output directory.
+    ///
+    /// The target is emptied first. Copying only creates and overwrites, so a
+    /// class the cached entry does not have -- one compiled from a source the
+    /// restored-to state does not contain -- would otherwise survive the
+    /// restore and go on reaching the classpath and the jar, which is a
+    /// cache-restored build differing from a clean one.
     pub fn restore(&self, fp: &Fingerprint, target_dir: &Path) -> miette::Result<bool> {
         let entry_dir = match self.get(fp) {
             Some(d) => d,
             None => return Ok(false),
         };
+        if let Err(e) = fs::remove_dir_all(target_dir) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!("Failed to clear {} before restoring: {e}", target_dir.display());
+            }
+        }
         copy_dir_recursive(&entry_dir, target_dir)?;
-        if let Err(e) = fs::remove_file(target_dir.join(".kargo-cache-marker")) {
+        if let Err(e) = fs::remove_file(target_dir.join(MARKER_FILE)) {
             tracing::warn!("Failed to remove cache marker from {}: {e}", target_dir.display());
         }
         Ok(true)
@@ -187,7 +234,7 @@ impl BuildCache {
             .flatten()
             .filter(|e| e.path().is_dir())
             .map(|e| {
-                let marker = e.path().join(".kargo-cache-marker");
+                let marker = e.path().join(MARKER_FILE);
                 let ts = fs::read_to_string(&marker)
                     .ok()
                     .and_then(|s| s.trim().parse::<u64>().ok())
@@ -214,6 +261,25 @@ impl BuildCache {
     }
 }
 
+/// Whether the entry holds a finished `put`.
+fn is_complete(entry_dir: &Path) -> bool {
+    entry_dir.is_dir() && entry_dir.join(MARKER_FILE).is_file()
+}
+
+/// Stamp the entry as used, for eviction order, and report what the marker
+/// costs so a caller tracking the cache's size can account for it.
+fn touch(entry_dir: &Path) -> u64 {
+    let marker = entry_dir.join(MARKER_FILE);
+    let stamp = chrono_now();
+    match fs::write(&marker, &stamp) {
+        Ok(()) => stamp.len() as u64,
+        Err(e) => {
+            tracing::warn!("Failed to write cache marker {}: {e}", marker.display());
+            0
+        }
+    }
+}
+
 fn chrono_now() -> String {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -221,8 +287,6 @@ fn chrono_now() -> String {
         .unwrap_or_else(|_| "0".into())
 }
 
-/// Parse a `"500MB"`-style size into bytes, or `None` for anything that is
-/// not one. A bare number is bytes.
 fn parse_size(s: &str) -> Option<u64> {
     let s = s.trim();
     let (num, unit) = if let Some(num) = s.strip_suffix("GB") {
@@ -237,22 +301,22 @@ fn parse_size(s: &str) -> Option<u64> {
     num.trim().parse::<u64>().ok()?.checked_mul(unit)
 }
 
-fn copy_dir_recursive(src: &Path, dst: &Path) -> miette::Result<()> {
+fn copy_dir_recursive(src: &Path, dst: &Path) -> miette::Result<u64> {
     fs::create_dir_all(dst).map_err(KargoError::Io)?;
     let entries = fs::read_dir(src).map_err(KargoError::Io)?;
+    let mut copied = 0u64;
     for entry in entries.flatten() {
         let path = entry.path();
         let dest = dst.join(entry.file_name());
-        if path.is_dir() {
-            copy_dir_recursive(&path, &dest)?;
+        copied = copied.saturating_add(if path.is_dir() {
+            copy_dir_recursive(&path, &dest)?
         } else {
-            fs::copy(&path, &dest).map_err(KargoError::Io)?;
-        }
+            fs::copy(&path, &dest).map_err(KargoError::Io)?
+        });
     }
-    Ok(())
+    Ok(copied)
 }
 
-/// Directory size excluding the SIZE_FILE metadata (used for cache tracking).
 fn dir_size(path: &Path) -> u64 {
     let total = util_dir_size(path);
     let size_file = path.join(SIZE_FILE);

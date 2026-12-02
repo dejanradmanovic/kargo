@@ -16,6 +16,8 @@ use sha2::{Digest, Sha256};
 
 use crate::unit::CompilationUnit;
 
+mod digest;
+
 /// A computed build fingerprint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fingerprint {
@@ -37,19 +39,26 @@ pub fn storage_dir(project_dir: &Path, target: &str, profile: &str) -> PathBuf {
 
 /// Compute a fingerprint for a compilation unit.
 pub fn compute(unit: &CompilationUnit, kotlin_version: &str) -> Fingerprint {
+    compute_over(unit, &unit.all_sources(), kotlin_version)
+}
+
+/// [`compute`], over sources the caller has already expanded.
+///
+/// `all_sources` walks every generated directory, and the incremental check
+/// needs the same list for its mtime pass, so one expansion serves both.
+pub fn compute_over(unit: &CompilationUnit, sources: &[PathBuf], kotlin_version: &str) -> Fingerprint {
     let mut hasher = Sha256::new();
 
     hash_settings(&mut hasher, unit, kotlin_version);
 
-    let mut all_sources = unit.all_sources();
-    all_sources.sort();
-    for src in &all_sources {
-        if let Ok(content) = std::fs::read(src) {
+    let mut sorted: Vec<&PathBuf> = sources.iter().collect();
+    sorted.sort();
+    for (src, digest) in sorted.iter().zip(digest::all(&sorted)) {
+        if let Some(digest) = digest {
             hasher.update(b"src:");
             hasher.update(src.to_string_lossy().as_bytes());
             hasher.update(b":");
-            let file_hash = Sha256::digest(&content);
-            hasher.update(format!("{file_hash:x}").as_bytes());
+            hasher.update(digest);
             hasher.update(b"\n");
         }
     }
@@ -72,8 +81,8 @@ pub fn compute(unit: &CompilationUnit, kotlin_version: &str) -> Fingerprint {
 /// genuinely out of date.
 ///
 /// Cheap for the ordinary unit: it reads no sources, only the unit's own
-/// settings and the names already on its classpath. A classpath *directory* is
-/// the one entry it opens — see [`classpath_entry`].
+/// settings and the names already on its classpath. A classpath *directory*
+/// is the one entry whose contents it reads.
 pub fn settings_hash(unit: &CompilationUnit, kotlin_version: &str) -> String {
     let mut hasher = Sha256::new();
     hash_settings(&mut hasher, unit, kotlin_version);
@@ -87,14 +96,14 @@ pub fn settings_hash(unit: &CompilationUnit, kotlin_version: &str) -> String {
 /// reaches the compiler, so folding resources into the compile fingerprint
 /// would recompile a whole source set to repackage a one-line config edit.
 /// Packaging compares this on its own, which is what lets a resource-only
-/// change rebuild the jar without invoking the compiler at all (kargo#217).
+/// change rebuild the jar without invoking the compiler at all.
 ///
 /// The roots are hashed by content and in sorted order, because what ends up
 /// in the jar is their contents merged into one staged directory — which root
 /// a file came from, and in what order they were discovered, does not show up
 /// there.
 pub fn resources_hash(unit: &CompilationUnit) -> String {
-    let mut digests: Vec<String> = unit.resource_dirs.iter().map(|dir| dir_digest(dir)).collect();
+    let mut digests: Vec<String> = unit.resource_dirs.iter().map(|dir| digest::tree(dir)).collect();
     digests.sort();
 
     let mut hasher = Sha256::new();
@@ -106,11 +115,6 @@ pub fn resources_hash(unit: &CompilationUnit) -> String {
     format!("{:x}", hasher.finalize())
 }
 
-/// The settings half of a fingerprint: everything but sources and processors.
-///
-/// Shared with [`compute`] so the two cannot disagree about what a setting is.
-/// The byte sequence is written in the order `compute` has always written it, so
-/// changing this would invalidate every stored fingerprint.
 fn hash_settings(hasher: &mut Sha256, unit: &CompilationUnit, kotlin_version: &str) {
     hasher.update(b"unit:");
     hasher.update(unit.name.as_bytes());
@@ -151,68 +155,18 @@ fn hash_settings(hasher: &mut Sha256, unit: &CompilationUnit, kotlin_version: &s
     }
 }
 
-/// How one classpath entry identifies itself to a fingerprint.
-///
-/// A JAR answers with its file name alone. A resolved dependency carries its
-/// version there, so the name stands in for the bytes, and hashing every JAR on
-/// the classpath would cost more than the staleness it caught.
-///
-/// A directory cannot: `build/<target>/<profile>/classes` and the
-/// `generated/*/classes` trees are written by this same build and named by a
-/// constant, so the name says nothing about what a unit compiled against. The
-/// test unit compiles against the main output *by directory*, so with the name
-/// alone an edit to main left the test unit's settings hash untouched and the
-/// stale test classes ran against the new main output — a JVM linkage error
-/// where a compile error was the answer (kargo#216).
 fn classpath_entry(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_string_lossy().to_string();
+    // A resolved JAR carries its version in its name, so the name stands in
+    // for the bytes. A directory is named by a constant this build wrote, so
+    // only its contents identify it -- the test unit compiles against
+    // `classes` by directory.
     if path.is_dir() {
-        return Some(format!("{name}:{}", dir_digest(path)));
+        return Some(format!("{name}:{}", digest::tree(path)));
     }
     Some(name)
 }
 
-/// A digest over everything a classpath directory holds: every file's path
-/// relative to the directory, paired with the hash of its bytes.
-///
-/// Contents rather than mtimes, so that restoring a unit's output from the
-/// build cache — which rewrites every file — leaves the digest where it was.
-fn dir_digest(dir: &Path) -> String {
-    let mut files = Vec::new();
-    collect_digests(dir, dir, &mut files);
-    files.sort();
-
-    let mut hasher = Sha256::new();
-    for file in &files {
-        hasher.update(file.as_bytes());
-        hasher.update(b"\n");
-    }
-    format!("{:x}", hasher.finalize())
-}
-
-/// Digest every file under `dir`, named relative to `root` and with `/`
-/// separators, so that the same output tree hashes the same whatever absolute
-/// path it sits at and whichever platform wrote it.
-fn collect_digests(root: &Path, dir: &Path, out: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_digests(root, &path, out);
-        } else if let Ok(bytes) = std::fs::read(&path) {
-            let name = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            out.push(format!("{name}:{:x}", Sha256::digest(&bytes)));
-        }
-    }
-}
-
-/// Processor JAR names — changing a processor version triggers a rebuild.
 fn hash_processor_jars(hasher: &mut Sha256, unit: &CompilationUnit) {
     let mut proc_jars: Vec<String> = unit
         .processor_jars
@@ -230,49 +184,31 @@ fn hash_processor_jars(hasher: &mut Sha256, unit: &CompilationUnit) {
 /// Compute the maximum modification time across all source files in a unit.
 /// Returns nanoseconds since the epoch, or 0 if no files have metadata.
 pub fn max_mtime(unit: &CompilationUnit) -> u64 {
-    let mut max = 0u64;
-    for src in &unit.sources {
-        if let Ok(meta) = std::fs::metadata(src) {
-            if let Ok(modified) = meta.modified() {
-                let nanos = modified
-                    .duration_since(SystemTime::UNIX_EPOCH)
-                    .map(|d| d.as_nanos() as u64)
-                    .unwrap_or(0);
-                if nanos > max {
-                    max = nanos;
-                }
-            }
-        }
-    }
-    for dir in &unit.generated_sources {
-        max = max.max(dir_max_mtime(dir));
-    }
-    max
+    max_mtime_of(&unit.all_sources())
 }
 
-fn dir_max_mtime(dir: &Path) -> u64 {
-    let mut max = 0u64;
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return 0;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            max = max.max(dir_max_mtime(&path));
-        } else if let Ok(meta) = path.metadata() {
-            if let Ok(modified) = meta.modified() {
-                let nanos = modified
-                    .duration_since(SystemTime::UNIX_EPOCH)
-                    .map(|d| d.as_nanos() as u64)
-                    .unwrap_or(0);
-                max = max.max(nanos);
-            }
-        }
-    }
-    max
+/// [`max_mtime`], over sources the caller has already expanded.
+///
+/// One stat per source, and no second walk of the generated directories the
+/// expanded list has already been through.
+///
+/// The list is the Kotlin and Java files, which is the same set [`compute`]
+/// hashes. A generated file outside it moves neither value, so the two tiers
+/// agree about what a unit is made of.
+pub fn max_mtime_of(sources: &[PathBuf]) -> u64 {
+    sources.iter().filter_map(|src| mtime_nanos(src)).max().unwrap_or(0)
 }
 
-/// Path where the mtime marker is stored for a given unit.
+fn mtime_nanos(path: &Path) -> Option<u64> {
+    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+    Some(
+        modified
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0),
+    )
+}
+
 fn mtime_path(fp_dir: &Path, unit_name: &str) -> PathBuf {
     fp_dir.join(format!("{unit_name}.mtime"))
 }

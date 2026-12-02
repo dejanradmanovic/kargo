@@ -186,6 +186,12 @@ pub struct Cache {
     /// the build cache's own 10GB limit in place.
     #[serde(default, rename = "max-size")]
     pub max_size: Option<String>,
+    /// Whether a build stores its output here. Absent means it does.
+    ///
+    /// Reading is unaffected either way: a build still restores from an entry
+    /// it finds, so turning this off costs nothing a later build can use.
+    #[serde(default)]
+    pub write: Option<bool>,
     /// A shared cache to read from, in addition to the local one.
     #[serde(default)]
     pub remote: Option<String>,

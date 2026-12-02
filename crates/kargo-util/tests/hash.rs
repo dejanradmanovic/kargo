@@ -146,3 +146,34 @@ fn checksum_in_sums_handles_a_row_with_no_name() {
         "a hash on its own names no file"
     );
 }
+
+#[test]
+fn the_digest_and_the_hex_form_of_a_file_agree() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let file = tmp.path().join("payload.bin");
+    // Larger than the 64KB read buffer, so the streaming loop runs more than
+    // one iteration.
+    std::fs::write(&file, vec![b'k'; 200_000]).unwrap();
+
+    let digest = kargo_util::hash::sha256_file_digest(&file).expect("the file is readable");
+    let hex = kargo_util::hash::sha256_file_streaming(&file).expect("the file is readable");
+
+    assert_eq!(
+        hex,
+        digest.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+        "the hex form is the digest written out, and the fingerprint relies on the two \
+         describing the same bytes"
+    );
+    assert_eq!(hex.len(), 64, "a SHA-256 is 32 bytes, so 64 hex digits");
+}
+
+#[test]
+fn hashing_a_file_that_does_not_exist_is_an_error_rather_than_a_digest() {
+    let tmp = tempfile::TempDir::new().unwrap();
+
+    assert!(
+        kargo_util::hash::sha256_file_digest(&tmp.path().join("absent")).is_err(),
+        "an unreadable source has to be distinguishable from an empty one, or the \
+         fingerprint would hash the digest of nothing"
+    );
+}
