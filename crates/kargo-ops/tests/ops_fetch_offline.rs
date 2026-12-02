@@ -35,6 +35,10 @@ async fn an_empty_cache_offline_names_what_is_missing() {
 
     let err = result.expect_err("nothing is cached and the network is off limits");
     let rendered = format!("{err:?}");
+    // miette wraps the help text, and a long store path wraps mid-path, so the
+    // comparison drops the whitespace rather than the path.
+    let flat = |text: &str| text.split_whitespace().collect::<String>();
+    let unwrapped = flat(&rendered);
 
     assert!(
         rendered.contains("logback-classic:1.5.38"),
@@ -44,7 +48,7 @@ async fn an_empty_cache_offline_names_what_is_missing() {
     // project, so asserting on `dependencies` alone would have passed while
     // the message named a directory the user cannot act on.
     assert!(
-        rendered.contains(&kargo_maven::cache::shared_store().display().to_string()),
+        unwrapped.contains(&flat(&kargo_maven::cache::shared_store().display().to_string())),
         "the machine-wide store is where a fetch would have written it: {rendered}"
     );
     assert!(
@@ -52,7 +56,7 @@ async fn an_empty_cache_offline_names_what_is_missing() {
         "and the project's own directory is still searched, so it is still named: {rendered}"
     );
     assert!(
-        !rendered.contains("proxy settings"),
+        !unwrapped.contains(&flat("proxy settings")),
         "nothing was attempted, so the connection advice is wrong: {rendered}"
     );
 }
