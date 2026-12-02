@@ -652,6 +652,168 @@ fn settings_markers_are_kept_per_unit() {
     );
 }
 
+/// A unit with one resource root holding `application.conf`.
+fn with_resources(tmp: &Path, content: &str) -> kargo_compiler::unit::CompilationUnit {
+    let root = tmp.join("src").join("main").join("resources");
+    write(&root.join("application.conf"), content);
+    let mut u = unit("main", tmp.join("out"));
+    u.resource_dirs = vec![root];
+    u
+}
+
+#[test]
+fn the_resources_hash_tracks_what_the_resource_roots_hold() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+    let before = fingerprint::resources_hash(&with_resources(tmp.path(), "port = 8080"));
+    let after = fingerprint::resources_hash(&with_resources(tmp.path(), "port = 9090"));
+
+    assert_ne!(
+        before, after,
+        "the jar step compares this, so a resource edit it cannot see is a resource edit \
+         that never reaches the jar"
+    );
+}
+
+#[test]
+fn the_resources_hash_covers_a_nested_resource() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let root = tmp.path().join("resources");
+    let nested = root.join("i18n").join("messages.properties");
+    write(&nested, "greeting=hello");
+    let mut u = unit("main", tmp.path().join("out"));
+    u.resource_dirs = vec![root];
+
+    let before = fingerprint::resources_hash(&u);
+    write(&nested, "greeting=hi");
+    let after = fingerprint::resources_hash(&u);
+
+    assert_ne!(
+        before, after,
+        "resources are packaged with their directory structure, so a nested one counts too"
+    );
+}
+
+#[test]
+fn the_resources_hash_ignores_the_order_of_the_roots() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let one = tmp.path().join("common");
+    let other = tmp.path().join("jvm");
+    write(&one.join("a.properties"), "a");
+    write(&other.join("b.properties"), "b");
+    let mut u = unit("main", tmp.path().join("out"));
+
+    u.resource_dirs = vec![one.clone(), other.clone()];
+    let discovered = fingerprint::resources_hash(&u);
+    u.resource_dirs = vec![other, one];
+
+    assert_eq!(
+        discovered,
+        fingerprint::resources_hash(&u),
+        "the roots are copied into one staged directory, where the order they were \
+         discovered in does not survive"
+    );
+}
+
+#[test]
+fn the_resources_hash_notices_a_resource_that_is_gone() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let u = with_resources(tmp.path(), "port = 8080");
+
+    let before = fingerprint::resources_hash(&u);
+    std::fs::remove_file(
+        tmp.path()
+            .join("src")
+            .join("main")
+            .join("resources")
+            .join("application.conf"),
+    )
+    .expect("the temp file is removable");
+    let after = fingerprint::resources_hash(&u);
+
+    assert_ne!(
+        before, after,
+        "a deleted resource has to repackage too, or the jar keeps shipping it"
+    );
+}
+
+#[test]
+fn the_compile_fingerprint_ignores_resources() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let source = tmp.path().join("Main.kt");
+    write(&source, "fun main() {}");
+    let mut u = with_resources(tmp.path(), "port = 8080");
+    u.sources = vec![source];
+
+    let before = fingerprint::compute(&u, "2.3.0");
+    write(
+        &tmp.path()
+            .join("src")
+            .join("main")
+            .join("resources")
+            .join("application.conf"),
+        "port = 9090",
+    );
+    let after = fingerprint::compute(&u, "2.3.0");
+
+    assert_eq!(
+        before, after,
+        "nothing under a resource root reaches the compiler, so folding resources into \
+         this would recompile a whole source set to repackage one config line"
+    );
+}
+
+#[test]
+fn the_resources_hash_round_trips_through_its_marker() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    let hash = "e".repeat(64);
+
+    fingerprint::save_resources(tmp.path(), "main", &hash).expect("the marker is writable");
+
+    assert_eq!(fingerprint::load_resources(tmp.path(), "main"), Some(hash));
+}
+
+#[test]
+fn load_resources_without_a_marker_is_none() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+    assert_eq!(
+        fingerprint::load_resources(tmp.path(), "main"),
+        None,
+        "a build that has never packaged counts as stale, which packages once"
+    );
+}
+
+#[test]
+fn the_resources_marker_is_kept_apart_from_the_settings_one() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+
+    fingerprint::save_settings(tmp.path(), "main", "aaa").expect("writable");
+    fingerprint::save_resources(tmp.path(), "main", "bbb").expect("writable");
+
+    assert_eq!(fingerprint::load_settings(tmp.path(), "main").as_deref(), Some("aaa"));
+    assert_eq!(
+        fingerprint::load_resources(tmp.path(), "main").as_deref(),
+        Some("bbb"),
+        "the compile decision and the packaging decision are independent, so their \
+         markers cannot share a file"
+    );
+}
+
+#[test]
+fn save_resources_reports_a_marker_it_cannot_write() {
+    let tmp = tempfile::tempdir().expect("a temp dir is available");
+    std::fs::create_dir_all(tmp.path().join("main.resources")).expect("the temp dir is writable");
+
+    let err = fingerprint::save_resources(tmp.path(), "main", "abc")
+        .expect_err("a directory cannot be overwritten with a file");
+
+    assert!(
+        err.to_string().contains("resources marker"),
+        "the message names which marker failed to write: {err}"
+    );
+}
+
 #[test]
 fn the_fingerprint_path_is_named_after_the_unit() {
     let fp_dir = Path::new("/fp");

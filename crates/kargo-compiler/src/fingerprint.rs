@@ -81,6 +81,31 @@ pub fn settings_hash(unit: &CompilationUnit, kotlin_version: &str) -> String {
     format!("{:x}", hasher.finalize())
 }
 
+/// Hash of the resource files that go into a unit's jar beside its classes.
+///
+/// Deliberately not part of [`compute`]: nothing under a resource directory
+/// reaches the compiler, so folding resources into the compile fingerprint
+/// would recompile a whole source set to repackage a one-line config edit.
+/// Packaging compares this on its own, which is what lets a resource-only
+/// change rebuild the jar without invoking the compiler at all (kargo#217).
+///
+/// The roots are hashed by content and in sorted order, because what ends up
+/// in the jar is their contents merged into one staged directory — which root
+/// a file came from, and in what order they were discovered, does not show up
+/// there.
+pub fn resources_hash(unit: &CompilationUnit) -> String {
+    let mut digests: Vec<String> = unit.resource_dirs.iter().map(|dir| dir_digest(dir)).collect();
+    digests.sort();
+
+    let mut hasher = Sha256::new();
+    for digest in &digests {
+        hasher.update(b"res:");
+        hasher.update(digest.as_bytes());
+        hasher.update(b"\n");
+    }
+    format!("{:x}", hasher.finalize())
+}
+
 /// The settings half of a fingerprint: everything but sources and processors.
 ///
 /// Shared with [`compute`] so the two cannot disagree about what a setting is.
@@ -282,12 +307,37 @@ pub fn save_mtime(fp_dir: &Path, unit_name: &str, mtime: u64, source_count: usiz
     })
 }
 
-/// Path where the settings hash is stored for a given unit.
+/// Path where one of a unit's named hash markers is stored.
 ///
-/// A file of its own rather than another field in the mtime marker, so that a
+/// A file per kind rather than more fields in the mtime marker, so that a
 /// marker written by an older Kargo keeps parsing.
-fn settings_path(fp_dir: &Path, unit_name: &str) -> PathBuf {
-    fp_dir.join(format!("{unit_name}.settings"))
+fn marker_path(fp_dir: &Path, unit_name: &str, kind: &str) -> PathBuf {
+    fp_dir.join(format!("{unit_name}.{kind}"))
+}
+
+/// Load one of a unit's hash markers.
+///
+/// `None` when nothing wrote it — a unit built before the marker existed, or a
+/// cleaned `.kargo/`. Every caller reads that as "may be stale", which costs
+/// one redundant build rather than trusting a hash nobody stored.
+fn load_marker(fp_dir: &Path, unit_name: &str, kind: &str) -> Option<String> {
+    let content = std::fs::read_to_string(marker_path(fp_dir, unit_name, kind)).ok()?;
+    let trimmed = content.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
+/// Save one of a unit's hash markers, creating the directory it belongs in.
+fn save_marker(fp_dir: &Path, unit_name: &str, kind: &str, hash: &str) -> miette::Result<()> {
+    let path = marker_path(fp_dir, unit_name, kind);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(kargo_util::errors::KargoError::Io)?;
+    }
+    std::fs::write(&path, hash).map_err(|e| {
+        kargo_util::errors::KargoError::Fs {
+            message: format!("Failed to write {kind} marker: {e}"),
+        }
+        .into()
+    })
 }
 
 /// Load the settings hash stored after the last successful compilation.
@@ -295,23 +345,22 @@ fn settings_path(fp_dir: &Path, unit_name: &str) -> PathBuf {
 /// `None` for a unit built before this marker existed, which sends
 /// [`incremental::check`](crate::incremental::check) down the slow path once.
 pub fn load_settings(fp_dir: &Path, unit_name: &str) -> Option<String> {
-    let content = std::fs::read_to_string(settings_path(fp_dir, unit_name)).ok()?;
-    let trimmed = content.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_string())
+    load_marker(fp_dir, unit_name, "settings")
 }
 
 /// Save the settings hash after a successful compilation.
 pub fn save_settings(fp_dir: &Path, unit_name: &str, hash: &str) -> miette::Result<()> {
-    let path = settings_path(fp_dir, unit_name);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(kargo_util::errors::KargoError::Io)?;
-    }
-    std::fs::write(&path, hash).map_err(|e| {
-        kargo_util::errors::KargoError::Fs {
-            message: format!("Failed to write settings marker: {e}"),
-        }
-        .into()
-    })
+    save_marker(fp_dir, unit_name, "settings", hash)
+}
+
+/// Load the resources hash the unit's jar was last packaged from.
+pub fn load_resources(fp_dir: &Path, unit_name: &str) -> Option<String> {
+    load_marker(fp_dir, unit_name, "resources")
+}
+
+/// Save the resources hash a jar was just packaged from.
+pub fn save_resources(fp_dir: &Path, unit_name: &str, hash: &str) -> miette::Result<()> {
+    save_marker(fp_dir, unit_name, "resources", hash)
 }
 
 /// Path where a fingerprint is stored for a given unit.
