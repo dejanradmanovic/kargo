@@ -69,8 +69,10 @@ build/
     └── dev/
 ```
 
-Fingerprints used for incremental builds live in `.kargo/fingerprints/` — not
-under `build/`, so they survive a partial clean. `kargo clean` removes both.
+What incremental builds need lives under `.kargo/` — fingerprints in
+`fingerprints/`, the compiler's own caches in `incremental/` — so that `build/`
+holds output alone. `kargo clean` removes both, and a variant clean removes that
+variant's share of them.
 
 ```bash
 kargo clean                      # everything
@@ -117,7 +119,7 @@ src/
 | `Kargo.lock` | Applications yes, libraries usually not | [Why](../guide/dependencies.md#should-you-commit-the-lockfile). |
 | `.kargo.env` | **Never** | Secrets. `kargo new` gitignores it for you. |
 | `build/` | No | Generated. |
-| `.kargo/` | No | Fingerprints and local state. |
+| `.kargo/` | No | Fingerprints, incremental state, cached dependencies. |
 
 The generated `.gitignore` already covers the last three.
 

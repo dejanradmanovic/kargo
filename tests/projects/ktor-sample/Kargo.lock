@@ -305,7 +305,7 @@ scope = "compile"
 [[package.dependencies]]
 name = "kotlin-reflect"
 group = "org.jetbrains.kotlin"
-version = "2.3.0"
+version = "2.4.21"
 
 [[package.dependencies]]
 name = "ktor-websockets-jvm"
@@ -896,14 +896,16 @@ dependencies = []
 name = "annotations"
 group = "org.jetbrains"
 version = "23.0.0"
+checksum = "7b0f19724082cbfcbc66e5abea2b9bc92cf08a1ea11e191933ed43801eb3cd05"
+source = "https://repo.maven.apache.org/maven2"
 scope = "compile"
 dependencies = []
 
 [[package]]
 name = "kotlin-reflect"
 group = "org.jetbrains.kotlin"
-version = "2.3.0"
-checksum = "714df4be819545ff4de1f36aa2183e0dea94b4c8cdf7ca29e9c89919baf36362"
+version = "2.4.21"
+checksum = "7c9e8bda3cafa85b65692065acd22578b2843292b4e4baa8361bdc9175746e88"
 source = "https://repo.maven.apache.org/maven2"
 scope = "compile"
 dependencies = []
@@ -911,8 +913,8 @@ dependencies = []
 [[package]]
 name = "kotlin-stdlib"
 group = "org.jetbrains.kotlin"
-version = "2.3.0"
-checksum = "887587c91713250ad52fe14ad9166d042c33835049890e9437f355ffc5a195b1"
+version = "2.4.21"
+checksum = "bd8250210584cb659847dce9cda660f8e9906e5def7fbebcea93dc6dcb6a88a3"
 source = "https://repo.maven.apache.org/maven2"
 scope = "compile"
 dependencies = []
@@ -937,7 +939,7 @@ scope = "compile"
 [[package.dependencies]]
 name = "kotlin-stdlib"
 group = "org.jetbrains.kotlin"
-version = "2.3.0"
+version = "2.4.21"
 
 [[package.dependencies]]
 name = "annotations"

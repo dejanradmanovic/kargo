@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use kargo_compiler::build_cache::BuildCache;
 use kargo_compiler::daemon;
+use kargo_core::project::Metadata;
 use kargo_util::fs::dir_size;
 use kargo_util::ui;
 
@@ -72,22 +73,30 @@ fn stats_lines(cache_root: &Path, project_dir: Option<&Path>, daemons: &[String]
         return lines;
     };
 
-    let kargo_dir = project_dir.join(".kargo");
-    let fp_dir = kargo_dir.join("fingerprints");
-    let deps_dir = kargo_dir.join("dependencies");
+    let present: Vec<Metadata> = Metadata::ALL
+        .into_iter()
+        .filter(|kind| kind.path(project_dir).is_dir())
+        .collect();
+    if present.is_empty() {
+        return lines;
+    }
 
-    if fp_dir.is_dir() || deps_dir.is_dir() {
-        lines.push(String::new());
-        lines.push("Project metadata (.kargo/):".to_string());
-    }
-    if deps_dir.is_dir() {
-        lines.push(format!("  Dependencies: {}", format_size(dir_size(&deps_dir))));
-    }
-    if fp_dir.is_dir() {
-        lines.push(format!("  Fingerprints: {}", format_size(dir_size(&fp_dir))));
-    }
+    lines.push(String::new());
+    lines.push("Project metadata (.kargo/):".to_string());
+    lines.extend(present.into_iter().map(|kind| {
+        let size = format_size(dir_size(&kind.path(project_dir)));
+        format!("  {:<14}{size}", format!("{}:", stat_label(kind)))
+    }));
 
     lines
+}
+
+fn stat_label(kind: Metadata) -> &'static str {
+    match kind {
+        Metadata::Dependencies => "Dependencies",
+        Metadata::Fingerprints => "Fingerprints",
+        Metadata::Incremental => "Incremental",
+    }
 }
 
 // One description per removal, in the order they happened.
@@ -99,16 +108,13 @@ fn clean_at(cache_root: &Path, project_dir: Option<&Path>) -> miette::Result<Vec
     let Some(project_dir) = project_dir else {
         return Ok(removed);
     };
-    let kargo_dir = project_dir.join(".kargo");
 
-    for (subdir, label) in [
-        ("dependencies", "cached dependencies"),
-        ("fingerprints", "compiler metadata"),
-    ] {
-        let path = kargo_dir.join(subdir);
+    for kind in Metadata::ALL {
+        let path = kind.path(project_dir);
         if !path.is_dir() {
             continue;
         }
+        let label = clean_label(kind);
         let freed = dir_size(&path);
         if let Err(e) = std::fs::remove_dir_all(&path) {
             tracing::warn!("Failed to remove {} directory {}: {e}", label, path.display());
@@ -119,6 +125,14 @@ fn clean_at(cache_root: &Path, project_dir: Option<&Path>) -> miette::Result<Vec
     }
 
     Ok(removed)
+}
+
+fn clean_label(kind: Metadata) -> &'static str {
+    match kind {
+        Metadata::Dependencies => "cached dependencies",
+        Metadata::Fingerprints => "compiler metadata",
+        Metadata::Incremental => "incremental state",
+    }
 }
 
 /// Stop the compiler daemons Kargo started.
@@ -304,11 +318,20 @@ mod tests {
         std::fs::write(path, bytes).expect("the temp file is writable");
     }
 
-    /// A project with `.kargo/dependencies` and `.kargo/fingerprints` populated.
+    /// A project with every kind of `.kargo/` metadata populated.
     fn project_with_metadata(root: &Path) -> PathBuf {
         let kargo_dir = root.join(".kargo");
         write(&kargo_dir.join("dependencies").join("lib.jar"), &[7u8; 2048]);
         write(&kargo_dir.join("fingerprints").join("ap.mtime"), b"1");
+        write(
+            &kargo_dir
+                .join("incremental")
+                .join("jvm")
+                .join("dev")
+                .join("main")
+                .join("caches"),
+            &[3u8; 4096],
+        );
         root.to_path_buf()
     }
 
@@ -369,6 +392,28 @@ mod tests {
             "the dependency cache size has to be reported: {report}"
         );
         assert!(report.contains("Fingerprints: "), "got: {report}");
+        assert!(
+            report.contains("Incremental:  4.0 KB"),
+            "the incremental state outweighs the fingerprints by orders of magnitude: {report}"
+        );
+    }
+
+    /// Every project is in this state after a `kargo clean` that predates the
+    /// state being reclaimed, and it is where both the missing section and the
+    /// missing removal hid.
+    #[test]
+    fn stats_lines_reports_a_project_holding_only_incremental_state() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let state = tmp.path().join(".kargo").join("incremental").join("jvm").join("dev");
+        write(&state.join("main").join("caches"), &[1u8; 1024]);
+
+        let report = stats_lines(&tmp.path().join("build-cache"), Some(tmp.path()), &[]).join("\n");
+
+        assert!(
+            report.contains("Project metadata (.kargo/):"),
+            "a section gated on the other two kinds claims the project holds nothing: {report}"
+        );
+        assert!(report.contains("Incremental:  1.0 KB"), "got: {report}");
     }
 
     #[test]
@@ -407,6 +452,14 @@ mod tests {
             "the freed amount is what makes the line worth printing: {report}"
         );
         assert!(report.contains("compiler metadata"), "got: {report}");
+        assert!(
+            !project.join(".kargo").join("incremental").exists(),
+            "no other command reclaims the incremental state, so leaving it leaves it forever"
+        );
+        assert!(
+            report.contains("incremental state (4.0 KB freed)"),
+            "the largest of the three has to be accounted for: {report}"
+        );
     }
 
     #[test]

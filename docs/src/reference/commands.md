@@ -178,8 +178,11 @@ Type-checks without producing artifacts.
 kargo clean [--variant <target>/<profile>]
 ```
 
-With no flag, removes `build/` and `.kargo/fingerprints/`. With `--variant`,
-removes only that directory — for example `--variant jvm/dev`.
+With no flag, removes `build/` along with the metadata describing it,
+`.kargo/fingerprints/` and `.kargo/incremental/`. With `--variant`, removes that
+variant's output and incremental state only — for example `--variant jvm/dev`.
+Downloaded dependencies under `.kargo/dependencies/` are a cache and survive
+either; [`kargo cache clean`](#kargo-cache) owns them.
 
 ## kargo watch
 
@@ -358,8 +361,8 @@ kargo toolchain install 2.4.21 --jdk --android
 > 🟢 Implemented.
 
 ```bash
-kargo cache stats         # size, entry count, hit rate
-kargo cache clean         # clear the local build cache
+kargo cache stats         # size and entry count, plus the project's .kargo/
+kargo cache clean         # clear the local build cache and the project's .kargo/
 kargo cache push          # push outputs to the remote cache (⚪ no transport yet)
 kargo cache stop-daemon   # stop the Kotlin compile daemon
 ```

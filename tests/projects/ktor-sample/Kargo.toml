@@ -2,7 +2,7 @@
 name = "ktor-sample"
 group = "com.example"
 version = "0.1.0"
-kotlin = "2.3.0"
+kotlin = "2.4.21"
 description = "A Ktor HTTP service: REST routes, JSON content negotiation, status pages, and tests against the real module"
 license = "MIT"
 main-class = "com.example.ApplicationKt"
