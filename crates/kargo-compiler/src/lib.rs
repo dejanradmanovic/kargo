@@ -9,6 +9,7 @@ pub mod buildconfig;
 pub mod buildtools;
 pub mod classpath;
 pub mod compose;
+pub mod daemon;
 pub mod diagnostics;
 pub mod dispatch;
 pub mod env;

@@ -9,6 +9,7 @@
 // false-positive `unused_assignments` lint in generated code.
 #![allow(unused_assignments)]
 
+pub mod daemon;
 pub mod errors;
 pub mod fs;
 pub mod hash;

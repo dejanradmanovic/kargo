@@ -31,7 +31,15 @@ const KOTLIN_GROUP: &str = "org.jetbrains.kotlin";
 const API_ARTIFACT: &str = "kotlin-build-tools-api";
 
 /// Artifacts without which there is no backend at all.
-const REQUIRED_ARTIFACTS: [&str; 2] = ["kotlin-build-tools-impl", "kotlin-compiler-embeddable"];
+const REQUIRED_ARTIFACTS: [&str; 3] = [
+    "kotlin-build-tools-impl",
+    "kotlin-compiler-embeddable",
+    // The daemon execution policy reaches for `DaemonReportingTargets` here.
+    // Without it a compile in the shim's own JVM is fine and one in a daemon
+    // fails at class load, so the backend would run and never warm
+    // (kargo#219).
+    "kotlin-daemon-client",
+];
 
 /// Artifacts the implementation loads that not every Kotlin version publishes.
 ///
@@ -77,6 +85,8 @@ pub struct Request<'a> {
     pub kotlin_home: &'a Path,
     /// The JDK that builds the shim and runs it.
     pub jdk_home: &'a Path,
+    /// The daemon to compile in, or `None` for the shim's own JVM.
+    pub daemon: Option<super::Daemon>,
 }
 
 /// Every artifact the backend has provisioned for one Kotlin version, as the
@@ -125,6 +135,7 @@ pub async fn ensure(request: Request<'_>) -> miette::Result<Toolchain> {
         // classloader the API builds for itself.
         launcher: vec![shim, jars.api, jars.stdlib],
         implementation: jars.implementation,
+        daemon: request.daemon,
     })
 }
 
@@ -277,6 +288,7 @@ mod tests {
             kotlin_version: version,
             kotlin_home,
             jdk_home: kotlin_home,
+            daemon: None,
         }
     }
 

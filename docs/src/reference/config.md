@@ -51,6 +51,7 @@ style = "official"
 | `jobs` | integer | CPU count | Parallel compilation jobs. |
 | `default-target` | string | none | Target used when a project declares several and you pass no `--target`. |
 | `compiler-backend` | `"cli"` \| `"build-tools"` | `"build-tools"` | How the compiler is invoked. `build-tools` compiles incrementally; `cli` spawns `kotlinc`. |
+| `daemon` | bool | `true` | Reuse a long-lived compiler process between builds. |
 
 Lower `jobs` on a machine where builds compete with other work; raise it on a
 dedicated builder.

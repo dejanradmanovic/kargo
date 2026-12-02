@@ -44,6 +44,10 @@ struct Session<'a> {
     filter: Option<&'a str>,
     /// The global config, for the job count and the build cache's location.
     config: kargo_core::config::Global,
+    /// The daemon the test unit compiles in. `kargo test` compiles twice --
+    /// the main sources and then the tests -- so without this it paid
+    /// compiler startup twice in one command (kargo#219).
+    daemon: Option<kargo_compiler::daemon::Daemon>,
 }
 
 impl Session<'_> {
@@ -82,6 +86,15 @@ pub async fn test(project_dir: &Path, target: Option<&str>, filter: Option<&str>
         build.classpath = kargo_compiler::classpath::assemble(project_dir, &build.lockfile);
     }
 
+    let config = crate::ops_setup::load_config();
+    let daemon = config.build.daemon_allowed().then(|| {
+        kargo_compiler::daemon::Daemon::for_identity(&kargo_compiler::daemon::Identity {
+            kotlin_version: &build.preflight.toolchain.version.to_string(),
+            jdk_home: &build.preflight.jdk.home,
+            jvm_args: &[],
+        })
+    });
+
     let test_classes_dir = build.build_dir.join("test-classes");
     std::fs::create_dir_all(&test_classes_dir).map_err(KargoError::Io)?;
 
@@ -91,7 +104,8 @@ pub async fn test(project_dir: &Path, target: Option<&str>, filter: Option<&str>
         test_classes_dir,
         junit_standalone: junit::ensure_junit_platform(project_dir, &build.manifest, &build.lockfile).await?,
         filter,
-        config: crate::ops_setup::load_config(),
+        config,
+        daemon,
     };
 
     let unit = compile::assemble_unit(&session, sources);
@@ -236,6 +250,7 @@ mod tests {
                 junit_standalone: None,
                 filter: None,
                 config: kargo_core::config::Global::default(),
+                daemon: None,
             }
         }
     }

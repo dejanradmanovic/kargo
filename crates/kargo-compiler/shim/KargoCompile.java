@@ -29,6 +29,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.jetbrains.kotlin.buildtools.api.CompilationResult;
+import org.jetbrains.kotlin.buildtools.api.ExecutionPolicy;
 import org.jetbrains.kotlin.buildtools.api.KotlinLogger;
 import org.jetbrains.kotlin.buildtools.api.KotlinToolchains;
 import org.jetbrains.kotlin.buildtools.api.SourcesChanges;
@@ -74,10 +75,48 @@ public final class KargoCompile {
         DiagnosticLogger logger = new DiagnosticLogger();
         CompilationResult result;
         try (KotlinToolchains.BuildSession session = toolchains.createBuildSession()) {
-            result = session.executeOperation(builder.build(), toolchains.createInProcessExecutionPolicy(), logger);
+            result = session.executeOperation(builder.build(), executionPolicy(spec, toolchains), logger);
         }
 
         return result == CompilationResult.COMPILATION_SUCCESS ? 0 : EXIT_COMPILATION_ERROR;
+    }
+
+    /// Where the compiler runs: a reused daemon, or this JVM.
+    ///
+    /// The daemon is a separate long-lived JVM, so the compiler it holds stays
+    /// JIT-warm between builds -- which is most of what a second build costs
+    /// when the work itself is one file. In-process is the fallback, and what
+    /// a one-shot build wants: there is nothing to reuse a daemon for, and
+    /// starting one leaves a JVM behind.
+    ///
+    /// Kargo owns the run directory rather than taking the default, so the
+    /// daemon it starts is the daemon it can find again: a run directory per
+    /// compiler version is also the invalidation rule, since a daemon holds
+    /// one compiler and cannot serve another.
+    private static ExecutionPolicy executionPolicy(Map<String, List<String>> spec, KotlinToolchains toolchains) {
+        List<String> runDir = spec.get("daemon-run-dir");
+        if (runDir == null || runDir.isEmpty()) {
+            return toolchains.createInProcessExecutionPolicy();
+        }
+
+        ExecutionPolicy.WithDaemon.Builder daemon = toolchains.daemonExecutionPolicyBuilder();
+        daemon.set(ExecutionPolicy.WithDaemon.DAEMON_RUN_DIR_PATH, Paths.get(runDir.get(0)));
+        daemon.set(ExecutionPolicy.WithDaemon.LOGS_PATH, Paths.get(runDir.get(0)).resolve("logs"));
+        // Bounded, because nothing prunes them and a daemon outlives many
+        // builds.
+        daemon.set(ExecutionPolicy.WithDaemon.LOGS_FILE_SIZE_LIMIT, 1024L * 1024L);
+        daemon.set(ExecutionPolicy.WithDaemon.LOGS_FILE_COUNT_LIMIT, 3);
+
+        List<String> idle = spec.get("daemon-idle-millis");
+        if (idle != null && !idle.isEmpty()) {
+            daemon.set(ExecutionPolicy.WithDaemon.SHUTDOWN_DELAY_MILLIS, Long.parseLong(idle.get(0)));
+        }
+
+        List<String> jvmArgs = spec.get("daemon-jvm-arg");
+        if (jvmArgs != null && !jvmArgs.isEmpty()) {
+            daemon.set(ExecutionPolicy.WithDaemon.JVM_ARGUMENTS, jvmArgs);
+        }
+        return daemon.build();
     }
 
     /// Incremental compilation against the state in `work`.

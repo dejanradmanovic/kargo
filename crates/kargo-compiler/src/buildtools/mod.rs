@@ -10,8 +10,9 @@
 //!
 //! The API is Java, so the pieces are: [`provision`] fetches its jars,
 //! [`shim`] builds the JVM entry point that calls it, [`spec`] describes one
-//! compilation to that shim, and [`state`] owns the caches it keeps between
-//! builds. This module runs them.
+//! compilation to that shim, [`state`] owns the caches it keeps between
+//! builds, and [`crate::daemon`] the JVM it compiles in. This module runs
+//! them.
 //!
 //! The default, and `[build] compiler-backend = "cli"` opts out. Anything that
 //! stops the backend running is reported as [`Outcome::Unavailable`] so the
@@ -30,6 +31,7 @@ use kargo_util::errors::KargoError;
 use crate::env::BuildEnv;
 use crate::unit::{CompilationOutput, CompilationUnit};
 
+pub use crate::daemon::Daemon;
 pub use provision::provisioned_jars;
 
 /// Exit code the shim uses for "the backend could not run".
@@ -45,6 +47,8 @@ pub struct Toolchain {
     /// The jars the shim loads the API's implementation from. Kept apart from
     /// `launcher` because the API loads them into a classloader of its own.
     implementation: Vec<PathBuf>,
+    /// The daemon to compile in, or `None` to compile in the shim's own JVM.
+    daemon: Option<Daemon>,
 }
 
 /// One compilation, as the backend needs it described.
@@ -102,10 +106,11 @@ impl Toolchain {
         let settings = crate::fingerprint::settings_hash(job.unit, job.kotlin_version);
         let work_dir = state::prepare(&job.state_dir(), &settings, output_dir)?;
 
-        // The same arguments `kotlinc` would be given, minus the sources: the
-        // API takes those as a list of its own, and the backend must not see a
-        // different argument list than the CLI path would have used.
-        let args = crate::kotlinc::build_args(job.unit, &[], job.java_target, output_dir);
+        // The same arguments `kotlinc` would be given, minus the sources and
+        // the destination: the API takes both as parameters of its own, and
+        // warns that `-d` becomes an error in Kotlin 2.5. Everything else has
+        // to match what the CLI path would have used.
+        let args = without_destination(&crate::kotlinc::build_args(job.unit, &[], job.java_target, output_dir));
 
         let spec_file = spec::Spec {
             implementation: &self.implementation,
@@ -117,6 +122,7 @@ impl Toolchain {
             project_dir: job.project_dir,
             build_dir: env.build_dir(),
             args: &args,
+            daemon: self.daemon.as_ref(),
         }
         .write(&env.build_dir().join(format!("bta-{}-spec.txt", job.unit.name)))?;
 
@@ -135,17 +141,22 @@ impl Toolchain {
             cmd = cmd.env(key, value);
         }
 
-        let output = cmd.exec().map_err(|e| KargoError::ProcessSpawn {
+        // To a file rather than a pipe: the shim may leave a compiler daemon
+        // behind, and a daemon that inherited Kargo's pipes holds them for its
+        // whole life -- which is how the first build to start one hung instead
+        // of finishing (kargo#219).
+        let log = spec_file.with_extension("log");
+        let logged = cmd.exec_logging_to(&log).map_err(|e| KargoError::ProcessSpawn {
             program: "java".to_string(),
             message: e.to_string(),
         })?;
 
         Ok(classify(
             &Completed {
-                code: output.status.code(),
-                success: output.status.success(),
-                stdout: &String::from_utf8_lossy(&output.stdout),
-                stderr: &String::from_utf8_lossy(&output.stderr),
+                code: logged.status.code(),
+                success: logged.status.success(),
+                stdout: &logged.output,
+                stderr: "",
             },
             output_dir,
         ))
@@ -160,6 +171,27 @@ impl Toolchain {
             spec_file.to_string_lossy().to_string(),
         ]
     }
+}
+
+/// Drop `-d <dir>` from a `kotlinc` argument list.
+///
+/// The API carries the destination as a parameter and rejects the flag: today
+/// with a warning, from Kotlin 2.5 with an error.
+fn without_destination(args: &[String]) -> Vec<String> {
+    let mut kept = Vec::with_capacity(args.len());
+    let mut skip_value = false;
+    for arg in args {
+        if skip_value {
+            skip_value = false;
+            continue;
+        }
+        if arg == "-d" {
+            skip_value = true;
+            continue;
+        }
+        kept.push(arg.clone());
+    }
+    kept
 }
 
 /// What the shim's process left behind, which is all [`classify`] needs of it.
@@ -221,6 +253,7 @@ mod tests {
             java,
             launcher: vec![PathBuf::from("shim"), PathBuf::from("api.jar")],
             implementation: vec![PathBuf::from("impl.jar")],
+            daemon: None,
         }
     }
 
@@ -327,6 +360,37 @@ mod tests {
                 .ends_with(Path::new("jvm").join("dev").join("main")),
             "the path is target, profile and unit: {}",
             job("dev").state_dir().display()
+        );
+    }
+
+    #[test]
+    fn the_destination_flag_is_left_off_the_api_arguments() {
+        let args = [
+            "-d".to_string(),
+            "/out".to_string(),
+            "-jvm-target".to_string(),
+            "21".to_string(),
+        ];
+
+        assert_eq!(
+            without_destination(&args),
+            vec!["-jvm-target".to_string(), "21".to_string()],
+            "the API takes the destination as a parameter and makes the flag an error in 2.5"
+        );
+    }
+
+    #[test]
+    fn an_argument_list_with_no_destination_is_untouched() {
+        let args = [
+            "-jvm-target".to_string(),
+            "21".to_string(),
+            "-Xjsr305=strict".to_string(),
+        ];
+
+        assert_eq!(
+            without_destination(&args),
+            args.to_vec(),
+            "nothing else may be dropped: the two backends have to see the same arguments"
         );
     }
 

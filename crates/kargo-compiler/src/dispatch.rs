@@ -29,21 +29,38 @@ pub trait TargetCompiler {
     fn compiler_binary(&self, toolchain: &ToolchainPaths) -> PathBuf;
 }
 
+/// What a compiler is resolved for.
+pub struct Request {
+    /// The target being compiled, which decides the backend.
+    pub target: KotlinTarget,
+    /// The Kotlin distribution to compile with.
+    pub toolchain: ToolchainPaths,
+    /// The JDK the compiler runs on.
+    pub jdk_home: PathBuf,
+    /// The `-jvm-target` value.
+    pub java_target: String,
+    /// The daemon to compile in, or `None` for a fresh JVM per build.
+    pub daemon: Option<crate::daemon::Daemon>,
+}
+
 /// The [`TargetCompiler`] backend for a given target.
-pub fn resolve(
-    target: KotlinTarget,
-    toolchain: ToolchainPaths,
-    jdk_home: PathBuf,
-    java_target: String,
-) -> Box<dyn TargetCompiler> {
-    match target {
+pub fn resolve(request: Request) -> Box<dyn TargetCompiler> {
+    match request.target {
         KotlinTarget::Jvm | KotlinTarget::Android => {
-            let c = crate::kotlinc::JvmCompiler::new(target, toolchain, jdk_home, java_target);
-            Box::new(c)
+            let mut compiler = crate::kotlinc::JvmCompiler::new(
+                request.target,
+                request.toolchain,
+                request.jdk_home,
+                request.java_target,
+            );
+            if let Some(daemon) = request.daemon {
+                compiler = compiler.with_daemon(daemon);
+            }
+            Box::new(compiler)
         }
-        KotlinTarget::Js => Box::new(crate::kotlinc_js::JsCompiler::new(target)),
-        _ if target.is_native() => Box::new(crate::kotlinc_native::NativeCompiler::new(target)),
-        _ => Box::new(UnsupportedCompiler(target)),
+        KotlinTarget::Js => Box::new(crate::kotlinc_js::JsCompiler::new(request.target)),
+        _ if request.target.is_native() => Box::new(crate::kotlinc_native::NativeCompiler::new(request.target)),
+        _ => Box::new(UnsupportedCompiler(request.target)),
     }
 }
 

@@ -1,16 +1,16 @@
 //! Operation: manage the build cache, compiler metadata, and Kotlin daemon.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use kargo_compiler::build_cache::BuildCache;
-use kargo_util::errors::KargoError;
+use kargo_compiler::daemon;
 use kargo_util::fs::dir_size;
 use kargo_util::ui;
 
 /// Print cache statistics.
 pub fn stats() -> miette::Result<()> {
     let cwd = std::env::current_dir().ok();
-    for line in stats_lines(&cache_root(), cwd.as_deref()) {
+    for line in stats_lines(&cache_root(), cwd.as_deref(), &daemon::running()) {
         ui::data(&line);
     }
     Ok(())
@@ -36,7 +36,7 @@ fn cache_root() -> std::path::PathBuf {
 ///
 /// `project_dir` is optional because the command is legal outside a project,
 /// where there is no `.kargo/` to report on.
-fn stats_lines(cache_root: &Path, project_dir: Option<&Path>) -> Vec<String> {
+fn stats_lines(cache_root: &Path, project_dir: Option<&Path>, daemons: &[String]) -> Vec<String> {
     let cache = BuildCache::new(cache_root.to_path_buf(), None);
 
     let artifacts = kargo_maven::cache::shared_store();
@@ -49,6 +49,15 @@ fn stats_lines(cache_root: &Path, project_dir: Option<&Path>) -> Vec<String> {
         format!("Artifact cache: {}", artifacts.display()),
         format!("  Size:    {}", format_size(dir_size(&artifacts))),
     ];
+
+    lines.push(String::new());
+    match daemons {
+        [] => lines.push("Compiler daemon: not running".to_string()),
+        running => {
+            lines.push("Compiler daemon:".to_string());
+            lines.extend(running.iter().map(|d| format!("  {d}")));
+        }
+    }
 
     let Some(project_dir) = project_dir else {
         return lines;
@@ -105,37 +114,86 @@ fn clean_at(cache_root: &Path, project_dir: Option<&Path>) -> miette::Result<Vec
     Ok(removed)
 }
 
-/// Stop the Kotlin compiler daemon (if any).
+/// Stop the compiler daemons Kargo started.
+///
+/// Addressed to the run directories under the Kargo home rather than to the
+/// daemon's default location, because those are the ones Kargo owns: before
+/// kargo#219 this looked for a `kotlin-daemon-client` launcher that the
+/// distribution does not ship, so it reported "not running" on every machine,
+/// whatever was running.
 pub async fn stop_daemon() -> miette::Result<()> {
-    let cwd = std::env::current_dir().map_err(KargoError::Io)?;
-    let preflight = crate::ops_setup::preflight(&cwd).await;
-
-    let kotlinc = match preflight {
-        Ok(ref pf) => pf.toolchain.kotlinc.clone(),
-        // Outside a project, or with a project whose toolchain will not
-        // resolve, any installed toolchain will do: the daemon is global.
-        Err(_) => {
-            any_installed_kotlinc(&kargo_util::dirs_path().join("toolchains")).ok_or_else(|| KargoError::Toolchain {
-                message: "no Kotlin toolchain found, so no daemon could be running".into(),
-            })?
-        }
-    };
-
-    let daemon_client = daemon_client_beside(&kotlinc);
-    if daemon_client.is_file() {
-        let cmd =
-            kargo_util::process::CommandBuilder::new(daemon_client.to_string_lossy().to_string()).arg("--shutdown");
-        match cmd.exec() {
-            Ok(output) if output.status.success() => {
-                ui::status_success("Stopped", "Kotlin daemon");
-                return Ok(());
-            }
-            _ => {}
-        }
+    let live = daemon::live();
+    if live.is_empty() {
+        ui::status_info("Daemon", "not running");
+        return Ok(());
     }
 
-    ui::status_info("Daemon", "not running (or already stopped)");
+    let Some(tools) = daemon_tools().await else {
+        // Nothing to run the client with. The daemons are still named, since
+        // "something is running and I cannot stop it" is the useful answer.
+        ui::status_warn("Daemon", "no Kotlin toolchain and JDK to stop it with");
+        for description in daemon::running() {
+            ui::detail(&description);
+        }
+        return Ok(());
+    };
+
+    for run_dir in live {
+        stop_one(&tools, &run_dir);
+    }
     Ok(())
+}
+
+/// A toolchain and a JDK to run the daemon client with.
+///
+/// Any installed pair will do: a stop connects to whatever is listening in the
+/// run directory, so this is about having a `java` and the client jar at all.
+async fn daemon_tools() -> Option<(PathBuf, PathBuf)> {
+    let cwd = std::env::current_dir().ok()?;
+    if let Ok(preflight) = crate::ops_setup::preflight(&cwd).await {
+        return Some((preflight.toolchain.home, preflight.jdk.home));
+    }
+
+    let kotlinc = any_installed_kotlinc(&kargo_util::dirs_path().join("toolchains"))?;
+    // `<home>/bin/kotlinc`, so the distribution is two levels up.
+    let kotlin_home = kotlinc.parent()?.parent()?.to_path_buf();
+    let jdk = kargo_toolchain::sdk::discover_jdk(None)?;
+    Some((kotlin_home, jdk.home))
+}
+
+fn stop_one(tools: &(PathBuf, PathBuf), run_dir: &Path) {
+    let (kotlin_home, jdk_home) = tools;
+    let stopped = daemon::Daemon::at(run_dir.to_path_buf());
+    let invocation = daemon::client::Invocation {
+        kotlin_home,
+        jdk_home,
+        daemon: &stopped,
+    };
+
+    let mut cmd = kargo_util::process::CommandBuilder::new(invocation.java().to_string_lossy().to_string());
+    for arg in invocation.stop_args() {
+        cmd = cmd.arg(arg);
+    }
+
+    // The client exits 0 whether or not it found anything, so what it said is
+    // the only thing that knows.
+    match cmd.exec() {
+        Ok(output) => {
+            let said = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            if daemon::client::stopped(&said) {
+                ui::status_success("Stopped", &daemon::describe(run_dir));
+            } else {
+                ui::status_info("Daemon", "not running");
+            }
+            // Either way the run files describe a daemon that is gone.
+            daemon::client::forget_stale(run_dir);
+        }
+        Err(e) => ui::status_warn("Daemon", &format!("could not be stopped: {e}")),
+    }
 }
 
 /// The first `kotlinc` launcher under a toolchains directory, if any.
@@ -146,23 +204,6 @@ fn any_installed_kotlinc(toolchains_dir: &Path) -> Option<std::path::PathBuf> {
         .flatten()
         .map(|entry| kargo_toolchain::discovery::launcher(&entry.path(), "kotlinc"))
         .find(|bin| bin.is_file())
-}
-
-/// The daemon client beside a `kotlinc`.
-///
-/// It follows the same launcher convention, so it needs the same `.bat` on
-/// Windows -- spawning works without the suffix there, but the `is_file()`
-/// guard on the bare name does not.
-fn daemon_client_beside(kotlinc: &Path) -> std::path::PathBuf {
-    kotlinc.with_file_name(daemon_client_name())
-}
-
-fn daemon_client_name() -> &'static str {
-    if cfg!(windows) {
-        "kotlin-daemon-client.bat"
-    } else {
-        "kotlin-daemon-client"
-    }
 }
 
 fn format_size(bytes: u64) -> String {
@@ -215,12 +256,12 @@ mod tests {
     fn stats_lines_reports_an_empty_cache_without_a_project_section() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
 
-        let lines = stats_lines(&tmp.path().join("build-cache"), None);
+        let lines = stats_lines(&tmp.path().join("build-cache"), None, &[]);
 
         assert_eq!(
             lines.len(),
-            6,
-            "the build cache's path, entries and size, then the artifact cache's path and size: {lines:?}"
+            8,
+            "the build cache's path, entries and size, the artifact cache's path and size, then              whether a daemon is running: {lines:?}"
         );
         assert!(lines[1].contains("Entries: 0"), "got: {lines:?}");
         assert!(lines[2].contains("0 B"), "got: {lines:?}");
@@ -232,7 +273,7 @@ mod tests {
     fn stats_lines_reports_the_artifact_cache() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
 
-        let report = stats_lines(&tmp.path().join("build-cache"), None).join("\n");
+        let report = stats_lines(&tmp.path().join("build-cache"), None, &[]).join("\n");
 
         assert!(report.contains("Artifact cache:"), "got: {report}");
         assert!(
@@ -246,7 +287,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let project = project_with_metadata(tmp.path());
 
-        let report = stats_lines(&tmp.path().join("build-cache"), Some(&project)).join("\n");
+        let report = stats_lines(&tmp.path().join("build-cache"), Some(&project), &[]).join("\n");
 
         assert!(report.contains("Project metadata (.kargo/):"), "got: {report}");
         assert!(
@@ -260,12 +301,12 @@ mod tests {
     fn stats_lines_omits_the_project_section_when_nothing_is_cached() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
 
-        let lines = stats_lines(&tmp.path().join("build-cache"), Some(tmp.path()));
+        let lines = stats_lines(&tmp.path().join("build-cache"), Some(tmp.path()), &[]);
 
         assert_eq!(
             lines.len(),
-            6,
-            "a project that has never been built adds nothing to the two caches that are always reported: {lines:?}"
+            8,
+            "a project that has never been built adds nothing to the two caches and the daemon              line that are always reported: {lines:?}"
         );
     }
 
@@ -336,16 +377,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_daemon_client_follows_the_platform_launcher_convention() {
-        let name = daemon_client_name();
-        assert_eq!(
-            name.ends_with(".bat"),
-            cfg!(windows),
-            "the Kotlin distribution ships `.bat` launchers on Windows only, got `{name}`"
-        );
-    }
-
     /// A toolchain directory holding a `kotlinc` launcher under both names, so
     /// the fixture works on either platform.
     fn fake_toolchain(root: &Path, name: &str) -> PathBuf {
@@ -411,18 +442,27 @@ mod tests {
     }
 
     #[test]
-    fn the_daemon_client_sits_beside_kotlinc() {
-        let client = daemon_client_beside(Path::new("/toolchains/kotlin-2.3.0/bin/kotlinc"));
+    fn the_stats_say_when_no_daemon_is_running() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
 
-        assert_eq!(
-            client.parent(),
-            Some(Path::new("/toolchains/kotlin-2.3.0/bin")),
-            "it ships in the same bin directory"
+        let lines = stats_lines(&tmp.path().join("cache"), None, &[]);
+
+        assert!(
+            lines.contains(&"Compiler daemon: not running".to_string()),
+            "kargo#219: a daemon nothing reports on is one nobody knows to stop: {lines:?}"
         );
-        assert_eq!(
-            client.file_name().map(|n| n.to_string_lossy().to_string()),
-            Some(daemon_client_name().to_string()),
-            "and carries the platform's launcher suffix"
+    }
+
+    #[test]
+    fn the_stats_name_every_daemon_that_is_running() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let running = ["Kotlin 2.4.21, JDK at /jdks/25".to_string()];
+
+        let lines = stats_lines(&tmp.path().join("cache"), None, &running);
+
+        assert!(
+            lines.iter().any(|line| line.contains("2.4.21")),
+            "which compiler it holds is what decides whether it is the one you want: {lines:?}"
         );
     }
 }

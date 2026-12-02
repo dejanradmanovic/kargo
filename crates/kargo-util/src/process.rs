@@ -1,12 +1,22 @@
 //! Process spawning: a small builder over `std::process::Command`.
 
 use std::collections::HashMap;
+use std::fs::File;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, ExitStatus, Output, Stdio};
 
 use tokio::process::Child;
 
 use crate::errors::KargoError;
+
+/// What a command run by [`CommandBuilder::exec_logging_to`] left behind.
+pub struct Logged {
+    /// How the child exited.
+    pub status: ExitStatus,
+    /// Everything it wrote, both streams interleaved as the file received
+    /// them.
+    pub output: String,
+}
 
 /// Builder for constructing and executing external processes.
 ///
@@ -62,6 +72,73 @@ impl CommandBuilder {
         self.command().output().map_err(KargoError::from)
     }
 
+    /// Execute the command with its output going to `log`, and read it back.
+    ///
+    /// For a program that may leave a process behind: the child's streams are
+    /// a file rather than a pipe, so a grandchild that outlives it cannot hold
+    /// Kargo open.
+    ///
+    /// [`exec`](Self::exec) waits for end-of-file on the pipes it creates, not
+    /// merely for the child to exit, and a compiler daemon inherits those
+    /// handles and keeps them for as long as it lives -- fifteen minutes by
+    /// default. The first build to start one never returned (kargo#219).
+    ///
+    /// `log` is replaced if it exists, and left behind afterwards: a daemon
+    /// holds its handle, so removing it is not the caller's to do.
+    pub fn exec_logging_to(&self, log: &Path) -> Result<Logged, KargoError> {
+        if let Some(parent) = log.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let out = File::create(log)?;
+        let err = out.try_clone()?;
+
+        let mut command = self.command();
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(out))
+            .stderr(Stdio::from(err));
+        // Non-inheriting for the same reason the daemon's own spawn is: this
+        // child may itself start a daemon, and a handle of Kargo's that
+        // reaches it is one the daemon keeps.
+        let status = spawn_without_inheriting_stdio(&mut command)?.wait()?;
+
+        Ok(Logged {
+            status,
+            output: std::fs::read_to_string(log).unwrap_or_default(),
+        })
+    }
+
+    /// Start the command detached, with its output going to `log`.
+    ///
+    /// For a process meant to outlive this one, such as a compiler daemon:
+    /// neither waited for nor killed, holding none of Kargo's streams, and in
+    /// a session of its own.
+    ///
+    /// All three matter. A daemon on Kargo's pipes keeps whatever reads them
+    /// waiting for end-of-file long after Kargo has exited -- a shell that
+    /// pipes `kargo build` into anything hangs for as long as the daemon lives
+    /// -- and a daemon in Kargo's process group takes a Ctrl-C meant for the
+    /// build (kargo#219).
+    pub fn start_logging_to(&self, log: &Path) -> Result<(), KargoError> {
+        if let Some(parent) = log.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let out = File::create(log)?;
+        let err = out.try_clone()?;
+
+        let mut command = self.command();
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(out))
+            .stderr(Stdio::from(err));
+        detach(&mut command);
+        // The handle it must not inherit is Kargo's stdout: a daemon holding
+        // the shell's pipe leaves `kargo build | grep` waiting for the
+        // daemon's whole life.
+        spawn_without_inheriting_stdio(&mut command)?;
+        Ok(())
+    }
+
     /// Start the command on Kargo's own streams, without waiting for it.
     ///
     /// The child writes straight to the terminal and reads the real stdin, so
@@ -87,7 +164,77 @@ impl CommandBuilder {
             .spawn()
             .map_err(KargoError::from)
     }
+}
 
+/// Spawn with Kargo's own standard handles marked non-inheritable.
+///
+/// Windows hands a child *every* inheritable handle, not only the three the
+/// spawn names. So a daemon inherits the pipe Kargo's own stdout is -- and
+/// holds it open for its whole life, which leaves `kargo build | grep`
+/// waiting for end-of-file long after the build has finished (kargo#219).
+///
+/// The flag comes off for the length of the spawn and goes straight back on,
+/// because Kargo's own output still has to reach that pipe.
+#[cfg(windows)]
+fn spawn_without_inheriting_stdio(command: &mut Command) -> std::io::Result<std::process::Child> {
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+    use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+
+    let standard = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE];
+    for which in standard {
+        // SAFETY: both calls take a handle this process owns and no memory.
+        // A failure means the handle is not one that can be inherited anyway,
+        // which is the state being asked for.
+        unsafe {
+            let handle = GetStdHandle(which);
+            SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+        }
+    }
+
+    let spawned = command.spawn();
+
+    for which in standard {
+        // SAFETY: as above.
+        unsafe {
+            let handle = GetStdHandle(which);
+            SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        }
+    }
+
+    spawned
+}
+
+/// Elsewhere a child inherits only what the spawn names, so there is nothing
+/// to take away.
+#[cfg(not(windows))]
+fn spawn_without_inheriting_stdio(command: &mut Command) -> std::io::Result<std::process::Child> {
+    command.spawn()
+}
+
+/// Put the child outside Kargo's console and process group.
+#[cfg(windows)]
+fn detach(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+
+    /// No console of its own, and none of Kargo's.
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    /// Its own group, so a Ctrl-C to the build does not reach it.
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+    command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+}
+
+/// Put the child in a process group of its own, for the reasons the Windows
+/// implementation above gives. Its streams are already a file, so the group is
+/// all that is left to separate.
+#[cfg(unix)]
+fn detach(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+
+    command.process_group(0);
+}
+
+impl CommandBuilder {
     fn command(&self) -> Command {
         let mut cmd = Command::new(&self.program);
         cmd.args(&self.args);

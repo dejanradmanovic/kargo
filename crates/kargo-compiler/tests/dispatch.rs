@@ -22,7 +22,13 @@ fn toolchain() -> ToolchainPaths {
 }
 
 fn resolve(target: KotlinTarget) -> Box<dyn kargo_compiler::dispatch::TargetCompiler> {
-    dispatch::resolve(target, toolchain(), PathBuf::from("/jdk/21"), "21".to_string())
+    dispatch::resolve(dispatch::Request {
+        target,
+        toolchain: toolchain(),
+        jdk_home: PathBuf::from("/jdk/21"),
+        java_target: "21".to_string(),
+        daemon: None,
+    })
 }
 
 fn env() -> BuildEnv {

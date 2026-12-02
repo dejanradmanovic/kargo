@@ -722,6 +722,7 @@ name = \"demo\"
                 cache: &self.cache,
                 opts: &self.opts,
                 buildtools: None,
+                daemon: None,
             }
         }
     }

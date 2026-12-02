@@ -10,6 +10,7 @@
 //! falls back to `kotlinc` and still produces the same output, only slower.
 
 use kargo_compiler::buildtools;
+use kargo_compiler::daemon::{self, Daemon};
 use kargo_core::config::CompilerBackend;
 use kargo_core::target::KotlinTarget;
 use kargo_toolchain::version::KotlinVersion;
@@ -22,6 +23,24 @@ use kargo_util::ui;
 /// the two have no common surface worth a second shim. The API is experimental
 /// in Kotlin itself, so this floor is expected to move.
 const MINIMUM_KOTLIN: (u64, u64) = (2, 4);
+
+/// The daemon this build may compile in, or `None` for a fresh JVM.
+///
+/// One decision for both backends, because the question is the same either
+/// way and the answer has to be: a build that asked for no daemon must not
+/// get one through whichever path it happens to take.
+pub(super) fn daemon(ctx: &crate::BuildContext) -> Option<Daemon> {
+    if !ctx.config.build.daemon_allowed() {
+        tracing::debug!("compiling in a fresh JVM: the daemon is turned off");
+        return None;
+    }
+
+    Some(Daemon::for_identity(&daemon::Identity {
+        kotlin_version: &ctx.preflight.toolchain.version.to_string(),
+        jdk_home: &ctx.preflight.jdk.home,
+        jvm_args: &[],
+    }))
+}
 
 /// Why this build is not a candidate for the backend, or `None` when it is.
 ///
@@ -56,6 +75,7 @@ fn not_a_candidate(backend: CompilerBackend, target: KotlinTarget, kotlin: &Kotl
 pub(super) async fn provision(
     ctx: &crate::BuildContext,
     cache: &kargo_maven::cache::LocalCache,
+    daemon: Option<Daemon>,
 ) -> Option<buildtools::Toolchain> {
     let kotlin = &ctx.preflight.toolchain.version;
     if let Some(reason) = not_a_candidate(ctx.config.build.backend(), ctx.target, kotlin) {
@@ -73,6 +93,7 @@ pub(super) async fn provision(
         kotlin_version: &ctx.preflight.toolchain.version.to_string(),
         kotlin_home: &ctx.preflight.toolchain.home,
         jdk_home: &ctx.preflight.jdk.home,
+        daemon,
     };
 
     or_fallback(buildtools::provision::ensure(request).await)
