@@ -124,9 +124,7 @@ async fn run_with_junit(session: &Session<'_>, jar: &Path, classpath: &str) -> m
     wait_for(cmd, "JUnit").await
 }
 
-/// The directories this build wrote, which are the only ones a test can be in.
-///
-/// A missing root is left out: the launcher takes one as an error.
+/// This build's own output. A missing root is left out: the launcher errors.
 fn scanned_roots(session: &Session<'_>) -> Vec<PathBuf> {
     let build = session.build;
     let generated = build.build_dir.join("generated");

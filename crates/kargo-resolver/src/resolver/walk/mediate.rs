@@ -1,7 +1,5 @@
-//! What the walk does when a coordinate is reached a second time, and which
-//! version answers a request.
-//!
-//! A child module so that it still sees `Walk`'s private fields.
+//! Repeat visits: which version answers, and how wide a scope. A child module
+//! so that it still sees `Walk`'s private fields.
 
 use kargo_maven::pom::{Dependency, Pom};
 
@@ -11,15 +9,8 @@ use super::super::broader_scope;
 use super::super::request::{Override, QueueEntry, Request};
 use super::Walk;
 
-// These artifacts ship as one release and have to resolve as one.
-// `kotlin-stdlib`, `-jdk7`, `-jdk8`, `-reflect`, `kotlin-test` and the rest are
-// built together and read each other's internals: `kotlin-reflect` 2.3.21 loads
-// a stdlib class 2.1.10 does not have. Mediating them independently therefore
-// turns a resolution decision into a `ClassNotFoundException` at startup that
-// the user has no way to attribute.
-//
-// Deliberately not `org.jetbrains.kotlinx`: coroutines and serialization are
-// released on their own schedule and must keep their own versions.
+// One release, or `kotlin-reflect` loads a stdlib class that is not there.
+// Not `org.jetbrains.kotlinx`, which is released on its own schedule.
 const KOTLIN_RELEASE_GROUP: &str = "org.jetbrains.kotlin";
 
 fn resolve_hard_pin(declared: &str) -> String {
@@ -49,9 +40,8 @@ impl Walk<'_> {
         true
     }
 
-    // A nearer path decides the version; breadth decides the scope, or an
-    // artifact a compile path needs stays off the compile classpath. The
-    // subtree widens with it.
+    // Distance decides the version, breadth the scope: an artifact a compile
+    // path needs must not stay off the compile classpath. The subtree too.
     pub(super) fn widen(&mut self, entry: &QueueEntry, key: &str) {
         let Some(node) = self.graph.find(key) else {
             return;
@@ -104,17 +94,9 @@ impl Walk<'_> {
         })
     }
 
-    // Three answers, in the precedence the body applies them:
-    //
-    // 1. The manifest. A coordinate the project declares keeps the version the
-    //    project gave it -- including a Kotlin artifact, because an explicit
-    //    declaration is the user overriding the alignment on purpose. That is
-    //    the documented way out of rule 2, and it has to keep working.
-    // 2. `package.kotlin`. Ahead of the lockfile deliberately: a pin written by
-    //    a resolution that predates the alignment recorded the split versions,
-    //    and preserving it would reproduce the crash faithfully rather than fix
-    //    it.
-    // 3. The lockfile, so an unrelated coordinate stays reproducible.
+    // The manifest, then `package.kotlin`, then the lockfile. Alignment goes
+    // ahead of the lockfile because a pin from before it recorded the split
+    // versions, and honouring that would reproduce the crash.
     fn answer(&self, dep_key: &str, group: &str, declared: &str) -> (String, Override) {
         if self.direct_keys.contains(dep_key) {
             return (declared.to_string(), Override::None);

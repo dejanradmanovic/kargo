@@ -1,10 +1,7 @@
 //! End-to-end builds of what `kargo new` scaffolds for the service templates.
 //!
-//! `cli_new` can only check offline that a template's manifest parses, so a
-//! coordinate that no longer exists would still scaffold. These resolve,
-//! compile, run each template's own tests, and start the service.
-//!
-//! Opt-in like the rest of the suite: set `KARGO_E2E=1`.
+//! `cli_new` can only check offline that a manifest parses. These resolve,
+//! compile, run each template's tests, and start the service. `KARGO_E2E=1`.
 
 #[macro_use]
 mod support;
@@ -15,8 +12,7 @@ use support::{
     appears_while_running, kargo_ok, kargo_spawn, port_is_free, read, set_java_target, stop_politely, write,
 };
 
-/// One port per test, so a service that outlives its test is not mistaken for
-/// the next one's.
+/// One port per test, so a service outliving its test is not the next one's.
 const KTOR_PORT: u16 = 18091;
 const SPRING_PORT: u16 = 18092;
 const FALLBACK_PORT: u16 = 18093;
@@ -31,9 +27,7 @@ fn scaffold(tmp: &Path, name: &str, template: &str) -> PathBuf {
     project
 }
 
-/// Start the service on `port`, wait for it to say so, and stop it.
-///
-/// The port is the needle: finding it proves the `PORT` override arrived.
+/// Start the service, wait for it to report `port`, and stop it.
 fn serves_on(project: &Path, port: u16) -> (bool, bool, String) {
     let log = project.join("run.log");
     let mut service = kargo_spawn(

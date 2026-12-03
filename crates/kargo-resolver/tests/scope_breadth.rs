@@ -1,10 +1,7 @@
-//! An artifact a compile path needs must not be left test-scoped because a
-//! nearer test path reached it first.
-//!
-//! The fixture is Spring Boot's shape: `spring-boot-starter-test` depends on
+//! A compile path's artifact must not stay test-scoped because a nearer test
+//! path reached it first. Spring Boot's shape: `starter-test` depends on
 //! `spring-core` directly, nearer than `starter-web -> starter -> spring-core`.
-//!
-//! Served entirely from wiremock, so nothing here reaches a real repository.
+//! Served from wiremock, so nothing here reaches a real repository.
 
 use kargo_core::manifest::{Manifest, RepositoryEntry};
 use kargo_maven::cache::LocalCache;
@@ -41,8 +38,7 @@ async fn serve(server: &MockServer, artifact: &str, deps: &[(&str, &str, &str)])
         .await;
 }
 
-/// `core` is reached at depth 2 through the test starter and depth 3 through the
-/// web starter, and carries a dependency so the subtree is covered too.
+/// `core` at depth 2 through the test starter, depth 3 through the web one.
 async fn repository() -> MockServer {
     let server = MockServer::start().await;
 
