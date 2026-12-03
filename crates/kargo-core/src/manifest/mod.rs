@@ -6,6 +6,8 @@
 mod catalog;
 mod validate;
 
+pub use validate::package_name_problem;
+
 pub use catalog::{CatalogConfig, CatalogLibrary, CatalogPlugin};
 
 use serde::{Deserialize, Serialize};

@@ -1,0 +1,168 @@
+[template]
+name = "ktor"
+description = "Ktor HTTP service with JSON and a test against the real module"
+
+[manifest]
+content = """
+[package]
+name = "{{project_name}}"
+group = "com.example"
+version = "0.1.0"
+kotlin = "{{kotlin_version}}"
+main-class = "com.example.ApplicationKt"
+
+[targets.jvm]
+java-target = "{{java_target}}"
+
+# Baked into the generated `BuildConfig`, so one jar runs locally and in a
+# container without a rebuild: the environment overrides these at startup.
+[build-config]
+DEFAULT_HOST = "0.0.0.0"
+DEFAULT_PORT = "8080"
+
+[dependencies]
+# Ktor publishes per platform; Kargo resolves Maven coordinates rather than
+# Gradle variants, so the JVM artifacts are named explicitly.
+ktor-server-core = "io.ktor:ktor-server-core-jvm:{{ktor_version}}"
+ktor-server-netty = "io.ktor:ktor-server-netty-jvm:{{ktor_version}}"
+ktor-server-content-negotiation = "io.ktor:ktor-server-content-negotiation-jvm:{{ktor_version}}"
+ktor-serialization-kotlinx-json = "io.ktor:ktor-serialization-kotlinx-json-jvm:{{ktor_version}}"
+
+kotlinx-serialization-json = "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:{{kotlinx_serialization_version}}"
+
+# The SLF4J backend Netty and Ktor log through.
+logback-classic = "ch.qos.logback:logback-classic:{{logback_version}}"
+
+[dev-dependencies]
+kotlin-test = "org.jetbrains.kotlin:kotlin-test:{{kotlin_version}}"
+# `testApplication` runs the module in-process, with no socket to bind.
+ktor-server-test-host = "io.ktor:ktor-server-test-host-jvm:{{ktor_version}}"
+ktor-client-content-negotiation = "io.ktor:ktor-client-content-negotiation-jvm:{{ktor_version}}"
+"""
+
+[[directories]]
+path = "src/main/kotlin"
+
+[[directories]]
+path = "src/test/kotlin"
+
+[[files]]
+path = "src/main/kotlin/com/example/Application.kt"
+content = """
+package com.example
+
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.Application
+import io.ktor.server.application.install
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.response.respond
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class Greeting(val message: String)
+
+@Serializable
+data class Health(val status: String, val service: String)
+
+/**
+ * Wiring, and nothing else.
+ *
+ * `testApplication` installs this the same way `main` does, so the tests
+ * exercise the real pipeline rather than a stand-in.
+ */
+fun Application.module() {
+    install(ContentNegotiation) {
+        json(Json { prettyPrint = true; ignoreUnknownKeys = true })
+    }
+
+    routing {
+        get("/") {
+            val name = call.request.queryParameters["name"] ?: "World"
+            call.respond(Greeting("Hello, $name!"))
+        }
+        get("/health") {
+            call.respond(Health(status = "ok", service = BuildConfig.APPLICATION_NAME))
+        }
+    }
+}
+
+fun main() {
+    val host = System.getenv("HOST") ?: BuildConfig.DEFAULT_HOST
+    val port = System.getenv("PORT")?.toIntOrNull() ?: BuildConfig.DEFAULT_PORT.toInt()
+    embeddedServer(Netty, port = port, host = host) { module() }.start(wait = true)
+}
+
+"""
+
+[[files]]
+path = "src/test/kotlin/com/example/ApplicationTest.kt"
+content = """
+package com.example
+
+import io.ktor.client.call.body
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.get
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.testing.testApplication
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class ApplicationTest {
+
+    @Test
+    fun `root greets the caller by name`() = testApplication {
+        application { module() }
+        val client = createClient { install(ContentNegotiation) { json() } }
+
+        val greeting: Greeting = client.get("/?name=Kargo").body()
+
+        assertEquals("Hello, Kargo!", greeting.message)
+    }
+
+    @Test
+    fun `root greets the world by default`() = testApplication {
+        application { module() }
+        val client = createClient { install(ContentNegotiation) { json() } }
+
+        val greeting: Greeting = client.get("/").body()
+
+        assertEquals("Hello, World!", greeting.message)
+    }
+
+    @Test
+    fun `health reports the service name`() = testApplication {
+        application { module() }
+        val client = createClient { install(ContentNegotiation) { json() } }
+
+        val health: Health = client.get("/health").body()
+
+        assertEquals("ok", health.status)
+        assertEquals("{{project_name}}", health.service)
+    }
+}
+
+"""
+
+[[files]]
+path = "src/main/resources/logback.xml"
+content = """
+<configuration>
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %-5level %logger{20} - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="STDOUT"/>
+    </root>
+
+    <!-- Netty names every channel it opens at DEBUG; WARN keeps the log about the service. -->
+    <logger name="io.netty" level="WARN"/>
+</configuration>
+"""

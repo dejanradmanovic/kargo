@@ -55,7 +55,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
 // Creating a project and keeping its directory in order.
 async fn project(cli: &Cli) -> Option<Result<()>> {
     let result = match &cli.command {
-        Command::New { name, template } => new::exec(name, template).await,
+        Command::New { name, template } => new::exec(name.as_deref(), template.as_deref()).await,
         Command::Init { template } => init::exec(template).await,
         Command::Clean { variant } => clean::exec(variant.as_deref()),
         Command::Env { reveal } => env::exec(*reveal),

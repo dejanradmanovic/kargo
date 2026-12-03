@@ -79,19 +79,11 @@ impl PackageMetadata {
         self.validate_repository()
     }
 
-    // The name becomes a directory name and a Maven artifact id, so it is held
-    // to what both of those accept.
     fn validate_name(&self) -> miette::Result<()> {
-        if self.name.is_empty() {
-            return Err(invalid("package.name must not be empty".into()));
+        match package_name_problem(&self.name) {
+            Some(problem) => Err(invalid(format!("package.name {problem}"))),
+            None => Ok(()),
         }
-        if !self.name.chars().all(is_identifier_char) {
-            return Err(invalid(format!(
-                "package.name '{}' contains invalid characters (allowed: alphanumeric, '-', '_')",
-                self.name
-            )));
-        }
-        Ok(())
     }
 
     fn validate_version(&self) -> miette::Result<()> {
@@ -143,6 +135,23 @@ impl PackageMetadata {
         }
         Ok(())
     }
+}
+
+/// Why `name` cannot be a `package.name`, or `None` if it can.
+///
+/// The name becomes a directory name and a Maven artifact id, so it is held to
+/// what both accept. `kargo new` asks this of a name typed at its prompt,
+/// before there is a manifest to validate.
+pub fn package_name_problem(name: &str) -> Option<String> {
+    if name.is_empty() {
+        return Some("must not be empty".to_string());
+    }
+    if !name.chars().all(is_identifier_char) {
+        return Some(format!(
+            "'{name}' contains invalid characters (allowed: alphanumeric, '-', '_')"
+        ));
+    }
+    None
 }
 
 fn is_identifier_char(c: char) -> bool {

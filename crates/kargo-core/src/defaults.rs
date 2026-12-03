@@ -47,6 +47,21 @@ pub const DEFAULT_ANDROID_COMPILE_SDK: u32 = 36;
 /// Used by the `android` template for its `AppCompatActivity` dependency.
 pub const DEFAULT_ANDROIDX_APPCOMPAT_VERSION: &str = "1.7.1";
 
+/// Used by the `ktor` template.
+pub const DEFAULT_KTOR_VERSION: &str = "3.6.2";
+
+/// Used by the `ktor` template, which serializes through kotlinx.serialization.
+pub const DEFAULT_KOTLINX_SERIALIZATION_VERSION: &str = "1.11.0";
+
+/// The SLF4J backend the `ktor` template logs through.
+pub const DEFAULT_LOGBACK_VERSION: &str = "1.5.38";
+
+/// Used by the `spring` template.
+///
+/// The 3.x line, which is what runs on a current JDK; 4.x raises the Java
+/// floor again and its starters are not yet what a new project gets by default.
+pub const DEFAULT_SPRING_BOOT_VERSION: &str = "3.5.16";
+
 // Invariants enforced at compile time, so an inconsistent bump cannot ship.
 const _: () = assert!(
     DEFAULT_ANDROID_TARGET_SDK >= 36,

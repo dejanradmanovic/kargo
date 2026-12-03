@@ -172,7 +172,9 @@ fn registry_loads_all_builtin_templates() {
     assert!(names.contains(&"kmp"));
     assert!(names.contains(&"cmp"));
     assert!(names.contains(&"android"));
-    assert_eq!(names.len(), 5);
+    assert!(names.contains(&"ktor"));
+    assert!(names.contains(&"spring"));
+    assert_eq!(names.len(), 7);
 }
 
 #[test]
@@ -195,7 +197,7 @@ fn registry_get_unknown_returns_none() {
 fn registry_list_returns_descriptions() {
     let registry = template::Registry::new().unwrap();
     let list = registry.list();
-    assert_eq!(list.len(), 5);
+    assert_eq!(list.len(), 7);
     for (name, desc) in &list {
         assert!(!name.is_empty());
         assert!(!desc.is_empty());

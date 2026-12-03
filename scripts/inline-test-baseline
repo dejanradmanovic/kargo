@@ -15,6 +15,7 @@ crates/kargo-cli/src/cli.rs mod:cli
 crates/kargo-cli/src/commands/add.rs status_line
 crates/kargo-cli/src/commands/audit.rs load_audit_ignore
 crates/kargo-cli/src/commands/fetch.rs scope
+crates/kargo-cli/src/commands/new.rs DEFAULT_TEMPLATE
 crates/kargo-cli/src/commands/watch.rs is_relevant_event
 crates/kargo-compiler/src/build_cache.rs parse_size
 crates/kargo-compiler/src/buildtools/mod.rs backend_error

@@ -318,7 +318,7 @@ fn init_does_not_overwrite_existing_files() {
 
 #[test]
 fn all_templates_produce_parseable_manifests() {
-    for template in &["jvm", "kmp", "cmp", "android", "lib"] {
+    for template in &["jvm", "kmp", "cmp", "android", "lib", "ktor", "spring"] {
         let tmp = TempDir::new().unwrap();
         let project_name = format!("parse-{}", template);
 
@@ -337,4 +337,16 @@ fn all_templates_produce_parseable_manifests() {
             result.err()
         );
     }
+}
+
+#[test]
+fn new_without_a_name_says_what_it_needs_when_there_is_no_terminal() {
+    let tmp = TempDir::new().unwrap();
+
+    kargo_cmd()
+        .current_dir(tmp.path())
+        .arg("new")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("kargo new <name>"));
 }

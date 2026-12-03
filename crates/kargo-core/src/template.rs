@@ -13,7 +13,8 @@ use kargo_util::errors::KargoError;
 
 use crate::defaults::{
     DEFAULT_ANDROIDX_APPCOMPAT_VERSION, DEFAULT_ANDROID_COMPILE_SDK, DEFAULT_ANDROID_MIN_SDK,
-    DEFAULT_ANDROID_TARGET_SDK, DEFAULT_JAVA_TARGET,
+    DEFAULT_ANDROID_TARGET_SDK, DEFAULT_JAVA_TARGET, DEFAULT_KOTLINX_SERIALIZATION_VERSION, DEFAULT_KTOR_VERSION,
+    DEFAULT_LOGBACK_VERSION, DEFAULT_SPRING_BOOT_VERSION,
 };
 
 /// Metadata about a project template (name, description).
@@ -92,6 +93,16 @@ impl Context {
         vars.insert(
             "androidx_appcompat_version".to_string(),
             DEFAULT_ANDROIDX_APPCOMPAT_VERSION.to_string(),
+        );
+        vars.insert("ktor_version".to_string(), DEFAULT_KTOR_VERSION.to_string());
+        vars.insert(
+            "kotlinx_serialization_version".to_string(),
+            DEFAULT_KOTLINX_SERIALIZATION_VERSION.to_string(),
+        );
+        vars.insert("logback_version".to_string(), DEFAULT_LOGBACK_VERSION.to_string());
+        vars.insert(
+            "spring_boot_version".to_string(),
+            DEFAULT_SPRING_BOOT_VERSION.to_string(),
         );
         Self { vars }
     }
@@ -238,6 +249,8 @@ impl Registry {
             ("kmp", include_str!("../templates/kmp.toml")),
             ("cmp", include_str!("../templates/cmp.toml")),
             ("android", include_str!("../templates/android.toml")),
+            ("ktor", include_str!("../templates/ktor.toml")),
+            ("spring", include_str!("../templates/spring.toml")),
         ];
 
         let mut templates = BTreeMap::new();
