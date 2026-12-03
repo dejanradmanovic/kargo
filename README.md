@@ -14,8 +14,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/dejanradmanovic/kargo/actions/workflows/ci.yml"><img src="https://github.com/dejanradmanovic/kargo/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="https://codecov.io/gh/dejanradmanovic/kargo"><img src="https://codecov.io/gh/dejanradmanovic/kargo/branch/main/graph/badge.svg" alt="Coverage"></a>
+  <a href="https://github.com/kargobuild/kargo/actions/workflows/ci.yml"><img src="https://github.com/kargobuild/kargo/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://codecov.io/gh/kargobuild/kargo"><img src="https://codecov.io/gh/kargobuild/kargo/branch/main/graph/badge.svg" alt="Coverage"></a>
   <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue.svg" alt="License: MIT OR Apache-2.0"></a>
 </p>
 
@@ -46,7 +46,7 @@ Inspired by [Cargo](https://doc.rust-lang.org/cargo/), Kargo replaces Gradle's c
 
 ```bash
 # Install (requires Rust 1.91+)
-git clone https://github.com/dejanradmanovic/kargo.git
+git clone https://github.com/kargobuild/kargo.git
 cd kargo
 cargo install --path crates/kargo-cli
 
