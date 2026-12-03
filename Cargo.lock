@@ -1194,6 +1194,7 @@ dependencies = [
  "clap",
  "clap_complete",
  "console 0.16.6",
+ "dialoguer",
  "kargo-core",
  "kargo-ops",
  "kargo-util",

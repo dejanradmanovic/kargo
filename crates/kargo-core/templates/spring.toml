@@ -1,0 +1,153 @@
+[template]
+name = "spring"
+description = "Spring Boot web service with a REST controller"
+
+[manifest]
+content = """
+[package]
+name = "{{project_name}}"
+group = "com.example"
+version = "0.1.0"
+kotlin = "{{kotlin_version}}"
+main-class = "com.example.ApplicationKt"
+
+[targets.jvm]
+java-target = "{{java_target}}"
+
+# Baked into the generated `BuildConfig` and handed to Spring as its
+# lowest-precedence defaults, so the environment, a property file or a
+# command-line argument all still win over them.
+[build-config]
+DEFAULT_HOST = "0.0.0.0"
+DEFAULT_PORT = "8080"
+
+[dependencies]
+# The starter brings Spring MVC, embedded Tomcat and Jackson with it.
+spring-boot-starter-web = "org.springframework.boot:spring-boot-starter-web:{{spring_boot_version}}"
+
+# Spring reads Kotlin constructors and nullability through kotlin-reflect, and
+# nothing puts it on the classpath unless it is declared.
+kotlin-reflect = "org.jetbrains.kotlin:kotlin-reflect:{{kotlin_version}}"
+
+[dev-dependencies]
+# Brings JUnit 5, spring-test and MockMvc, which runs the real MVC pipeline
+# without binding a port.
+spring-boot-starter-test = "org.springframework.boot:spring-boot-starter-test:{{spring_boot_version}}"
+"""
+
+[[directories]]
+path = "src/main/kotlin"
+
+[[directories]]
+path = "src/test/kotlin"
+
+[[files]]
+path = "src/main/kotlin/com/example/Application.kt"
+content = """
+package com.example
+
+import org.springframework.boot.autoconfigure.SpringBootApplication
+import org.springframework.boot.runApplication
+
+/**
+ * `open` because Spring proxies configuration classes with CGLIB, which cannot
+ * subclass a final one, and a Kotlin class is final unless it says otherwise.
+ */
+@SpringBootApplication
+open class Application
+
+fun main(args: Array<String>) {
+    runApplication<Application>(*args) {
+        setDefaultProperties(
+            mapOf(
+                "server.address" to (System.getenv("HOST") ?: BuildConfig.DEFAULT_HOST),
+                "server.port" to (System.getenv("PORT") ?: BuildConfig.DEFAULT_PORT)
+            )
+        )
+    }
+}
+
+"""
+
+[[files]]
+path = "src/main/kotlin/com/example/GreetingController.kt"
+content = """
+package com.example
+
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+
+data class Greeting(val message: String)
+
+data class Health(val status: String, val service: String)
+
+@RestController
+class GreetingController {
+
+    @GetMapping("/")
+    fun greet(@RequestParam(defaultValue = "World") name: String): Greeting = Greeting("Hello, $name!")
+
+    @GetMapping("/health")
+    fun health(): Health = Health(status = "ok", service = BuildConfig.APPLICATION_NAME)
+}
+
+"""
+
+[[files]]
+path = "src/test/kotlin/com/example/ApplicationTest.kt"
+content = """
+package com.example
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+
+/**
+ * The service through its own HTTP surface: the context boots and MockMvc runs
+ * the real pipeline, routing and argument binding and JSON, with no socket.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+class ApplicationTest {
+
+    @Autowired
+    private lateinit var mockMvc: MockMvc
+
+    @Test
+    fun `root greets the caller by name`() {
+        val response = mockMvc.perform(get("/").param("name", "Kargo")).andReturn().response
+
+        assertEquals(200, response.status)
+        assertTrue(response.contentAsString.contains("Hello, Kargo!"), response.contentAsString)
+    }
+
+    @Test
+    fun `root greets the world by default`() {
+        val response = mockMvc.perform(get("/")).andReturn().response
+
+        assertEquals(200, response.status)
+        assertTrue(response.contentAsString.contains("Hello, World!"), response.contentAsString)
+    }
+
+    @Test
+    fun `health reports the service name from BuildConfig`() {
+        val response = mockMvc.perform(get("/health")).andReturn().response
+
+        assertEquals(200, response.status)
+        assertTrue(response.contentAsString.contains("{{project_name}}"), response.contentAsString)
+    }
+}
+
+"""
+
+[[files]]
+path = "src/main/resources/application.properties"
+content = """
+spring.application.name={{project_name}}
+"""

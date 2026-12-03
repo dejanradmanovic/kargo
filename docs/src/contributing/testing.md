@@ -176,6 +176,7 @@ a root `tests/*.rs` compiles into nothing. The targets share one harness in
 | `e2e_annotation_processing` | KAPT and KSP: generated sources, stubs, processor options, processor errors, stale output | `kapt-sample`, `mixed-ap-sample` |
 | `e2e_reporting_commands` | `check`, `tree` and its modes, `fetch --verify`, and the informational commands | `jvm-sample` |
 | `e2e_android` | The Android SDK on the classpath, `.aar` dependencies, `compile-sdk` in the fingerprint | `kargo new --template android` |
+| `e2e_templates` | The service templates: resolution, compile, their own tests, and the service starting on the port it is given | `kargo new --template ktor`, `--template spring` |
 
 Each needs Maven Central, a Kotlin toolchain, and a JDK, so each is opt-in and
 `cargo test` skips them with a note:
@@ -185,6 +186,7 @@ KARGO_E2E=1 cargo test -p kargo-cli --test e2e_sample_projects
 KARGO_E2E=1 cargo test -p kargo-cli --test e2e_annotation_processing
 KARGO_E2E=1 cargo test -p kargo-cli --test e2e_reporting_commands
 KARGO_E2E=1 cargo test -p kargo-cli --test e2e_android
+KARGO_E2E=1 cargo test -p kargo-cli --test e2e_templates
 ```
 
 `e2e_android` also needs an installed Android platform, two for the

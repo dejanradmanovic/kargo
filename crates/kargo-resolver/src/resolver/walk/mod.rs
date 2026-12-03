@@ -11,7 +11,7 @@ use std::sync::Arc;
 use kargo_core::dependency::MavenCoordinate;
 use kargo_maven::cache::LocalCache;
 use kargo_maven::pom::effective::Source;
-use kargo_maven::pom::{Dependency, Pom};
+use kargo_maven::pom::Pom;
 use kargo_maven::repository::{self, Repository};
 use reqwest::Client;
 use tokio::sync::Semaphore;
@@ -21,28 +21,11 @@ use crate::conflict::{Conflict, Report};
 use crate::graph::{DepEdge, Graph, ResolvedNode};
 
 use super::propagate_scope;
-use super::request::{
-    excluded, inherited_exclusions, scope_for, warn_dropped, Contribution, Override, QueueEntry, Request,
-};
+use super::request::{excluded, inherited_exclusions, scope_for, warn_dropped, Contribution, QueueEntry, Request};
+
+mod mediate;
 
 const MAX_CONCURRENT_FETCHES: usize = 8;
-
-// These artifacts ship as one release and have to resolve as one.
-// `kotlin-stdlib`, `-jdk7`, `-jdk8`, `-reflect`, `kotlin-test` and the rest are
-// built together and read each other's internals: `kotlin-reflect` 2.3.21 loads
-// a stdlib class 2.1.10 does not have. Mediating them independently therefore
-// turns a resolution decision into a `ClassNotFoundException` at startup that
-// the user has no way to attribute.
-//
-// Deliberately not `org.jetbrains.kotlinx`: coroutines and serialization are
-// released on their own schedule and must keep their own versions.
-const KOTLIN_RELEASE_GROUP: &str = "org.jetbrains.kotlin";
-
-fn resolve_hard_pin(declared: &str) -> String {
-    crate::version::Range::parse(declared)
-        .and_then(|range| range.pinned().map(ToString::to_string))
-        .unwrap_or_else(|| declared.to_string())
-}
 
 /// Where POMs come from, and the limit on asking for them at once.
 pub(super) struct Repos<'a> {
@@ -193,6 +176,7 @@ impl<'a> Walk<'a> {
             .insert(entry.version.clone());
 
         if self.already_nearer(&entry, &key) {
+            self.widen(&entry, &key);
             return;
         }
 
@@ -234,7 +218,7 @@ impl<'a> Walk<'a> {
     // erases itself otherwise: every request for an overridden coordinate
     // reaches `visit` already rewritten, so there is nothing left to compare by
     // then.
-    fn record_override(&mut self, request: &Request) {
+    pub(super) fn record_override(&mut self, request: &Request) {
         // Several POMs can ask for the same version of the same coordinate,
         // and the report should say so once.
         if !self
@@ -257,26 +241,6 @@ impl<'a> Walk<'a> {
 
     // Maven's nearest-wins rule: a shallower or equal declaration keeps its
     // version, and a disagreement is reported rather than applied.
-    fn already_nearer(&mut self, entry: &QueueEntry, key: &str) -> bool {
-        let Some((chosen, chosen_depth)) = self.resolved.get(key) else {
-            return false;
-        };
-        if *chosen_depth > entry.depth {
-            return false;
-        }
-
-        if *chosen != entry.version {
-            self.conflicts.add(Conflict {
-                group: entry.group.clone(),
-                artifact: entry.artifact.clone(),
-                requested: entry.version.clone(),
-                resolved: chosen.clone(),
-                reason: format!("nearest wins (depth {} vs {})", chosen_depth, entry.depth),
-            });
-        }
-        true
-    }
-
     fn link(&mut self, entry: &QueueEntry, node: petgraph::graph::NodeIndex) {
         let edge = DepEdge {
             scope: entry.scope.clone(),
@@ -322,56 +286,5 @@ impl<'a> Walk<'a> {
         }
 
         contribution
-    }
-
-    // The dependency's own version, or the one `dependencyManagement` supplies
-    // -- which, the POM being effective, covers what its parents manage and
-    // what its imported BOMs do. A transitive dependency then defers to the
-    // lockfile so a build stays reproducible; one the manifest declares does
-    // not, because the manifest is newer.
-    fn version_for(&self, dep: &Dependency, pom: &Pom) -> Option<Request> {
-        let declared = dep.version.clone().or_else(|| {
-            pom.managed_version(&dep.group_id, &dep.artifact_id)
-                .map(ToString::to_string)
-        })?;
-        if declared.is_empty() {
-            return None;
-        }
-        let declared = resolve_hard_pin(&declared);
-
-        let dep_key = format!("{}:{}", dep.group_id, dep.artifact_id);
-        let (resolved, overridden) = self.answer(&dep_key, &dep.group_id, &declared);
-
-        Some(Request {
-            group: dep.group_id.clone(),
-            artifact: dep.artifact_id.clone(),
-            declared,
-            resolved,
-            overridden,
-        })
-    }
-
-    // Three answers, in the precedence the body applies them:
-    //
-    // 1. The manifest. A coordinate the project declares keeps the version the
-    //    project gave it -- including a Kotlin artifact, because an explicit
-    //    declaration is the user overriding the alignment on purpose. That is
-    //    the documented way out of rule 2, and it has to keep working.
-    // 2. `package.kotlin`. Ahead of the lockfile deliberately: a pin written by
-    //    a resolution that predates the alignment recorded the split versions,
-    //    and preserving it would reproduce the crash faithfully rather than fix
-    //    it.
-    // 3. The lockfile, so an unrelated coordinate stays reproducible.
-    fn answer(&self, dep_key: &str, group: &str, declared: &str) -> (String, Override) {
-        if self.direct_keys.contains(dep_key) {
-            return (declared.to_string(), Override::None);
-        }
-        if group == KOTLIN_RELEASE_GROUP && declared != self.kotlin {
-            return (self.kotlin.clone(), Override::KotlinRelease);
-        }
-        match self.locked.get(dep_key) {
-            Some(pinned) => (pinned.clone(), Override::Lockfile),
-            None => (declared.to_string(), Override::None),
-        }
     }
 }

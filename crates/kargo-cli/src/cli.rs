@@ -60,17 +60,19 @@ impl Cli {
 #[derive(Subcommand, Debug)]
 pub enum Command {
     /// Create a new Kargo project
+    ///
+    /// Asks for the name and the template when neither is given.
     New {
         /// Project name
-        name: String,
-        /// Project template: jvm, kmp, cmp, android, lib
-        #[arg(short, long, default_value = "jvm")]
-        template: String,
+        name: Option<String>,
+        /// Project template: jvm, lib, kmp, cmp, android, ktor, spring [default: jvm]
+        #[arg(short, long)]
+        template: Option<String>,
     },
 
     /// Initialize Kargo in an existing directory
     Init {
-        /// Project template: jvm, kmp, cmp, android, lib
+        /// Project template: jvm, lib, kmp, cmp, android, ktor, spring
         #[arg(short, long, default_value = "jvm")]
         template: String,
     },
@@ -527,11 +529,25 @@ mod tests {
     }
 
     #[test]
-    fn new_defaults_to_the_jvm_template() {
+    fn new_leaves_an_unnamed_template_to_the_command() {
         match parse_args(&["new", "demo"]).command {
             Command::New { name, template } => {
-                assert_eq!(name, "demo");
-                assert_eq!(template, "jvm", "the default has to stay documented");
+                assert_eq!(name.as_deref(), Some("demo"));
+                assert_eq!(
+                    template, None,
+                    "the default is applied by the command, not here, so that a template typed at the prompt is not overwritten by one clap filled in"
+                );
+            }
+            other => panic!("expected New, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn new_with_no_arguments_parses_rather_than_failing() {
+        match parse_args(&["new"]).command {
+            Command::New { name, template } => {
+                assert_eq!(name, None, "a missing name is the prompt's cue, not a usage error");
+                assert_eq!(template, None);
             }
             other => panic!("expected New, got {other:?}"),
         }
@@ -541,15 +557,10 @@ mod tests {
     fn new_takes_a_template_either_way() {
         for args in [["new", "demo", "--template", "lib"], ["new", "demo", "-t", "lib"]] {
             match parse_args(&args).command {
-                Command::New { template, .. } => assert_eq!(template, "lib"),
+                Command::New { template, .. } => assert_eq!(template.as_deref(), Some("lib")),
                 other => panic!("expected New, got {other:?}"),
             }
         }
-    }
-
-    #[test]
-    fn new_without_a_name_is_rejected() {
-        assert_eq!(reject(&["new"]).kind(), clap::error::ErrorKind::MissingRequiredArgument);
     }
 
     #[test]

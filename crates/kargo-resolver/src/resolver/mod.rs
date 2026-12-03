@@ -275,6 +275,23 @@ fn propagate_scope(parent_scope: &str, dep_scope: &str) -> String {
     .to_string()
 }
 
+// How much of the build a scope reaches. The tool scopes are absent on purpose:
+// a processor jar must not be widened onto the compile classpath.
+fn breadth(scope: &str) -> Option<u8> {
+    match scope {
+        "test" => Some(0),
+        "provided" => Some(1),
+        "runtime" => Some(2),
+        "compile" => Some(3),
+        _ => None,
+    }
+}
+
+fn broader_scope(current: &str, candidate: &str) -> Option<String> {
+    let (now, then) = (breadth(current)?, breadth(candidate)?);
+    (then > now).then(|| candidate.to_string())
+}
+
 fn build_artifact_list(graph: &Graph) -> Vec<ResolvedArtifact> {
     let mut artifacts = Vec::new();
     for node in graph.all_nodes() {

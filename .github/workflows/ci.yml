@@ -126,6 +126,10 @@ jobs:
         env:
           KARGO_E2E: 1
         run: cargo test -p kargo-cli --test e2e_android -- --test-threads=1
+      - name: Service template builds
+        env:
+          KARGO_E2E: 1
+        run: cargo test -p kargo-cli --test e2e_templates -- --test-threads=1
 
   fmt:
     name: Format

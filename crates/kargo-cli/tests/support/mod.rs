@@ -98,12 +98,24 @@ pub fn kargo_in(dir: &Path) -> Command {
 /// streams is the shell redirection such a program is normally watched
 /// through, `kargo run > run.log 2>&1`, and it keeps the two streams in the
 /// order the program wrote them.
-pub fn kargo_spawn(dir: &Path, args: &[&str], env: &[(&str, &str)], log: &Path) -> std::process::Child {
+/// The child inherits this process's environment, so `cleared` names what has
+/// to be absent from it -- a `PORT` in the shell running the tests would
+/// otherwise reach a service a test means to leave unconfigured.
+pub fn kargo_spawn(
+    dir: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+    cleared: &[&str],
+    log: &Path,
+) -> std::process::Child {
     let out = fs::File::create(log).unwrap_or_else(|e| panic!("create {}: {e}", log.display()));
     let err = out.try_clone().expect("a second handle onto the log file");
 
-    std::process::Command::new(assert_cmd::cargo::cargo_bin("kargo"))
-        .args(args)
+    let mut cmd = std::process::Command::new(assert_cmd::cargo::cargo_bin("kargo"));
+    for name in cleared {
+        cmd.env_remove(name);
+    }
+    cmd.args(args)
         .envs(env.iter().copied())
         .current_dir(dir)
         .stdout(std::process::Stdio::from(out))
@@ -162,6 +174,28 @@ pub fn stop_politely(child: &mut std::process::Child) -> bool {
     }
 
     kill_tree(child);
+    false
+}
+
+/// Poll until something is listening on `port`, and answer whether it got there
+/// while `child` was still running.
+///
+/// A log line is not the same as a bound socket: Spring Boot reports the port
+/// it was given before Tomcat binds it.
+pub fn binds_while_running(child: &mut std::process::Child, port: u16) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
+
+    while std::time::Instant::now() < deadline {
+        let running = child.try_wait().expect("query the child").is_none();
+        if !port_is_free(port) {
+            return running;
+        }
+        if !running {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+
     false
 }
 
@@ -364,6 +398,19 @@ pub fn set_compile_sdk(project: &Path, level: u32) {
             )
         ),
     );
+}
+
+/// Pin a scaffolded project's `java-target`, so no test downloads a JDK.
+pub fn set_java_target(project: &Path, release: &str) {
+    let manifest = project.join("Kargo.toml");
+    let edited: Vec<String> = read(&manifest)
+        .lines()
+        .map(|line| match line.trim_start().starts_with("java-target") {
+            true => format!("java-target = \"{release}\""),
+            false => line.to_string(),
+        })
+        .collect();
+    write(&manifest, &edited.join("\n"));
 }
 
 /// Return early from the calling test unless `KARGO_E2E` is set and the
