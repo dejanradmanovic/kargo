@@ -240,14 +240,6 @@ fn ksp_sample_builds_runs_and_tests_against_the_generated_module() {
     );
 }
 
-/// A failing build has to read as the error, with nothing in front of it.
-///
-/// The build-tools backend is handed no Kotlin home, so a compiler left to add
-/// the stdlib, the script runtime and reflect from one printed three `Unable to
-/// find` warnings above every error. Diagnostics are only printed when a build
-/// fails, so they appeared exactly when someone was reading an error.
-/// `ktor-sample` is the one sample on a Kotlin the backend serves, which is why
-/// this lives beside its other tests rather than with the plain build checks.
 #[test]
 fn a_failing_build_on_the_backend_prints_the_error_and_nothing_above_it() {
     require_e2e!("a_failing_build_on_the_backend_prints_the_error_and_nothing_above_it");
@@ -294,8 +286,6 @@ fn a_failing_build_on_the_backend_prints_the_error_and_nothing_above_it() {
     );
 }
 
-/// A source needing `kotlin-reflect.jar`: `KClass` is in the stdlib,
-/// `memberProperties` is not.
 const REFLECTING_SOURCE: &str = "package com.example
 
 import kotlin.reflect.full.memberProperties
@@ -305,7 +295,6 @@ private data class Probe(val reflected: String)
 fun reflectedNames(): List<String> = Probe(\"x\")::class.memberProperties.map { it.name }
 ";
 
-/// Where the reflecting source goes in a sample, beside the sources it has.
 fn reflecting_source(project: &std::path::Path) -> std::path::PathBuf {
     project
         .join("src")
@@ -316,20 +305,20 @@ fn reflecting_source(project: &std::path::Path) -> std::path::PathBuf {
         .join("Reflecting.kt")
 }
 
-/// Whichever backend compiles it, `kotlin-reflect` is a dependency.
-///
-/// `jvm-sample` pins 2.3.0 and takes the `kotlinc` launcher, `ktor-sample`
-/// 2.4.21 and takes the build-tools backend, so the pair is what makes this a
-/// parity check rather than a check of one path. The launcher resolves a Kotlin
-/// home and used to add the jar from it; nothing puts it on the runtime
-/// classpath either way, so that half compiled and died at startup.
+fn scaffolded_on_the_default_kotlin(name: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    let tmp = tempfile::TempDir::new().expect("a temp dir is available");
+    kargo_ok(tmp.path(), &["new", name]);
+    let project = tmp.path().join(name);
+    (tmp, project)
+}
+
 #[test]
 fn neither_backend_supplies_kotlin_reflect_unasked() {
     require_e2e!("neither_backend_supplies_kotlin_reflect_unasked");
+    let launcher = copy_sample("jvm-sample");
+    let (_parent, backend) = scaffolded_on_the_default_kotlin("reflect-probe");
 
-    for sample in ["jvm-sample", "ktor-sample"] {
-        let project = copy_sample(sample);
-        let dir = project.path();
+    for dir in [launcher.path(), backend.as_path()] {
         write(&reflecting_source(dir), REFLECTING_SOURCE);
 
         let failed = kargo_err(dir, &["build"]);
@@ -337,23 +326,21 @@ fn neither_backend_supplies_kotlin_reflect_unasked() {
 
         assert!(
             output.to_lowercase().contains("unresolved reference"),
-            "{sample} compiled kotlin.reflect.full without the dependency, so its backend is \
-             still handing the jar out and the program will fail at startup:\n{output}"
+            "{} compiled kotlin.reflect.full without the dependency, so its backend is still \
+             handing the jar out and the program would fail at startup:\n{output}",
+            dir.display()
         );
     }
+
+    assert!(
+        variant_dir(&backend, "dev").join("bta-main-spec.txt").is_file(),
+        "the scaffolded half has to be the backend's, or this checked the launcher twice"
+    );
 }
 
-/// And declaring it is what puts it on both classpaths.
-///
-/// The compile error above is only the right answer if the fix it implies
-/// works, which means running the reflection rather than only compiling it: a
-/// jar on the compile classpath and not the runtime one is the failure the
-/// whole arrangement exists to avoid. The version declared is the project's own
-/// Kotlin, since a direct declaration overrides the alignment that would
-/// otherwise have supplied it.
 #[test]
-fn a_declared_kotlin_reflect_compiles_and_runs() {
-    require_e2e!("a_declared_kotlin_reflect_compiles_and_runs");
+fn a_declared_kotlin_reflect_reaches_the_compile_and_the_runtime_classpath() {
+    require_e2e!("a_declared_kotlin_reflect_reaches_the_compile_and_the_runtime_classpath");
     let project = copy_sample("jvm-sample");
     let dir = project.path();
     write(&reflecting_source(dir), REFLECTING_SOURCE);
