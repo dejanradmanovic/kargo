@@ -138,10 +138,6 @@ impl PackageMetadata {
 }
 
 /// Why `name` cannot be a `package.name`, or `None` if it can.
-///
-/// The name becomes a directory name and a Maven artifact id, so it is held to
-/// what both accept. `kargo new` asks this of a name typed at its prompt,
-/// before there is a manifest to validate.
 pub fn package_name_problem(name: &str) -> Option<String> {
     if name.is_empty() {
         return Some("must not be empty".to_string());

@@ -1,13 +1,10 @@
 //! End-to-end builds of what `kargo new` scaffolds for the service templates.
 //!
-//! `cli_new` already asserts that every template produces a parseable manifest,
-//! which is all it can do offline: `kargo new` resolves silently and a template
-//! naming a coordinate that does not exist would still scaffold. These tests
-//! are the other half — they resolve, compile, run the template's own tests,
-//! and start the service it scaffolds.
+//! `cli_new` can only check offline that a template's manifest parses, so a
+//! coordinate that no longer exists would still scaffold. These resolve,
+//! compile, run each template's own tests, and start the service.
 //!
-//! Opt-in like the rest of the suite: set `KARGO_E2E=1`. CI runs them on the
-//! `e2e` leg (see `.github/workflows/ci.yml`).
+//! Opt-in like the rest of the suite: set `KARGO_E2E=1`.
 
 #[macro_use]
 mod support;
@@ -18,14 +15,13 @@ use support::{
     appears_while_running, kargo_ok, kargo_spawn, port_is_free, read, set_java_target, stop_politely, write,
 };
 
-/// The ports the scaffolded services are told to bind, one per test so a
-/// service that outlives its test cannot be mistaken for the next one's.
+/// One port per test, so a service that outlives its test is not mistaken for
+/// the next one's.
 const KTOR_PORT: u16 = 18091;
 const SPRING_PORT: u16 = 18092;
 const FALLBACK_PORT: u16 = 18093;
 
-/// The JDK the end-to-end leg pins. The templates write the current default,
-/// which is ahead of it, and nothing here is about fetching a second JDK.
+/// The JDK the end-to-end leg pins, which is behind the templates' default.
 const PINNED_JAVA_TARGET: &str = "21";
 
 fn scaffold(tmp: &Path, name: &str, template: &str) -> PathBuf {
@@ -37,8 +33,7 @@ fn scaffold(tmp: &Path, name: &str, template: &str) -> PathBuf {
 
 /// Start the service on `port`, wait for it to say so, and stop it.
 ///
-/// The port is the needle: finding it proves the `PORT` override reached the
-/// server, whatever wording the framework announces it with.
+/// The port is the needle: finding it proves the `PORT` override arrived.
 fn serves_on(project: &Path, port: u16) -> (bool, bool, String) {
     let log = project.join("run.log");
     let mut service = kargo_spawn(
@@ -51,8 +46,7 @@ fn serves_on(project: &Path, port: u16) -> (bool, bool, String) {
     let announced = appears_while_running(&mut service, &log, &port.to_string(), 1);
     let bound = !port_is_free(port);
 
-    // Asked to stop rather than killed: an instrumented binary that is killed
-    // writes no coverage profile, and the coverage job reruns this suite.
+    // Killing it would lose the coverage profile, and coverage reruns this.
     stop_politely(&mut service);
     (announced, bound, read(&log))
 }

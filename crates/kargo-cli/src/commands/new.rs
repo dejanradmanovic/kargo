@@ -9,8 +9,7 @@ use kargo_core::manifest::package_name_problem;
 use kargo_core::template;
 use kargo_util::errors::KargoError;
 
-/// The template a bare `kargo new <name>` scaffolds, and the one the picker
-/// starts on.
+/// The template a bare `kargo new <name>` scaffolds, and where the picker starts.
 const DEFAULT_TEMPLATE: &str = "jvm";
 
 /// The forms that work, for the error a missing name produces.

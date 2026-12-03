@@ -56,10 +56,7 @@ pub const DEFAULT_KOTLINX_SERIALIZATION_VERSION: &str = "1.11.0";
 /// The SLF4J backend the `ktor` template logs through.
 pub const DEFAULT_LOGBACK_VERSION: &str = "1.5.38";
 
-/// Used by the `spring` template.
-///
-/// The 3.x line, which is what runs on a current JDK; 4.x raises the Java
-/// floor again and its starters are not yet what a new project gets by default.
+/// Used by the `spring` template; the 3.x line, which runs on a current JDK.
 pub const DEFAULT_SPRING_BOOT_VERSION: &str = "3.5.16";
 
 // Invariants enforced at compile time, so an inconsistent bump cannot ship.

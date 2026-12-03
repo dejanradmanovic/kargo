@@ -368,10 +368,6 @@ pub fn set_compile_sdk(project: &Path, level: u32) {
 
 /// Point a scaffolded project's `java-target` at a given release, so a test
 /// never triggers a JDK download.
-///
-/// The templates write the current default, which is ahead of the JDK the
-/// end-to-end leg pins; without this a scaffolded project would fetch a second
-/// JDK before it could compile.
 pub fn set_java_target(project: &Path, release: &str) {
     let manifest = project.join("Kargo.toml");
     let edited: Vec<String> = read(&manifest)

@@ -100,6 +100,13 @@ impl Graph {
         &self.graph[idx]
     }
 
+    /// Replace a placed node's scope, for a path that reaches it more broadly.
+    pub fn set_scope(&mut self, idx: NodeIndex, scope: String) {
+        if let Some(node) = self.graph.node_weight_mut(idx) {
+            node.scope = scope;
+        }
+    }
+
     /// All resolved nodes (excluding root).
     pub fn all_nodes(&self) -> Vec<&ResolvedNode> {
         self.graph

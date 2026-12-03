@@ -1,0 +1,147 @@
+//! An artifact a compile path needs must not be left test-scoped because a
+//! nearer test path reached it first.
+//!
+//! The fixture is Spring Boot's shape: `spring-boot-starter-test` depends on
+//! `spring-core` directly, nearer than `starter-web -> starter -> spring-core`.
+//!
+//! Served entirely from wiremock, so nothing here reaches a real repository.
+
+use kargo_core::manifest::{Manifest, RepositoryEntry};
+use kargo_maven::cache::LocalCache;
+use kargo_maven::download::build_client;
+use kargo_maven::repository::Repository;
+use kargo_resolver::resolver::{self, Request, ResolutionResult};
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+fn pom(group: &str, artifact: &str, version: &str, deps: &[(&str, &str, &str)]) -> String {
+    let deps: String = deps
+        .iter()
+        .map(|(g, a, v)| {
+            format!(
+                "<dependency><groupId>{g}</groupId><artifactId>{a}</artifactId>\
+                 <version>{v}</version><scope>compile</scope></dependency>"
+            )
+        })
+        .collect();
+    format!(
+        "<project><modelVersion>4.0.0</modelVersion>\
+         <groupId>{group}</groupId><artifactId>{artifact}</artifactId>\
+         <version>{version}</version><packaging>jar</packaging>\
+         <dependencies>{deps}</dependencies></project>"
+    )
+}
+
+async fn serve(server: &MockServer, artifact: &str, deps: &[(&str, &str, &str)]) {
+    let layout = format!("/org/example/{artifact}/1.0/{artifact}-1.0.pom");
+    Mock::given(method("GET"))
+        .and(path(layout))
+        .respond_with(ResponseTemplate::new(200).set_body_string(pom("org.example", artifact, "1.0", deps)))
+        .mount(server)
+        .await;
+}
+
+/// `core` is reached at depth 2 through the test starter and depth 3 through the
+/// web starter, and carries a dependency so the subtree is covered too.
+async fn repository() -> MockServer {
+    let server = MockServer::start().await;
+
+    serve(&server, "web-starter", &[("org.example", "starter", "1.0")]).await;
+    serve(&server, "starter", &[("org.example", "core", "1.0")]).await;
+    serve(&server, "test-starter", &[("org.example", "core", "1.0")]).await;
+    serve(&server, "core", &[("org.example", "jcl", "1.0")]).await;
+    serve(&server, "jcl", &[]).await;
+
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    server
+}
+
+async fn resolve(server: &MockServer, dependencies: &str) -> ResolutionResult {
+    let manifest = Manifest::parse_toml(&format!(
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.4.21\"\n{dependencies}"
+    ))
+    .expect("the test manifest is valid TOML");
+    let tmp = tempfile::tempdir().expect("a temp dir for the cache");
+    let cache = LocalCache::new(tmp.path());
+    let client = build_client().expect("the client builder is given no invalid option");
+    let repos = [Repository::from_entry("mock", &RepositoryEntry::Url(server.uri()))];
+
+    resolver::resolve(&Request {
+        manifest: &manifest,
+        repos: &repos,
+        cache: &cache,
+        lockfile: None,
+        client: &client,
+    })
+    .await
+    .expect("every coordinate in the fixture is served")
+}
+
+fn scope_of(result: &ResolutionResult, artifact: &str) -> String {
+    result
+        .artifacts
+        .iter()
+        .find(|a| a.artifact == artifact)
+        .map(|a| a.scope.clone())
+        .unwrap_or_else(|| panic!("{artifact} is missing from the resolution"))
+}
+
+const BOTH: &str = "\n[dependencies]\n\
+     web-starter = \"org.example:web-starter:1.0\"\n\
+     \n[dev-dependencies]\n\
+     test-starter = \"org.example:test-starter:1.0\"\n";
+
+#[tokio::test]
+async fn a_nearer_test_path_does_not_take_an_artifact_off_the_compile_classpath() {
+    let server = repository().await;
+
+    let result = resolve(&server, BOTH).await;
+
+    assert_eq!(
+        scope_of(&result, "core"),
+        "compile",
+        "the web starter needs it to run, so a test path reaching it first cannot demote it"
+    );
+}
+
+#[tokio::test]
+async fn widening_an_artifact_widens_what_it_brought_with_it() {
+    let server = repository().await;
+
+    let result = resolve(&server, BOTH).await;
+
+    assert_eq!(
+        scope_of(&result, "jcl"),
+        "compile",
+        "a subtree is only as broad as the path that placed it, so widening has to reach it"
+    );
+}
+
+#[tokio::test]
+async fn an_artifact_only_a_test_path_reaches_stays_test_scoped() {
+    let server = repository().await;
+
+    let result = resolve(&server, BOTH).await;
+
+    assert_eq!(
+        scope_of(&result, "test-starter"),
+        "test",
+        "widening must not put every test dependency on the compile classpath"
+    );
+}
+
+#[tokio::test]
+async fn the_nearest_version_still_decides() {
+    let server = repository().await;
+
+    let result = resolve(&server, BOTH).await;
+
+    assert_eq!(
+        result.artifacts.iter().filter(|a| a.artifact == "core").count(),
+        1,
+        "widening reuses the node the nearer path placed rather than adding a second"
+    );
+}
