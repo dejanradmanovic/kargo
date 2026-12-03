@@ -208,8 +208,9 @@ git pull && cargo install --path crates/kargo-cli --force
 ```
 
 Installed through npm? Use `npm i -g @kargobuild/kargo@latest`. Do not use `self
-update` there: it would replace the binary inside the platform package, which
-the next `npm install` overwrites.
+update` there: it replaces the binary inside the platform package, which the
+next `npm install` overwrites, so the two disagree until then. Nothing stops it
+yet ([#314](https://github.com/kargobuild/kargo/issues/314)).
 
 ## Uninstalling
 

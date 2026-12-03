@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 "use strict";
 
-const { spawnSync } = require("node:child_process");
+const { spawn } = require("node:child_process");
+const { constants } = require("node:os");
 
 const PACKAGES = {
   "darwin arm64": "@kargobuild/kargo-darwin-arm64",
@@ -10,6 +11,12 @@ const PACKAGES = {
   "linux x64": "@kargobuild/kargo-linux-x64",
   "win32 x64": "@kargobuild/kargo-win32-x64",
 };
+
+// crates/kargo-cli/src/signals.rs handles SIGTERM and nothing else, so a
+// supervisor's stop request has to reach the binary rather than stop here.
+const FORWARDED = ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"].filter(
+  (signal) => signal in constants.signals
+);
 
 function fail(message) {
   process.stderr.write(`kargo: ${message}\n`);
@@ -31,8 +38,11 @@ function resolveBinary() {
   }
 
   const exe = process.platform === "win32" ? "kargo.exe" : "kargo";
+  let binary;
+  let found;
   try {
-    return require.resolve(`${pkg}/bin/${exe}`);
+    binary = require.resolve(`${pkg}/bin/${exe}`);
+    found = require(`${pkg}/package.json`).version;
   } catch {
     fail(
       `${pkg} is not installed.\n` +
@@ -41,18 +51,45 @@ function resolveBinary() {
         "  https://kargo.build/getting-started/installation.html"
     );
   }
+
+  // Node resolves by walking up node_modules, so a hoisted copy from another
+  // install can answer instead of the pinned optional dependency.
+  const expected = require("../package.json").version;
+  if (found !== expected) {
+    fail(
+      `${pkg} is ${found}, but this launcher is ${expected}.\n` +
+        `  Resolved: ${binary}\n` +
+        "  A copy from another install is shadowing the pinned one. Reinstall\n" +
+        "  @kargobuild/kargo, or deduplicate the tree with `npm dedupe`."
+    );
+  }
+
+  return binary;
 }
 
-const result = spawnSync(resolveBinary(), process.argv.slice(2), { stdio: "inherit" });
+const child = spawn(resolveBinary(), process.argv.slice(2), { stdio: "inherit" });
 
-if (result.error) {
-  fail(result.error.message);
+for (const signal of FORWARDED) {
+  process.on(signal, () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill(signal);
+    }
+  });
 }
 
-// Report the child's death faithfully: exiting 1 on a signal would make Ctrl+C
-// look like a build failure to a CI runner reading the exit status.
-if (result.signal) {
-  process.kill(process.pid, result.signal);
-}
+child.on("error", (error) => fail(error.message));
 
-process.exit(result.status === null ? 1 : result.status);
+child.on("exit", (code, signal) => {
+  for (const forwarded of FORWARDED) {
+    process.removeAllListeners(forwarded);
+  }
+
+  // Exiting 1 on a signal would make Ctrl+C read as a build failure to whatever
+  // is watching the status, and would lose which signal stopped the build.
+  if (signal) {
+    process.kill(process.pid, signal);
+    return;
+  }
+
+  process.exit(code === null ? 1 : code);
+});
