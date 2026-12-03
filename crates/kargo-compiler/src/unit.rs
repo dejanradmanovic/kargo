@@ -25,14 +25,15 @@ pub struct CompilationUnit {
     pub classpath: Vec<PathBuf>,
     /// Directory for compiled output (.class files, etc.).
     pub output_dir: PathBuf,
+    /// The `-jvm-target` bytecode level.
+    pub java_target: String,
     /// Extra compiler arguments from the profile or user config.
     pub compiler_args: Vec<String>,
     /// Whether this unit compiles test sources.
     pub is_test: bool,
     /// Directories containing generated sources (KSP/KAPT/BuildConfig).
     pub generated_sources: Vec<PathBuf>,
-    /// Annotation processor JAR paths (KSP/KAPT) — included in fingerprint
-    /// so that changing a processor version triggers recompilation.
+    /// Annotation processor JAR paths (KSP/KAPT), hashed into the fingerprint.
     pub processor_jars: Vec<PathBuf>,
 }
 

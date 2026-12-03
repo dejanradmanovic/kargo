@@ -250,7 +250,6 @@ fn type_check(
         target: ctx.target,
         toolchain: ctx.preflight.toolchain.clone(),
         jdk_home: ctx.preflight.jdk.home.clone(),
-        java_target: ctx.preflight.java_target.clone(),
         daemon: phase.daemon.cloned(),
     });
 

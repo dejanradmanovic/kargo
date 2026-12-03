@@ -69,8 +69,6 @@ pub struct Job<'a> {
     /// The unit's sources, already expanded by the caller that decided the
     /// unit was stale.
     pub sources: &'a [PathBuf],
-    /// The `-jvm-target` value.
-    pub java_target: &'a str,
     /// The project root, under which the state directory lives.
     pub project_dir: &'a Path,
     /// The profile being built, which separates one state directory from
@@ -129,7 +127,7 @@ impl Toolchain {
             }
         }
 
-        let args = api_args(job.unit, job.java_target, output_dir);
+        let args = api_args(job.unit, output_dir);
 
         let spec_file = spec::Spec {
             implementation: &self.implementation,
@@ -186,14 +184,9 @@ impl Toolchain {
 }
 
 // The API takes the sources as a parameter, hence the empty list here.
-fn api_args(unit: &CompilationUnit, java_target: &str, output_dir: &Path) -> Vec<String> {
+fn api_args(unit: &CompilationUnit, output_dir: &Path) -> Vec<String> {
     let mut args = vec![NO_STDLIB_SEARCH.to_string()];
-    args.extend(without_destination(&crate::kotlinc::build_args(
-        unit,
-        &[],
-        java_target,
-        output_dir,
-    )));
+    args.extend(without_destination(&crate::kotlinc::build_args(unit, &[], output_dir)));
     args
 }
 
@@ -300,6 +293,7 @@ mod tests {
             resource_dirs: vec![],
             classpath: vec![],
             output_dir: root.join("classes"),
+            java_target: "21".to_string(),
             compiler_args: vec![],
             is_test: false,
             generated_sources: vec![],
@@ -339,7 +333,6 @@ mod tests {
         let job = Job {
             unit: &unit,
             sources: &unit.sources,
-            java_target: "21",
             project_dir: tmp.path(),
             profile: "dev",
             kotlin_version: "2.4.21",
@@ -380,7 +373,6 @@ mod tests {
         let job = Job {
             unit: &unit,
             sources: &unit.sources,
-            java_target: "21",
             project_dir: tmp.path(),
             profile: "dev",
             kotlin_version: "2.4.21",
@@ -403,7 +395,6 @@ mod tests {
         let job = |profile| Job {
             unit: &unit,
             sources: &unit.sources,
-            java_target: "21",
             project_dir: Path::new("/p"),
             profile,
             kotlin_version: "2.4.21",
@@ -444,7 +435,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let unit = unit(tmp.path());
 
-        let args = api_args(&unit, "21", &unit.output_dir);
+        let args = api_args(&unit, &unit.output_dir);
 
         for flag in [NO_STDLIB_SEARCH, "-no-reflect"] {
             assert!(
@@ -464,7 +455,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let unit = unit(tmp.path());
 
-        let shared = crate::kotlinc::build_args(&unit, &unit.sources, "21", &unit.output_dir);
+        let shared = crate::kotlinc::build_args(&unit, &unit.sources, &unit.output_dir);
 
         assert!(
             !shared.contains(&NO_STDLIB_SEARCH.to_string()),

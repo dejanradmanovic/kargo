@@ -80,6 +80,10 @@ fn compute_distinguishes_every_input_that_changes_the_output() {
         ),
         ("test flag", fingerprint_of(tmp.path(), |u| u.is_test = true)),
         (
+            "jvm target",
+            fingerprint_of(tmp.path(), |u| u.java_target = "17".into()),
+        ),
+        (
             "compiler args",
             fingerprint_of(tmp.path(), |u| u.compiler_args = vec!["-Werror".into()]),
         ),
@@ -420,8 +424,28 @@ fn the_fingerprint_byte_format_is_unchanged() {
 
     let mut hasher = Sha256::new();
     for part in [
-        "unit:", "main", "\n", "kotlin:", "2.3.0", "\n", "target:", "jvm", "\n", "test:", "false", "\n", "arg:",
-        "-Werror", "\n", "cp:", "d/a.jar", "\n", "cp:", "d/b.jar", "\n",
+        "unit:",
+        "main",
+        "\n",
+        "kotlin:",
+        "2.3.0",
+        "\n",
+        "target:",
+        "jvm",
+        "\n",
+        "jvm-target:",
+        "21",
+        "\n",
+    ] {
+        hasher.update(part.as_bytes());
+    }
+    for flag in kargo_compiler::kotlinc::ADDED_FLAGS {
+        hasher.update(b"flag:");
+        hasher.update(flag.as_bytes());
+        hasher.update(b"\n");
+    }
+    for part in [
+        "test:", "false", "\n", "arg:", "-Werror", "\n", "cp:", "d/a.jar", "\n", "cp:", "d/b.jar", "\n",
     ] {
         hasher.update(part.as_bytes());
     }
@@ -488,6 +512,10 @@ fn the_settings_hash_covers_every_input_that_is_not_source_content() {
         (
             "compiler args",
             settings_of(tmp.path(), "2.3.0", |u| u.compiler_args = vec!["-Werror".into()]),
+        ),
+        (
+            "jvm target",
+            settings_of(tmp.path(), "2.3.0", |u| u.java_target = "17".into()),
         ),
         (
             "classpath",

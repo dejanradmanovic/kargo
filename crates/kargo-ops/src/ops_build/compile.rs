@@ -87,6 +87,7 @@ pub(crate) fn assemble_unit(phase: Phase<'_>) -> CompilationUnit {
             .collect(),
         classpath: compile_classpath,
         output_dir: ctx.classes_dir.clone(),
+        java_target: ctx.preflight.java_target.clone(),
         compiler_args,
         is_test: false,
         generated_sources: generated_dirs,
@@ -165,7 +166,6 @@ fn invoke_compiler(phase: Phase<'_>, unit: &CompilationUnit, sources: &[PathBuf]
                 target: ctx.target,
                 toolchain: ctx.preflight.toolchain.clone(),
                 jdk_home: ctx.preflight.jdk.home.clone(),
-                java_target: ctx.preflight.java_target.clone(),
                 daemon: phase.daemon.cloned(),
             });
             let output = progress::during(phase, &progress_message("Compiling", unit), || {
@@ -209,7 +209,6 @@ fn compile_incrementally(
     let job = buildtools::Job {
         unit,
         sources,
-        java_target: &ctx.preflight.java_target,
         project_dir: &ctx.project_dir,
         profile: &ctx.profile_name,
         kotlin_version: &ctx.preflight.toolchain.version.to_string(),
@@ -245,7 +244,6 @@ fn restore_invalidates(ctx: &crate::BuildContext, unit: &CompilationUnit) -> Pat
     buildtools::Job {
         unit,
         sources: &[],
-        java_target: &ctx.preflight.java_target,
         project_dir: &ctx.project_dir,
         profile: &ctx.profile_name,
         kotlin_version: &ctx.preflight.toolchain.version.to_string(),

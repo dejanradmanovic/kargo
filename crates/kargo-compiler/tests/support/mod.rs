@@ -31,6 +31,7 @@ pub fn unit(name: &str, output_dir: PathBuf) -> CompilationUnit {
         resource_dirs: vec![],
         classpath: vec![],
         output_dir,
+        java_target: "21".to_string(),
         compiler_args: vec![],
         is_test: false,
         generated_sources: vec![],

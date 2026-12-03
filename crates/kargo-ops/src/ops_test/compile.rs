@@ -76,6 +76,7 @@ pub(super) fn assemble_unit(session: &Session<'_>, sources: Vec<PathBuf>) -> Com
             .collect(),
         classpath: test_runtime_jars(session),
         output_dir: session.test_classes_dir.clone(),
+        java_target: build.preflight.java_target.clone(),
         compiler_args,
         is_test: true,
         generated_sources: vec![],
@@ -126,7 +127,6 @@ fn invoke_compiler(session: &Session<'_>, unit: &CompilationUnit, sources: &[Pat
         target: build.target,
         toolchain: build.preflight.toolchain.clone(),
         jdk_home: build.preflight.jdk.home.clone(),
-        java_target: build.preflight.java_target.clone(),
         daemon: session.daemon.clone(),
     });
 

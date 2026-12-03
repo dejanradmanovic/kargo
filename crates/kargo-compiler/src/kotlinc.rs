@@ -32,19 +32,17 @@ pub struct JvmCompiler {
     target: KotlinTarget,
     toolchain: ToolchainPaths,
     jdk_home: PathBuf,
-    java_target: String,
     /// The daemon to compile in, or `None` to spawn the launcher.
     daemon: Option<Daemon>,
 }
 
 impl JvmCompiler {
-    /// Bind a JVM compiler to one target, toolchain, JDK home and `-jvm-target` value.
-    pub fn new(target: KotlinTarget, toolchain: ToolchainPaths, jdk_home: PathBuf, java_target: String) -> Self {
+    /// Bind a JVM compiler to one target, toolchain and JDK home.
+    pub fn new(target: KotlinTarget, toolchain: ToolchainPaths, jdk_home: PathBuf) -> Self {
         Self {
             target,
             toolchain,
             jdk_home,
-            java_target,
             daemon: None,
         }
     }
@@ -83,7 +81,7 @@ impl JvmCompiler {
 
         std::fs::create_dir_all(output_dir).map_err(KargoError::Io)?;
 
-        let args = build_args(unit, sources, &self.java_target, output_dir);
+        let args = build_args(unit, sources, output_dir);
 
         let argfile_path = env.build_dir().join(format!("kotlinc-{}-args.txt", unit.name));
         let argfile_arg = argfile::write(&argfile_path, &args)?;
@@ -241,22 +239,24 @@ impl TargetCompiler for JvmCompiler {
     }
 }
 
+/// Flags Kargo passes whatever the unit, hashed so that editing them recompiles.
+/// `-no-reflect` because nothing puts kotlin-reflect on the runtime classpath.
+pub const ADDED_FLAGS: [&str; 1] = ["-no-reflect"];
+
 /// The `kotlinc` arguments for one unit, in the order they are written to the
 /// [argfile](crate::argfile).
 ///
 /// `sources` is the unit's sources already expanded, so that a caller that has
 /// to look at the list first — to decide there is nothing to compile — does
 /// not walk the generated directories twice.
-pub fn build_args(unit: &CompilationUnit, sources: &[PathBuf], java_target: &str, output_dir: &Path) -> Vec<String> {
+pub fn build_args(unit: &CompilationUnit, sources: &[PathBuf], output_dir: &Path) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "-d".into(),
         output_dir.to_string_lossy().into(),
         "-jvm-target".into(),
-        java_target.to_string(),
-        // Nothing puts kotlin-reflect on the runtime classpath, so the compiler
-        // must not add it to this one; a project that reflects declares it.
-        "-no-reflect".into(),
+        unit.java_target.clone(),
     ];
+    args.extend(ADDED_FLAGS.iter().map(|flag| (*flag).to_string()));
 
     if !unit.classpath.is_empty() {
         args.push("-classpath".into());
@@ -389,7 +389,6 @@ mod tests {
                 kotlin_native: None,
             },
             PathBuf::from("/jdks/25"),
-            "21".to_string(),
         )
     }
 

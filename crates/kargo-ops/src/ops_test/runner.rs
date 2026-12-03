@@ -330,6 +330,7 @@ mod tests {
             resource_dirs: vec![],
             classpath,
             output_dir: PathBuf::from("out"),
+            java_target: "21".to_string(),
             compiler_args: vec![],
             is_test: true,
             generated_sources: vec![],
