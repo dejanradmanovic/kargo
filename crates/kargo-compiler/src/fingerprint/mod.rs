@@ -127,6 +127,16 @@ fn hash_settings(hasher: &mut Sha256, unit: &CompilationUnit, kotlin_version: &s
     hasher.update(unit.target.kebab_name().as_bytes());
     hasher.update(b"\n");
 
+    hasher.update(b"jvm-target:");
+    hasher.update(unit.java_target.as_bytes());
+    hasher.update(b"\n");
+
+    for flag in crate::kotlinc::ADDED_FLAGS {
+        hasher.update(b"flag:");
+        hasher.update(flag.as_bytes());
+        hasher.update(b"\n");
+    }
+
     hasher.update(b"test:");
     hasher.update(if unit.is_test {
         "true".as_bytes()

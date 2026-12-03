@@ -26,7 +26,6 @@ fn resolve(target: KotlinTarget) -> Box<dyn kargo_compiler::dispatch::TargetComp
         target,
         toolchain: toolchain(),
         jdk_home: PathBuf::from("/jdk/21"),
-        java_target: "21".to_string(),
         daemon: None,
     })
 }

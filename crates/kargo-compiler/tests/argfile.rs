@@ -59,7 +59,7 @@ fn a_classpath_too_long_for_a_command_line_fits_in_an_argfile() {
     let unit = unit_with_many_dependencies(400, 200);
     let sources = unit.sources.clone();
 
-    let args = kotlinc::build_args(&unit, &sources, "17", &dir.path().join("classes"));
+    let args = kotlinc::build_args(&unit, &sources, &dir.path().join("classes"));
 
     let command_line = args.join(" ");
     assert!(
@@ -92,7 +92,7 @@ fn a_dependency_path_with_a_space_survives_a_long_classpath() {
     unit.classpath.push(PathBuf::from(r"C:\Program Files\deps\extra.jar"));
 
     let sources = unit.sources.clone();
-    let args = kotlinc::build_args(&unit, &sources, "17", &dir.path().join("classes"));
+    let args = kotlinc::build_args(&unit, &sources, &dir.path().join("classes"));
     let path = dir.path().join("args.txt");
     argfile::write(&path, &args).unwrap();
 
@@ -133,7 +133,7 @@ fn the_jvm_backend_spawns_the_launcher_with_only_an_argfile() {
         kotlinc: kargo_toolchain::discovery::launcher(&kotlin_home, "kotlinc"),
         kotlin_native: None,
     };
-    let compiler = JvmCompiler::new(KotlinTarget::Jvm, toolchain, dir.path().join("jdk"), "17".to_string());
+    let compiler = JvmCompiler::new(KotlinTarget::Jvm, toolchain, dir.path().join("jdk"));
 
     let manifest =
         Manifest::parse_toml("[package]\nname = \"sample\"\nversion = \"0.1.0\"\nkotlin = \"2.2.21\"\n").unwrap();
@@ -221,6 +221,7 @@ fn unit_with_many_dependencies(jars: usize, sources: usize) -> CompilationUnit {
             })
             .collect(),
         output_dir: root.join("build").join("classes"),
+        java_target: "21".to_string(),
         compiler_args: vec![],
         is_test: false,
         generated_sources: vec![],

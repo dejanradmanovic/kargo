@@ -57,8 +57,6 @@ pub struct Request {
     pub toolchain: ToolchainPaths,
     /// The JDK the compiler runs on.
     pub jdk_home: PathBuf,
-    /// The `-jvm-target` value.
-    pub java_target: String,
     /// The daemon to compile in, or `None` for a fresh JVM per build.
     pub daemon: Option<crate::daemon::Daemon>,
 }
@@ -67,12 +65,7 @@ pub struct Request {
 pub fn resolve(request: Request) -> Box<dyn TargetCompiler> {
     match request.target {
         KotlinTarget::Jvm | KotlinTarget::Android => {
-            let mut compiler = crate::kotlinc::JvmCompiler::new(
-                request.target,
-                request.toolchain,
-                request.jdk_home,
-                request.java_target,
-            );
+            let mut compiler = crate::kotlinc::JvmCompiler::new(request.target, request.toolchain, request.jdk_home);
             if let Some(daemon) = request.daemon {
                 compiler = compiler.with_daemon(daemon);
             }
