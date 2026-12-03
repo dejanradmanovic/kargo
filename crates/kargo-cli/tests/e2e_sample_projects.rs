@@ -19,8 +19,8 @@
 mod support;
 
 use support::{
-    appears_while_running, copy_sample, generated, jar_entries, jar_entry_text, kargo_ok, kargo_spawn, lockfile_text,
-    port_is_free, read, samples_dir, stop_politely, variant_dir, walk, write,
+    appears_while_running, copy_sample, generated, jar_entries, jar_entry_text, kargo_err, kargo_ok, kargo_spawn,
+    lockfile_text, port_is_free, read, samples_dir, stop_politely, variant_dir, walk, write,
 };
 
 /// Every sample under `tests/projects/`. The lockfile check covers all of
@@ -237,6 +237,60 @@ fn ksp_sample_builds_runs_and_tests_against_the_generated_module() {
     assert!(
         output.contains("3 tests successful"),
         "the sample's three tests did not all run:\n{output}"
+    );
+}
+
+/// A failing build has to read as the error, with nothing in front of it.
+///
+/// The build-tools backend is handed no Kotlin home, so a compiler left to add
+/// the stdlib, the script runtime and reflect from one printed three `Unable to
+/// find` warnings above every error. Diagnostics are only printed when a build
+/// fails, so they appeared exactly when someone was reading an error.
+/// `ktor-sample` is the one sample on a Kotlin the backend serves, which is why
+/// this lives beside its other tests rather than with the plain build checks.
+#[test]
+fn a_failing_build_on_the_backend_prints_the_error_and_nothing_above_it() {
+    require_e2e!("a_failing_build_on_the_backend_prints_the_error_and_nothing_above_it");
+    let project = copy_sample("ktor-sample");
+    let dir = project.path();
+
+    let source = dir
+        .join("src")
+        .join("main")
+        .join("kotlin")
+        .join("com")
+        .join("example")
+        .join("SelfCheck.kt");
+    let broken = format!(
+        "{}\nprivate fun needsAnArgument(x: Int) = x\nprivate val missingIt = needsAnArgument()\n",
+        read(&source)
+    );
+    write(&source, &broken);
+
+    let failed = kargo_err(dir, &["build"]);
+    let output = failed.combined();
+
+    assert!(
+        variant_dir(dir, "dev").join("bta-main-spec.txt").is_file(),
+        "the backend never ran, so this output says nothing about it:\n{output}"
+    );
+    assert!(
+        output.contains("No value passed for parameter 'x'"),
+        "the compiler's error is the whole reason the diagnostics are printed:\n{output}"
+    );
+    assert!(
+        !output.contains("in the Kotlin home directory"),
+        "Kargo supplies the stdlib itself, so nothing should be searching a Kotlin home:\n{output}"
+    );
+
+    let ahead: Vec<&str> = output
+        .lines()
+        .take_while(|line| !line.contains("error:"))
+        .filter(|line| line.contains("warning:"))
+        .collect();
+    assert!(
+        ahead.is_empty(),
+        "these were printed above the error the user is looking for: {ahead:?}"
     );
 }
 

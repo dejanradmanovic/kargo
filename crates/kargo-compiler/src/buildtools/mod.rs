@@ -38,6 +38,13 @@ pub use provision::provisioned_jars;
 // that failed on the code.
 const EXIT_BACKEND_ERROR: i32 = 2;
 
+// The API is handed no Kotlin home, so a compiler left to add kotlin-stdlib,
+// kotlin-script-runtime and kotlin-reflect from one searches a directory it was
+// never given and warns three times -- above the error a failing build is
+// reporting. Kargo puts the stdlib on the unit's classpath itself, and
+// `-kotlin-home` would silence the warnings at the cost of a second copy of it.
+const NO_IMPLICIT_JARS: [&str; 2] = ["-no-stdlib", "-no-reflect"];
+
 /// A provisioned backend: the jars, the shim, and the JVM to run them on.
 pub struct Toolchain {
     /// `java`, from the JDK the build already uses.
@@ -125,7 +132,7 @@ impl Toolchain {
             }
         }
 
-        let args = without_destination(&crate::kotlinc::build_args(job.unit, &[], job.java_target, output_dir));
+        let args = api_args(job.unit, job.java_target, output_dir);
 
         let spec_file = spec::Spec {
             implementation: &self.implementation,
@@ -179,6 +186,20 @@ impl Toolchain {
             spec_file.to_string_lossy().to_string(),
         ]
     }
+}
+
+// `kotlinc`'s arguments for this unit, less the destination and plus the flags
+// above. The sources are left out for the same reason the destination is: the
+// API takes both as parameters of its own.
+fn api_args(unit: &CompilationUnit, java_target: &str, output_dir: &Path) -> Vec<String> {
+    let mut args: Vec<String> = NO_IMPLICIT_JARS.iter().map(|flag| (*flag).to_string()).collect();
+    args.extend(without_destination(&crate::kotlinc::build_args(
+        unit,
+        &[],
+        java_target,
+        output_dir,
+    )));
+    args
 }
 
 // The API carries the destination as a parameter and rejects the flag: today
@@ -341,7 +362,10 @@ mod tests {
         let spec = tmp.path().join("build").join("bta-main-spec.txt");
         let written = std::fs::read_to_string(&spec).expect("the spec is written before the spawn");
         assert!(
-            written.contains("source=") && written.contains("work=") && written.contains("arg=-jvm-target"),
+            written.contains("source=")
+                && written.contains("work=")
+                && written.contains("arg=-jvm-target")
+                && written.contains("arg=-no-stdlib"),
             "the shim is given its sources, its state directory and the kotlinc arguments: {written}"
         );
         assert!(
@@ -418,6 +442,42 @@ mod tests {
             vec!["-jvm-target".to_string(), "21".to_string()],
             "the API takes the destination as a parameter and makes the flag an error in 2.5"
         );
+    }
+
+    #[test]
+    fn the_api_is_told_not_to_look_for_the_jars_kargo_supplies() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let unit = unit(tmp.path());
+
+        let args = api_args(&unit, "21", &unit.output_dir);
+
+        for flag in NO_IMPLICIT_JARS {
+            assert!(
+                args.contains(&flag.to_string()),
+                "without {flag} the compiler searches a Kotlin home it was never given and \
+                 warns about three missing jars above the error: {args:?}"
+            );
+        }
+        assert!(
+            !args.contains(&"-d".to_string()),
+            "the destination is still the API's parameter, not a flag: {args:?}"
+        );
+    }
+
+    #[test]
+    fn the_kotlinc_arguments_keep_the_compilers_own_stdlib() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let unit = unit(tmp.path());
+
+        let shared = crate::kotlinc::build_args(&unit, &unit.sources, "21", &unit.output_dir);
+
+        for flag in NO_IMPLICIT_JARS {
+            assert!(
+                !shared.contains(&flag.to_string()),
+                "{flag} belongs to the backend alone: the launcher is given a Kotlin home, and \
+                 telling it to skip those jars would drop kotlin-reflect off its classpath"
+            );
+        }
     }
 
     #[test]
