@@ -15,3 +15,6 @@ Thumbs.db
 
 # Built documentation
 docs/book/
+
+# npm packaging: `npm link` in packaging/npm/ creates these.
+node_modules/

@@ -1,0 +1,37 @@
+{
+  "name": "@kargobuild/kargo",
+  "version": "0.7.0",
+  "description": "A fast, modern build and dependency management tool for Kotlin, written in Rust.",
+  "keywords": [
+    "kotlin",
+    "build-tool",
+    "package-manager",
+    "maven",
+    "kmp",
+    "gradle-alternative"
+  ],
+  "homepage": "https://kargo.build",
+  "bugs": "https://github.com/kargobuild/kargo/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kargobuild/kargo.git",
+    "directory": "packaging/npm/kargo"
+  },
+  "license": "MIT OR Apache-2.0",
+  "bin": {
+    "kargo": "bin/kargo.js"
+  },
+  "files": [
+    "bin/kargo.js"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "@kargobuild/kargo-darwin-arm64": "0.7.0",
+    "@kargobuild/kargo-darwin-x64": "0.7.0",
+    "@kargobuild/kargo-linux-arm64": "0.7.0",
+    "@kargobuild/kargo-linux-x64": "0.7.0",
+    "@kargobuild/kargo-win32-x64": "0.7.0"
+  }
+}

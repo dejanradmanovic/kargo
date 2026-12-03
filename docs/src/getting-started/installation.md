@@ -90,6 +90,52 @@ Confirm it works:
 kargo --version
 ```
 
+## Install with npm
+
+For a project that already has Node in its toolchain, or a CI image that has npm
+and little else:
+
+```bash
+npm i -g @kargobuild/kargo
+kargo --version
+```
+
+Or without installing anything globally:
+
+```bash
+npx @kargobuild/kargo new hello
+```
+
+`@kargobuild/kargo` carries no binary of its own. It declares one
+`optionalDependencies` entry per platform, each tagged with `os` and `cpu`, so
+npm installs the one that matches the host and skips the other four:
+
+| Host | Package |
+|---|---|
+| Linux, x86-64 | `@kargobuild/kargo-linux-x64` |
+| Linux, ARM64 | `@kargobuild/kargo-linux-arm64` |
+| macOS, Apple silicon | `@kargobuild/kargo-darwin-arm64` |
+| macOS, Intel | `@kargobuild/kargo-darwin-x64` |
+| Windows, x86-64 | `@kargobuild/kargo-win32-x64` |
+
+Any client that honours `os` and `cpu` resolves it the same way, pnpm and Yarn
+included.
+
+Two things to know before choosing this path over the archive above:
+
+- **`kargo` starts through Node.** What lands on your `PATH` is a launcher that
+  execs the native binary, costing tens of milliseconds per invocation that the
+  prebuilt archive does not. For a command you run all day, prefer the binary.
+- **`--omit=optional` and `--no-optional` break it.** Either flag skips the
+  platform package, and `kargo` then exits reporting exactly that. Install
+  without them.
+
+musl systems, Alpine included, are not covered: the Linux packages declare
+`"libc": ["glibc"]`, so npm skips them there and the launcher has nothing to
+run. Use [Install from source](#install-from-source).
+
+To pin a version rather than take the newest, `npm i -g @kargobuild/kargo@0.7.0`.
+
 ## Install from source
 
 For a platform with no published binary, or to run an unreleased `main`. This path
@@ -161,6 +207,10 @@ release. From a source checkout:
 git pull && cargo install --path crates/kargo-cli --force
 ```
 
+Installed through npm? Use `npm i -g @kargobuild/kargo@latest`. Do not use `self
+update` there: it would replace the binary inside the platform package, which
+the next `npm install` overwrites.
+
 ## Uninstalling
 
 Remove the binary, then the one directory Kargo writes to:
@@ -171,6 +221,8 @@ rm -rf ~/.kargo
 ```
 
 Installed from source instead? `cargo uninstall kargo-cli` removes the binary.
+Through npm, `npm rm -g @kargobuild/kargo` removes it and the platform package
+with it. Either way, `~/.kargo` is left behind and is yours to delete.
 
 ## Platform notes
 

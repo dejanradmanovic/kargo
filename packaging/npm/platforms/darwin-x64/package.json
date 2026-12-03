@@ -1,0 +1,23 @@
+{
+  "name": "@kargobuild/kargo-darwin-x64",
+  "version": "0.7.0",
+  "description": "The kargo binary for macOS on Intel.",
+  "homepage": "https://kargo.build",
+  "bugs": "https://github.com/kargobuild/kargo/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kargobuild/kargo.git",
+    "directory": "packaging/npm/platforms/darwin-x64"
+  },
+  "license": "MIT OR Apache-2.0",
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bin/kargo"
+  ],
+  "preferUnplugged": true
+}
