@@ -25,9 +25,9 @@ worse than no shim. Optional dependencies also put the download behind npm's own
 tarball integrity, so no install-time verification code has to be right.
 
 That integrity covers the registry-to-user hop only. The release-to-package hop
-is ours, and the staging step in #309 must verify each archive against its
-`sha256sums.txt` row **before** extracting it — otherwise npm is faithfully
-distributing whatever we happened to download.
+is ours, and the `publish-npm` job checks every archive against its
+`sha256sums.txt` row **before** extracting any of them — otherwise npm would be
+faithfully distributing whatever we happened to download.
 
 The cost is five extra names under a scope we own, and that `kargo` now starts
 through Node when installed this way — tens of milliseconds a native install
@@ -50,7 +50,11 @@ It does three things beyond exec, each for a reason:
   running. Keep the forwarded list in sync with that module.
 - **Re-raises a terminating signal rather than exiting 1**, so Ctrl+C does not
   read as a build failure to whatever is watching the exit status, and the
-  signal that stopped the build is not lost.
+  signal that stopped the build is not lost. SIGKILL is the exception and
+  cannot be anything else: it is not deliverable to a handler, so a supervisor
+  that escalates to it against the launcher's PID alone leaves the binary
+  running. A supervisor that must own the process directly wants the native
+  install, not this one.
 - **Checks the platform package's version against its own.** Node resolves by
   walking up `node_modules`, so a hoisted copy from an unrelated install can
   answer instead of the pinned optional dependency. Without the check that
@@ -86,11 +90,24 @@ A trusted publisher is configured per package on npmjs.com, and that needs the
 package to already exist. So each of the six is published by hand once:
 
 ```bash
-node scripts/stamp-npm-version.mjs 0.1.0
-# stage the binaries as the workflow does, then:
+# The release decides the version: the binaries and the number must come from
+# the same tag, or the package says one thing and contains another.
+tag=v0.7.0
+
+gh release download "$tag" --dir release --repo kargobuild/kargo
+( cd release && sha256sum --check sha256sums.txt )
+
+# Stage each binary exactly as the "Stage each binary" step in release.yml does,
+# then take the version from the same tag:
+node scripts/stamp-npm-version.mjs "${tag#v}"
+
+# Platform packages first, launcher last, for the reason above.
 npm publish --access public packaging/npm/platforms/linux-x64
-# ... the other four, then the launcher last
+# ... the other four, then:
+npm publish --access public packaging/npm/kargo
 ```
+
+Add `--tag next` for a prerelease version, so it does not take over `latest`.
 
 Then add a trusted publisher to each of the six (repository `kargobuild/kargo`,
 workflow `release.yml`) and set the **`NPM_PUBLISH` repository variable to

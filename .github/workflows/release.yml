@@ -199,11 +199,49 @@ jobs:
 
       # Platform packages first: the launcher pins them by exact version, so
       # publishing it first would leave a window where it resolves to nothing.
+      #
+      # Each one is skipped when that exact name@version is already on the
+      # registry, because npm refuses to republish a version and a run that died
+      # after the third platform would otherwise need a whole new release to
+      # finish. Only a confirmed E404 counts as "not published": a network or
+      # auth failure must not read as absence and publish over nothing.
       - name: Publish
         if: steps.enabled.outputs.ready == 'true'
         run: |
           set -eu
+
+          version="${GITHUB_REF_NAME#v}"
+
+          # Without this a prerelease tag would take over `latest` and become
+          # the default install for everyone.
+          case $version in
+            *-*) tag=next ;;
+            *) tag=latest ;;
+          esac
+          echo "publishing $version under the $tag dist-tag"
+
+          publish() {
+            directory=$1
+            name=$(node -p "require('./$directory/package.json').name")
+
+            if found=$(npm view "$name@$version" version 2>&1) && [ -n "$found" ]; then
+              echo "$name@$version is already published, skipping"
+              return 0
+            fi
+
+            case $found in
+              *E404*) ;;
+              *)
+                printf 'cannot establish whether %s@%s exists:\n%s\n' \
+                  "$name" "$version" "$found" >&2
+                return 1
+                ;;
+            esac
+
+            npm publish --access public --tag "$tag" "$directory"
+          }
+
           for platform in packaging/npm/platforms/*/; do
-            npm publish --access public "$platform"
+            publish "${platform%/}"
           done
-          npm publish --access public packaging/npm/kargo
+          publish packaging/npm/kargo
