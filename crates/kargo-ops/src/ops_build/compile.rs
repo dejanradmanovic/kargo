@@ -81,8 +81,8 @@ pub(crate) fn assemble_unit(phase: Phase<'_>) -> CompilationUnit {
         sources,
         resource_dirs: ctx
             .discovered
-            .main_sources
-            .iter()
+            .main_chain(ctx.target)
+            .into_iter()
             .flat_map(|ss| ss.resource_dirs.clone())
             .collect(),
         classpath: compile_classpath,

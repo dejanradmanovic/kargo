@@ -1,6 +1,6 @@
 # Source Sets
 
-> **Status:** 🟢 Discovery of conventional directories works. 🟡 Intermediate source sets are not yet inferred. ⚪ Explicit `[source-sets.*]` overrides are planned. See [Implementation Status](../status.md).
+> **Status:** 🟢 Conventional directories are discovered and the intermediate source sets are inferred from the target list. ⚪ Explicit `[source-sets.*]` overrides are planned. See [Implementation Status](../status.md).
 
 A source set is a directory of code compiled into one or more targets. Kargo
 discovers them by name; there is nothing to declare.
@@ -32,8 +32,6 @@ templates.
 
 ## The hierarchy
 
-> **Status:** 🟡 Specified; intermediate source sets are not yet inferred.
-
 Writing identical iOS code in `iosArm64Main` and `iosSimulatorArm64Main` is the
 problem intermediate source sets solve. Kargo infers them from your target list:
 
@@ -46,6 +44,7 @@ graph TD
     NATIVE --> APPLE["appleMain"]
     NATIVE --> LINUX["linuxMain"]
     NATIVE --> MINGW["mingwMain"]
+    NATIVE --> ANDROIDNATIVE["androidNativeMain"]
     APPLE --> IOS["iosMain"]
     APPLE --> MACOS["macosMain"]
     APPLE --> TVOS["tvosMain"]
@@ -55,6 +54,7 @@ graph TD
     LINUX --> LINUXX64["linuxX64Main"]
     JSWASM --> JS["jsMain"]
     JSWASM --> WASM["wasmJsMain"]
+    JSWASM --> WASI["wasmWasiMain"]
 ```
 
 | Intermediate set | Covers |
@@ -63,13 +63,20 @@ graph TD
 | `appleMain` | iOS, macOS, tvOS, watchOS |
 | `iosMain` | every iOS target |
 | `macosMain` | macOS targets |
+| `tvosMain` | tvOS targets |
+| `watchosMain` | watchOS targets |
 | `linuxMain` | Linux targets |
+| `mingwMain` | Windows targets |
+| `androidNativeMain` | Android NDK targets |
 | `jsAndWasmMain` | `js`, `wasm-js`, `wasm-wasi` |
 
 Only the directories you create exist. A project with one `iosMain` and no
-`iosArm64Main` is normal and correct.
+`iosArm64Main` is normal and correct, and so is a gap in the middle: with
+`appleMain` and `iosArm64Main` but no `iosMain`, the leaf depends on `appleMain`
+directly.
 
-Each `*Main` set has a matching `*Test` set with the same relationships.
+Each `*Main` set has a matching `*Test` set with the same relationships, and
+also sees its own `*Main`.
 
 ## What goes where
 

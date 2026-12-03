@@ -61,7 +61,7 @@ Last reviewed against the source tree at version **0.2.0**.
 | [Native targets](reference/targets.md#native) | 🟡 | Compiler backend exists; not reachable from a multi-target build yet. |
 | [WebAssembly targets](reference/targets.md#webassembly) | ⚪ | |
 | [Multi-target builds](guide/multiplatform.md) | 🟡 | Targets build one at a time via `--target`; no single-pass KMP build. |
-| [Source-set hierarchy inference](reference/source-sets.md) | 🟡 | Discovery and hierarchy modules exist; intermediate source sets are not inferred. |
+| [Source-set hierarchy inference](reference/source-sets.md) | 🟢 | Intermediate sets are inferred from the target list, a build compiles the chain for its own target, and resources merge along it. |
 | [`expect`/`actual` validation](guide/multiplatform.md#expectactual-validation) | ⚪ | |
 | [CInterop](guide/multiplatform.md#cinterop) | ⚪ | `[target.*.cinterop]` parses. |
 | [Compose Multiplatform](guide/compose.md) | ⚪ | `[compose]` parses and source-set discovery knows about Compose resources, but the compiler-plugin module is a stub. |
