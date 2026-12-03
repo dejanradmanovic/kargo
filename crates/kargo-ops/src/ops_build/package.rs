@@ -139,7 +139,10 @@ pub(super) fn copy_dir_contents(src: &Path, dst: &Path) {
     for entry in entries.flatten() {
         let path = entry.path();
         let dest = dst.join(entry.file_name());
-        if path.is_dir() {
+        let is_dir = path.is_dir();
+        clear_conflicting(&dest, is_dir);
+
+        if is_dir {
             if let Err(e) = std::fs::create_dir_all(&dest) {
                 tracing::warn!("Failed to create directory {}: {e}", dest.display());
             }
@@ -147,6 +150,21 @@ pub(super) fn copy_dir_contents(src: &Path, dst: &Path) {
         } else if let Err(e) = std::fs::copy(&path, &dest) {
             tracing::warn!("Failed to copy {} to {}: {e}", path.display(), dest.display());
         }
+    }
+}
+
+// A name a less specific source set staged as the other kind: neither
+// `create_dir_all` nor `copy` replaces one with the other, so without this the
+// entry that should win is dropped with nothing but a warning.
+fn clear_conflicting(dest: &Path, incoming_is_dir: bool) {
+    let removed = match (incoming_is_dir, dest.is_dir(), dest.is_file()) {
+        (true, false, true) => std::fs::remove_file(dest),
+        (false, true, false) => std::fs::remove_dir_all(dest),
+        _ => return,
+    };
+
+    if let Err(e) = removed {
+        tracing::warn!("Failed to replace {}: {e}", dest.display());
     }
 }
 
@@ -583,6 +601,42 @@ mod tests {
             std::fs::read_to_string(dst.join("config.properties")).ok().as_deref(),
             Some("new"),
             "a stale copy from an earlier build must not win"
+        );
+    }
+
+    #[test]
+    fn a_more_specific_directory_replaces_a_file_at_the_same_name() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let src = tmp.path().join("jvmMain");
+        let dst = tmp.path().join("out");
+        write(&src.join("config").join("app.properties"), "specific");
+        write(&dst.join("config"), "shared");
+
+        copy_dir_contents(&src, &dst);
+
+        assert_eq!(
+            std::fs::read_to_string(dst.join("config").join("app.properties"))
+                .ok()
+                .as_deref(),
+            Some("specific"),
+            "the more specific source set wins, so a file in the way is replaced"
+        );
+    }
+
+    #[test]
+    fn a_more_specific_file_replaces_a_directory_at_the_same_name() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let src = tmp.path().join("jvmMain");
+        let dst = tmp.path().join("out");
+        write(&src.join("config"), "specific");
+        write(&dst.join("config").join("app.properties"), "shared");
+
+        copy_dir_contents(&src, &dst);
+
+        assert_eq!(
+            std::fs::read_to_string(dst.join("config")).ok().as_deref(),
+            Some("specific"),
+            "the more specific source set wins, so a directory in the way is replaced"
         );
     }
 
