@@ -110,14 +110,11 @@ can be the one.
 | 13 required status checks, plus CodeQL | CI |
 
 [`.coderabbit.yaml`](https://github.com/dejanradmanovic/kargo/blob/main/.coderabbit.yaml)
-at the repository root is what makes that workable, and it is commented with the
-reason for every setting. Two decide the shape of a review:
+at the repository root is what makes that workable. Two settings decide the
+shape of a review:
 
 - **`auto_approvals.max_merge_risk: low`** — CodeRabbit approves what it rates
   low risk and withholds on moderate and above, which is where a person looks.
-  `merge_risk_instructions` in the same file says what counts as which: docs,
-  tests and behavior-preserving refactors are low, while resolution, the lockfile
-  format, cache keying, the daemon, exit codes and the release machinery are not.
 - **`auto_approvals.allow_author_approval: false`** — you cannot satisfy the
   required review on your own pull request by commenting `@coderabbitai approve`
   on it.
@@ -130,9 +127,9 @@ has to be resolved before the merge button works.
 Resolving is not agreeing. When a finding is wrong, or asks for something the
 conventions refuse — a comment that would break
 `scripts/check-comment-budget.sh` is the recurring one — say why and resolve the
-thread. The `path_instructions` in `.coderabbit.yaml` teach it the house rules so
-this stays rare; when one slips through anyway, the fix is a line in those
-instructions, not a comment in the code.
+thread. CodeRabbit reads the conventions from CLAUDE.md and the nested
+`crates/*/CLAUDE.md`, which are in its default guideline patterns, so the config
+carries no second copy of them.
 
 ### The approval is not durable
 

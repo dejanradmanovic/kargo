@@ -1,250 +1,39 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-#
-# CodeRabbit is an approver on this repository, not only a commenter, and the
-# `main` ruleset decides what that costs: one approving review, and every review
-# thread resolved before the merge. So every nit is a merge gate, and this file
-# exists to keep CodeRabbit from gating the merge on opinions the project has
-# already decided against -- comments it wants added, a banner it wants kept, a
-# clippy finding the pre-commit hook already failed on.
-#
-# CLAUDE.md and the nested crates/*/CLAUDE.md are the source of truth for the
-# conventions, and CodeRabbit reads them: `**/CLAUDE.md` and `**/.cursor/rules/*`
-# are in the default code_guidelines patterns, which knowledge_base below extends
-# rather than replaces. The path instructions are therefore not a second copy of
-# the rules; they name the handful CodeRabbit's defaults argue against.
-
 tone_instructions: >-
   Terse and factual. Name the defect and the fix in a sentence or two; no praise,
   no preamble, no restating the diff. Raise a style point only when CLAUDE.md or
   a script in scripts/ backs it, and cite the one that does.
 
 reviews:
-  # `chill` rather than `quiet`: an approval that arrives with the minor findings
-  # suppressed is worth less than one that arrives with them raised, and the
-  # author can resolve a thread they disagree with -- the gate is resolution, not
-  # agreement.
   profile: chill
-
-  # Nobody to suggest: one active maintainer.
   suggested_reviewers: false
 
   auto_approvals:
     enabled: true
-
-    # The ruleset asks for one approving review, so this is the whole gate on a
-    # low-risk change. merge_risk_instructions below says what counts as low
-    # here; anything moderate or above withholds the approval and a person looks.
     max_merge_risk: low
-
-    # Defaults to true, which would let the author of a pull request comment
-    # `@coderabbitai approve` on it and satisfy the single required review with
-    # no review having happened. On a repository with one active maintainer that
-    # empties the gate; the ruleset's admin bypass covers a merge that genuinely
-    # has to happen anyway.
     allow_author_approval: false
 
   auto_review:
-    # `dismiss_stale_reviews_on_push: true` in the ruleset means the approval is
-    # re-earned on every push, so a reviewer that pauses itself after five
-    # reviewed commits leaves a long-running pull request permanently
-    # unapprovable. 0 disables the pause.
     auto_pause_after_reviewed_commits: 0
 
   pre_merge_checks:
     title:
-      # `PR title` is a required status check running
-      # scripts/check-conventional-subject.sh, which derives the scope list from
-      # [workspace].members. A second opinion on the same string can only
-      # disagree with the one that counts.
       mode: "off"
 
-  # What a mistake costs after the merge, which is what max_merge_risk gates on.
-  merge_risk_instructions: |
-    Rate risk by what a mistake costs after the merge, not by the size of the diff.
-
-    Low risk: documentation under docs/src, README and CONTRIBUTING, a new test
-    or fixture, a sample project under tests/projects landing with its
-    regenerated Kargo.lock, a dependency bump the lockfile and the test matrix
-    already cover, and a refactor that moves code without changing behavior.
-
-    Moderate or above, and worth a person's eyes:
-
-    - Dependency resolution (kargo-resolver) and the Maven protocol
-      (kargo-maven). Resolution decides which versions a user's build gets, and
-      a wrong answer is silent.
-    - The lockfile format in kargo-core, which every committed Kargo.lock in the
-      wild is already written against.
-    - Build-cache keying and fingerprinting in kargo-compiler. A key that is too
-      coarse serves a stale artifact, so the build is wrong rather than slow.
-    - Incremental compilation and the build-tools adapter path.
-    - The compiler daemon's lifecycle, heap sizing and handle inheritance.
-    - `KargoError::exit_code`. The codes are a documented interface, so
-      reclassifying one breaks anything scripting kargo.
-    - Release machinery: release-plz.toml, .github/workflows/release*.yml, and
-      the job names the `main` ruleset pins as required checks.
-    - The convention gates in scripts/ and their baselines.
-    - Anything that deletes files or writes outside the project directory --
-      `kargo clean`, `kargo self clean`, the cache reclaim paths.
-
-  # Exclusions only: a positive pattern here would turn the list into an
-  # allowlist and silence everything it does not name. These patterns also drive
-  # the sparse checkout CodeRabbit reviews from.
   path_filters:
     - "!target/**"
-    - "!docs/book/**" # mdBook output, gitignored
+    - "!docs/book/**"
     - "!Cargo.lock"
-    - "!CHANGELOG.md" # release-plz generates it; hand-editing it is banned
-    - "!scripts/*-baseline" # the recorded violations, not code
-
-  path_instructions:
-    - path: "crates/**/*.rs"
-      instructions: |
-        CLAUDE.md and the nested crates/*/CLAUDE.md are the source of truth and
-        are not restated here. These are the rules whose opposite you are most
-        likely to suggest:
-
-        - Comments are a budget, not a virtue. scripts/check-comment-budget.sh
-          fails a file past 40 comment lines per 100 code lines, so a comment
-          asked for in review can break CI. Ask for one only when it carries
-          what the code cannot: intent, a non-local invariant, a subtle failure
-          mode, a coupling between two places that must stay in sync. A comment
-          that restates a name or narrates the code is itself the defect, and
-          the fix is the rename or the extraction.
-        - Banner comments are banned (scripts/check-banner-comments.sh), and so
-          is citing an issue number from a comment
-          (scripts/check-issue-references.sh) -- the number belongs in the
-          commit message.
-        - `///` goes on `pub` items only, one sentence, with `# Errors`,
-          `# Panics` and `# Safety` only where the signature demands them.
-        - Inside a `#[cfg(test)]` module the test conventions apply in full: no
-          comments and no doc comments at all, no `test_` prefix, every assert
-          carries a message.
-        - No raw `println!`. User-facing output goes through `kargo_util::ui`,
-          which owns verbosity, color and ASCII fallback; `ui::data` is the
-          only one that writes to stdout.
-        - No `.unwrap()` or `.expect()` outside kargo-cli, where it is confined
-          to `main()` setup. Propagate with `?`.
-        - Every `KargoError` variant carries `code(...)` and, where there is a
-          next step, `help(...)`, and is classified in `KargoError::exit_code`.
-          `KargoError::Generic` is the last resort
-          (scripts/check-error-conventions.sh).
-        - ~400 production lines per file (scripts/check-file-length.sh), 60
-          lines and nesting depth 5 per function, six arguments at most. Past
-          those the fix is a params struct or a split, never an `#[allow]`.
-        - The module path is part of the name, so it is `config::Global`, not
-          `config::GlobalConfig`, and `download::text`, not
-          `download::download_text`.
-
-        Do not report formatting or clippy findings. `cargo fmt --check` and
-        `cargo clippy --workspace --all-targets -- -D warnings` run in the
-        pre-commit hook and are required checks on every pull request.
-
-    - path: "crates/*/tests/**/*.rs"
-      instructions: |
-        Tests carry no comments and no doc comments. The test name and the
-        assertion message are the explanation, and where they are not, the fix
-        is to rename the test or write the message. Never suggest adding a
-        comment here.
-
-        No `test_` prefix: the `#[test]` attribute already says it is a test,
-        and one rule for both locations means moving a test is never also a
-        rename. Every assert takes a message --
-        `assert_eq!(actual, expected, "...")`, `assert!(cond, "...")`. An error
-        case asserts `result.is_err()` and verifies the message.
-
-        A test belongs here when it reaches nothing private, which is the whole
-        question deciding placement. One that must reach a non-`pub` item goes
-        inline in the file defining that item and owes a line in
-        scripts/inline-test-baseline naming it. Do not suggest moving a test
-        across that line without saying which side of the question it falls on.
-
-    - path: "scripts/*.sh"
-      instructions: |
-        These are the convention gates the Conventions workflow runs, and each
-        one's header states the rule it holds and why prose could not. Loosening
-        a LIMIT or a FLOOR, or widening the whitelist in
-        check-crate-dependencies.sh, changes the project's rules rather than
-        fixing a script -- flag it as that, and say what it permits that was
-        previously refused. Adding a file to a baseline needs the same scrutiny.
-
-        POSIX sh, not bash, and they run on Windows under Git for Windows, which
-        is why paths are normalised with `tr`. Do not suggest bashisms.
-
-    - path: ".github/workflows/*.yml"
-      instructions: |
-        A pull request title is attacker-controlled text and reaches a `run`
-        block through the environment, never through `${{ }}`, which the shell
-        would never see as data. Keep it that way, here and in any new step.
-
-        Every non-obvious job shape carries a comment saying what breaks without
-        it; read it before calling the shape wrong. Job names are pinned as
-        required status checks in the `main` ruleset, so renaming one silently
-        drops its gate -- say so when a change renames a job.
-
-    - path: "release-plz.toml"
-      instructions: |
-        The workspace version, CHANGELOG.md and the tags belong to release-plz
-        and are never hand-edited. All ten crates share one `version_group` so
-        the single workspace version survives, and `git_tag_name` is
-        `v{{ version }}` because release.yml triggers on `push: tags: ["v*"]`.
-        Changing either breaks a release without failing a check first.
-
-    - path: "**/Cargo.toml"
-      instructions: |
-        External dependency versions live in `[workspace.dependencies]` in the
-        root manifest; a crate references them with `.workspace = true` and
-        never pins its own. The crate dependency direction is a hard constraint
-        held by scripts/check-crate-dependencies.sh against a whitelist, so a
-        new `kargo-*` edge is an architecture change to argue for, not a
-        convenience to wave through.
-
-    - path: "tests/projects/**"
-      instructions: |
-        These are end-to-end test inputs, not example code to tidy. Changing one
-        changes what CI asserts, so the change must land with the regenerated
-        Kargo.lock beside it.
-
-        The lockfile failure to look for is a `Kargo.lock` whose entries have
-        lost their `checksum`: it means the project was relocked against a cold
-        cache, and the end-to-end job fails on it later rather than here. Flag a
-        lockfile diff that drops checksums.
-
-    - path: "docs/src/**/*.md"
-      instructions: |
-        This is the published book. A new page needs its entry in
-        docs/src/SUMMARY.md or nothing links to it, and docs/src/status.md is
-        the implementation-status map, so a change that makes a documented
-        feature work flips its marker there.
-
-        Report a broken link, a stale command, an exit code or a code block that
-        no longer matches the behavior it documents. The prose style is the
-        maintainer's; wording and grammar preferences are not findings.
+    - "!CHANGELOG.md"
 
   tools:
-    # Disabled because something else already fails the build on it, and a
-    # second opinion arrives as a thread to resolve on top of a red check.
     clippy:
-      enabled: false # the pre-commit hook and the required `Clippy` check
+      enabled: false
     github-checks:
-      enabled: false # the 13 required checks already block the merge
-
-    # Disabled because nothing in this repository holds the style it enforces,
-    # so its findings are opinions with a gate attached.
+      enabled: false
     detekt:
-      enabled: false # the Kotlin under tests/projects is test input
+      enabled: false
     markdownlint:
-      enabled: false # the docs job building the book is the gate that matters
+      enabled: false
     languagetool:
-      enabled: false # prose is the maintainer's, and comments are deliberately terse
-
-knowledge_base:
-  code_guidelines:
-    # Restates the defaults this repository relies on -- naming any pattern
-    # replaces the default list rather than adding to it -- plus the published
-    # form of the same rules, which is not in that list.
-    filePatterns:
-      - "**/CLAUDE.md"
-      - "**/.cursor/rules/*"
-      - "docs/src/contributing/conventions.md"
-      - "docs/src/contributing/architecture.md"
-      - "docs/src/contributing/testing.md"
+      enabled: false

@@ -47,9 +47,8 @@ merge gate — all of them have to be resolved before the merge button works —
 and resolving one is not agreeing with it: when a finding asks for something
 the conventions refuse, say why and resolve the thread.
 
-[`.coderabbit.yaml`](.coderabbit.yaml) holds the configuration, commented with
-the reason for each setting; the flow, including why there is no `CODEOWNERS`,
-is in [Review and
+[`.coderabbit.yaml`](.coderabbit.yaml) holds the configuration; the flow,
+including why there is no `CODEOWNERS`, is in [Review and
 approval](docs/src/contributing/index.md#review-and-approval).
 
 Looking for something to work on? [Implementation
