@@ -165,6 +165,28 @@ pub fn stop_politely(child: &mut std::process::Child) -> bool {
     false
 }
 
+/// Poll until something is listening on `port`, and answer whether it got there
+/// while `child` was still running.
+///
+/// A log line is not the same as a bound socket: Spring Boot reports the port
+/// it was given before Tomcat binds it.
+pub fn binds_while_running(child: &mut std::process::Child, port: u16) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
+
+    while std::time::Instant::now() < deadline {
+        let running = child.try_wait().expect("query the child").is_none();
+        if !port_is_free(port) {
+            return running;
+        }
+        if !running {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+
+    false
+}
+
 /// Whether a TCP port on loopback can be bound, which is how the watch tests
 /// tell a stopped service from an orphaned one.
 pub fn port_is_free(port: u16) -> bool {
