@@ -218,7 +218,7 @@ impl<'a> Walk<'a> {
     // erases itself otherwise: every request for an overridden coordinate
     // reaches `visit` already rewritten, so there is nothing left to compare by
     // then.
-    fn record_override(&mut self, request: &Request) {
+    pub(super) fn record_override(&mut self, request: &Request) {
         // Several POMs can ask for the same version of the same coordinate,
         // and the report should say so once.
         if !self

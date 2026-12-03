@@ -98,12 +98,24 @@ pub fn kargo_in(dir: &Path) -> Command {
 /// streams is the shell redirection such a program is normally watched
 /// through, `kargo run > run.log 2>&1`, and it keeps the two streams in the
 /// order the program wrote them.
-pub fn kargo_spawn(dir: &Path, args: &[&str], env: &[(&str, &str)], log: &Path) -> std::process::Child {
+/// The child inherits this process's environment, so `cleared` names what has
+/// to be absent from it -- a `PORT` in the shell running the tests would
+/// otherwise reach a service a test means to leave unconfigured.
+pub fn kargo_spawn(
+    dir: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+    cleared: &[&str],
+    log: &Path,
+) -> std::process::Child {
     let out = fs::File::create(log).unwrap_or_else(|e| panic!("create {}: {e}", log.display()));
     let err = out.try_clone().expect("a second handle onto the log file");
 
-    std::process::Command::new(assert_cmd::cargo::cargo_bin("kargo"))
-        .args(args)
+    let mut cmd = std::process::Command::new(assert_cmd::cargo::cargo_bin("kargo"));
+    for name in cleared {
+        cmd.env_remove(name);
+    }
+    cmd.args(args)
         .envs(env.iter().copied())
         .current_dir(dir)
         .stdout(std::process::Stdio::from(out))

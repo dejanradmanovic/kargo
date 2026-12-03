@@ -67,8 +67,15 @@ impl Walk<'_> {
             .get(&settled.coord_key())
             .map(|pom| self.children(&settled, pom, key));
 
-        for child in contribution.into_iter().flat_map(|c| c.entries) {
-            self.queue.push_back(child);
+        if let Some(contribution) = contribution {
+            // The replay can reach what the first path excluded, so its
+            // rewrites are not always ones `visit` has already recorded.
+            for overridden in contribution.overridden {
+                self.record_override(&overridden);
+            }
+            for child in contribution.entries {
+                self.queue.push_back(child);
+            }
         }
     }
 

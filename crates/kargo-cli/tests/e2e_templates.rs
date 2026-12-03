@@ -8,7 +8,7 @@ mod support;
 
 use std::path::{Path, PathBuf};
 
-use support::{binds_while_running, kargo_ok, kargo_spawn, read, set_java_target, stop_politely, write};
+use support::{binds_while_running, kargo_ok, kargo_spawn, port_is_free, read, set_java_target, stop_politely, write};
 
 /// One port per test, so a service outliving its test is not the next one's.
 const KTOR_PORT: u16 = 18091;
@@ -30,11 +30,17 @@ fn scaffold(tmp: &Path, name: &str, template: &str) -> PathBuf {
 /// Binding is the assertion rather than a log line: it is what proves the
 /// `PORT` override arrived, whatever the framework announces and when.
 fn serves_on(project: &Path, port: u16) -> (bool, String) {
+    assert!(
+        port_is_free(port),
+        "port {port} was already held, so binding would prove nothing about this service"
+    );
+
     let log = project.join("run.log");
     let mut service = kargo_spawn(
         project,
         &["run"],
         &[("HOST", "127.0.0.1"), ("PORT", &port.to_string())],
+        &[],
         &log,
     );
 
@@ -108,8 +114,13 @@ fn the_build_config_port_is_what_a_service_falls_back_to() {
     );
     kargo_ok(&project, &["build"]);
 
+    assert!(
+        port_is_free(FALLBACK_PORT),
+        "port {FALLBACK_PORT} was already held, so binding would prove nothing"
+    );
+
     let log = project.join("run.log");
-    let mut service = kargo_spawn(&project, &["run"], &[("HOST", "127.0.0.1")], &log);
+    let mut service = kargo_spawn(&project, &["run"], &[("HOST", "127.0.0.1")], &["PORT"], &log);
     let bound = binds_while_running(&mut service, FALLBACK_PORT);
     stop_politely(&mut service);
 

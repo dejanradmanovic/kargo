@@ -29,30 +29,34 @@ fn pom(group: &str, artifact: &str, version: &str, deps: &[(&str, &str, &str)]) 
     )
 }
 
-async fn serve(server: &MockServer, artifact: &str, deps: &[(&str, &str, &str)]) {
-    let layout = format!("/org/example/{artifact}/1.0/{artifact}-1.0.pom");
+async fn serve(server: &MockServer, artifact: &str, version: &str, deps: &[(&str, &str, &str)]) {
+    let layout = format!("/org/example/{artifact}/{version}/{artifact}-{version}.pom");
     Mock::given(method("GET"))
         .and(path(layout))
-        .respond_with(ResponseTemplate::new(200).set_body_string(pom("org.example", artifact, "1.0", deps)))
+        .respond_with(ResponseTemplate::new(200).set_body_string(pom("org.example", artifact, version, deps)))
         .mount(server)
         .await;
 }
 
-/// `core` at depth 2 through the test starter, depth 3 through the web one.
+/// `core` at depth 2 through the test starter, depth 3 through the web one, and
+/// at a different version down each path with a different child under each.
 async fn repository() -> MockServer {
     let server = MockServer::start().await;
 
     serve(
         &server,
         "web-starter",
+        "1.0",
         &[("org.example", "starter", "1.0"), ("org.example", "proc", "1.0")],
     )
     .await;
-    serve(&server, "starter", &[("org.example", "core", "1.0")]).await;
-    serve(&server, "test-starter", &[("org.example", "core", "1.0")]).await;
-    serve(&server, "core", &[("org.example", "jcl", "1.0")]).await;
-    serve(&server, "jcl", &[]).await;
-    serve(&server, "proc", &[]).await;
+    serve(&server, "starter", "1.0", &[("org.example", "core", "2.0")]).await;
+    serve(&server, "test-starter", "1.0", &[("org.example", "core", "1.0")]).await;
+    serve(&server, "core", "1.0", &[("org.example", "jcl", "1.0")]).await;
+    serve(&server, "core", "2.0", &[("org.example", "unreached", "1.0")]).await;
+    serve(&server, "jcl", "1.0", &[]).await;
+    serve(&server, "unreached", "1.0", &[]).await;
+    serve(&server, "proc", "1.0", &[]).await;
 
     Mock::given(method("GET"))
         .respond_with(ResponseTemplate::new(404))
@@ -80,6 +84,15 @@ async fn resolve(server: &MockServer, dependencies: &str) -> ResolutionResult {
     })
     .await
     .expect("every coordinate in the fixture is served")
+}
+
+fn version_of(result: &ResolutionResult, artifact: &str) -> String {
+    result
+        .artifacts
+        .iter()
+        .find(|a| a.artifact == artifact)
+        .map(|a| a.version.clone())
+        .unwrap_or_else(|| panic!("{artifact} is missing from the resolution"))
 }
 
 fn scope_of(result: &ResolutionResult, artifact: &str) -> String {
@@ -144,9 +157,31 @@ async fn the_nearest_version_still_decides() {
     let result = resolve(&server, BOTH).await;
 
     assert_eq!(
+        version_of(&result, "core"),
+        "1.0",
+        "the test path is nearer, so widening its scope must not move its version"
+    );
+    assert_eq!(
         result.artifacts.iter().filter(|a| a.artifact == "core").count(),
         1,
         "widening reuses the node the nearer path placed rather than adding a second"
+    );
+}
+
+#[tokio::test]
+async fn the_subtree_replayed_is_the_one_the_chosen_version_declares() {
+    let server = repository().await;
+
+    let result = resolve(&server, BOTH).await;
+
+    assert_eq!(
+        scope_of(&result, "jcl"),
+        "compile",
+        "jcl is what core 1.0 depends on, and 1.0 is the version that won"
+    );
+    assert!(
+        !result.artifacts.iter().any(|a| a.artifact == "unreached"),
+        "core 2.0 lost, so replaying the widened subtree must not walk its POM"
     );
 }
 

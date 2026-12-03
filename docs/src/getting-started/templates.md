@@ -190,8 +190,13 @@ val host = System.getenv("HOST") ?: BuildConfig.DEFAULT_HOST
 val port = System.getenv("PORT")?.toIntOrNull() ?: BuildConfig.DEFAULT_PORT.toInt()
 ```
 
-One jar then runs locally and in a container without a rebuild. `HOST=127.0.0.1
-PORT=9090 kargo run` is the whole of it.
+The same build then runs locally and in a container without a rebuild:
+`HOST=127.0.0.1 PORT=9090 kargo run` is the whole of it.
+
+The jar `kargo build` writes holds this project's classes and resources, not
+Ktor or the Kotlin runtime, so deploying it means launching it with the
+dependency classpath alongside — `kargo run` assembles that for you. A
+self-contained archive is [planned](../status.md).
 
 ## `spring`
 

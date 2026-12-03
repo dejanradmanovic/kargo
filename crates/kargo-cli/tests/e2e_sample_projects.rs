@@ -393,7 +393,7 @@ fn ktor_sample_streams_a_servers_log_while_it_is_up() {
 
     let log = dir.join("run.log");
     let port = RUN_PORT.to_string();
-    let mut server = kargo_spawn(dir, &["run"], &[("HOST", "127.0.0.1"), ("PORT", &port)], &log);
+    let mut server = kargo_spawn(dir, &["run"], &[("HOST", "127.0.0.1"), ("PORT", &port)], &[], &log);
     let streamed = appears_while_running(&mut server, &log, "Responding at", 1);
 
     // Asked to stop rather than killed, which is what a supervisor does.
@@ -447,7 +447,7 @@ fn watch_restarts_the_server_it_is_running() {
         .join("SelfCheck.kt");
     let original = read(&source);
     let port = WATCH_PORT.to_string();
-    let mut watch = kargo_spawn(dir, &["watch"], &[("HOST", "127.0.0.1"), ("PORT", &port)], &log);
+    let mut watch = kargo_spawn(dir, &["watch"], &[("HOST", "127.0.0.1"), ("PORT", &port)], &[], &log);
 
     let serving = appears_while_running(&mut watch, &log, "Responding at", 1);
 
@@ -524,7 +524,7 @@ fn watch_reports_a_program_that_died_with_no_change_to_reveal_it() {
         .to_string();
 
     let log = dir.join("watch.log");
-    let mut watch = kargo_spawn(dir, &["watch"], &[("HOST", "127.0.0.1"), ("PORT", &port)], &log);
+    let mut watch = kargo_spawn(dir, &["watch"], &[("HOST", "127.0.0.1"), ("PORT", &port)], &[], &log);
     let reported = appears_while_running(&mut watch, &log, "Exited", 1);
 
     stop_politely(&mut watch);
