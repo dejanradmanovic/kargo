@@ -34,7 +34,7 @@ fn asset_json(name: &str) -> String {
 async fn serve_release(server: &MockServer, tag: &str, assets: &[String]) {
     let body = format!(r#"{{"tag_name":"{tag}","assets":[{}]}}"#, assets.join(","));
     Mock::given(method("GET"))
-        .and(path("/repos/dejanradmanovic/kargo/releases/latest"))
+        .and(path("/repos/kargobuild/kargo/releases/latest"))
         .respond_with(ResponseTemplate::new(200).set_body_string(body))
         .mount(server)
         .await;

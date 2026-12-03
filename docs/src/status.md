@@ -142,5 +142,5 @@ Phases are delivery order, not dates.
 ## Keeping this honest
 
 If a feature marked 🟢 here does not work, that is a bug worth
-[filing](https://github.com/dejanradmanovic/kargo/issues) — either in the code or in
+[filing](https://github.com/kargobuild/kargo/issues) — either in the code or in
 this table. Both are mistakes.

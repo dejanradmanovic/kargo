@@ -16,10 +16,7 @@ use crate::repository::Repository;
 pub async fn artifact(_repo: &Repository, _group: &str, _artifact: &str, _version: &str) -> miette::Result<()> {
     Err(kargo_util::errors::KargoError::NotImplemented {
         what: "`kargo publish`".to_string(),
-        help: format!(
-            "Publishing is planned; see {}",
-            "https://dejanradmanovic.github.io/kargo/status.html"
-        ),
+        help: format!("Publishing is planned; see {}", "https://kargo.build/status.html"),
     }
     .into())
 }

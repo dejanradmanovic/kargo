@@ -115,7 +115,7 @@ kargo clean --variant jvm/dev    # just one target and profile
 
 A clean build is rarely the fix for a wrong build. If you reach for `kargo clean`
 to work around staleness, that is a bug worth
-[filing](https://github.com/dejanradmanovic/kargo/issues) — incremental
+[filing](https://github.com/kargobuild/kargo/issues) — incremental
 compilation is supposed to be correct, not merely fast.
 
 ## Watching

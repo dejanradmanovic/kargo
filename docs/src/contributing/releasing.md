@@ -29,9 +29,9 @@ so it always shows the version and the notes you would get by releasing right no
 Ignore it for a month and it keeps accumulating; there is no deadline attached to
 it and no cost to leaving it open.
 
-Both halves live in [`.github/workflows/release-plz.yml`](https://github.com/dejanradmanovic/kargo/blob/main/.github/workflows/release-plz.yml),
+Both halves live in [`.github/workflows/release-plz.yml`](https://github.com/kargobuild/kargo/blob/main/.github/workflows/release-plz.yml),
 and the binary build is unchanged in
-[`.github/workflows/release.yml`](https://github.com/dejanradmanovic/kargo/blob/main/.github/workflows/release.yml).
+[`.github/workflows/release.yml`](https://github.com/kargobuild/kargo/blob/main/.github/workflows/release.yml).
 
 ## Releasing
 
@@ -79,7 +79,7 @@ Dependency bumps are the exception among chores — they are how a security
 advisory reaches a user — so `chore(deps)` gets its own **Dependencies** section.
 
 The mapping lives in `[changelog].commit_parsers` in
-[`release-plz.toml`](https://github.com/dejanradmanovic/kargo/blob/main/release-plz.toml).
+[`release-plz.toml`](https://github.com/kargobuild/kargo/blob/main/release-plz.toml).
 
 > **Check the diff, don't trust it.** release-plz attributes a commit to a crate
 > by the files it touches, and on this workspace it has been observed to leave
@@ -150,5 +150,5 @@ easy to forget, and here it would mostly restate the subject line.
 
 The cost of deriving it is real, though: the changelog is only as good as the
 commit subjects. That is the other reason
-[`.github/workflows/conventions.yml`](https://github.com/dejanradmanovic/kargo/blob/main/.github/workflows/conventions.yml)
+[`.github/workflows/conventions.yml`](https://github.com/kargobuild/kargo/blob/main/.github/workflows/conventions.yml)
 checks pull request titles — see [Commit messages](conventions.md#commit-messages).

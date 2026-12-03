@@ -117,11 +117,11 @@ of truth when a page and your terminal disagree.
 
 ## Getting help
 
-- **Issues and discussion** — [github.com/dejanradmanovic/kargo](https://github.com/dejanradmanovic/kargo)
+- **Issues and discussion** — [github.com/kargobuild/kargo](https://github.com/kargobuild/kargo)
 - **Something wrong here?** Every page has an edit link in the top-right corner.
 - **Stuck?** [Troubleshooting](guide/troubleshooting.md) covers the common failures.
 
 ## License
 
-Kargo is dual-licensed under [MIT](https://github.com/dejanradmanovic/kargo/blob/main/LICENSE-MIT)
-or [Apache-2.0](https://github.com/dejanradmanovic/kargo/blob/main/LICENSE-APACHE), at your option.
+Kargo is dual-licensed under [MIT](https://github.com/kargobuild/kargo/blob/main/LICENSE-MIT)
+or [Apache-2.0](https://github.com/kargobuild/kargo/blob/main/LICENSE-APACHE), at your option.

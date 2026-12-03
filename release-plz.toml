@@ -7,7 +7,7 @@
 # The changelog's compare and pull-request links are built from this. Left to
 # itself release-plz reads the default git remote, so the links would depend on
 # how the clone was made -- an ssh host alias produces a URL that does not exist.
-repo_url = "https://github.com/dejanradmanovic/kargo"
+repo_url = "https://github.com/kargobuild/kargo"
 
 # None of these crates are published to crates.io. Without this, release-plz runs
 # `cargo publish` on all ten of them.

@@ -13,7 +13,7 @@ on Kargo itself; if you are *using* Kargo, start at
 | **A JDK** | Only for end-to-end tests that actually compile Kotlin. |
 
 ```bash
-git clone https://github.com/dejanradmanovic/kargo.git
+git clone https://github.com/kargobuild/kargo.git
 cd kargo
 cargo build
 cargo test --workspace
@@ -109,7 +109,7 @@ can be the one.
 | Every review thread resolved | you, before you merge |
 | 13 required status checks, plus CodeQL | CI |
 
-[`.coderabbit.yaml`](https://github.com/dejanradmanovic/kargo/blob/main/.coderabbit.yaml)
+[`.coderabbit.yaml`](https://github.com/kargobuild/kargo/blob/main/.coderabbit.yaml)
 at the repository root is what makes that workable. Two settings decide the
 shape of a review:
 

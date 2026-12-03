@@ -40,7 +40,7 @@ pub enum KargoError {
     #[error("Manifest error: {message}")]
     #[diagnostic(
         code(kargo::manifest),
-        help("Check Kargo.toml against the manifest reference: https://dejanradmanovic.github.io/kargo/reference/manifest.html")
+        help("Check Kargo.toml against the manifest reference: https://kargo.build/reference/manifest.html")
     )]
     Manifest {
         /// What is wrong, naming the key or section where possible.
@@ -73,7 +73,7 @@ pub enum KargoError {
     #[error("Template error: {message}")]
     #[diagnostic(
         code(kargo::template),
-        help("This is a bug in Kargo; please report it at https://github.com/dejanradmanovic/kargo/issues")
+        help("This is a bug in Kargo; please report it at https://github.com/kargobuild/kargo/issues")
     )]
     Template {
         /// What failed: reading the template, or rendering it.
@@ -163,7 +163,7 @@ pub enum KargoError {
     #[error("{message}")]
     #[diagnostic(
         code(kargo::self_update_integrity),
-        help("The update was not installed. Download it yourself from https://github.com/dejanradmanovic/kargo/releases/latest and check it against sha256sums.txt before replacing the binary")
+        help("The update was not installed. Download it yourself from https://github.com/kargobuild/kargo/releases/latest and check it against sha256sums.txt before replacing the binary")
     )]
     SelfUpdateIntegrity {
         /// Which asset failed, and what was expected of it.

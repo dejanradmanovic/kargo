@@ -264,7 +264,7 @@ The two thresholds differ on purpose. 85% is roughly where the workspace sits,
 so the project gate holds the line rather than chasing it; 90% on the patch
 ratchets new code up without blocking a change on a gap it did not create.
 `kargo-ops` is still the largest gap; the
-[Codecov dashboard](https://app.codecov.io/gh/dejanradmanovic/kargo) has the
+[Codecov dashboard](https://app.codecov.io/gh/kargobuild/kargo) has the
 current per-crate figures, and a pull request that adds tests to a thin module
 is always welcome.
 

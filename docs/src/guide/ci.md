@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install Kargo
-        run: cargo install --git https://github.com/dejanradmanovic/kargo kargo-cli
+        run: cargo install --git https://github.com/kargobuild/kargo kargo-cli
 
       - name: Cache Kargo directories
         uses: actions/cache@v4
@@ -59,7 +59,7 @@ instead — one request, no toolchain, and the checksum comes with it:
 ```yaml
       - name: Install Kargo
         run: |
-          base=https://github.com/dejanradmanovic/kargo/releases/download/v0.2.0
+          base=https://github.com/kargobuild/kargo/releases/download/v0.2.0
           asset=kargo-x86_64-unknown-linux-gnu.tar.gz
           curl -fsSLO "$base/$asset"
           curl -fsSLO "$base/sha256sums.txt"
@@ -75,7 +75,7 @@ registry and target directory cached.
 
 ```yaml
       - uses: Swatinem/rust-cache@v2        # caches the cargo install build
-      - run: cargo install --git https://github.com/dejanradmanovic/kargo kargo-cli
+      - run: cargo install --git https://github.com/kargobuild/kargo kargo-cli
 ```
 
 ## Splitting the pipeline
@@ -222,7 +222,7 @@ cache:
 build:
   image: rust:latest
   before_script:
-    - cargo install --git https://github.com/dejanradmanovic/kargo kargo-cli
+    - cargo install --git https://github.com/kargobuild/kargo kargo-cli
   script:
     - kargo build --release
     - kargo test
@@ -234,7 +234,7 @@ GitLab only caches paths inside the project directory, hence `KARGO_HOME`.
 
 ```dockerfile
 FROM rust:1.91 AS kargo
-RUN cargo install --git https://github.com/dejanradmanovic/kargo kargo-cli
+RUN cargo install --git https://github.com/kargobuild/kargo kargo-cli
 
 FROM eclipse-temurin:25-jdk AS build
 COPY --from=kargo /usr/local/cargo/bin/kargo /usr/local/bin/kargo

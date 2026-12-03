@@ -54,8 +54,8 @@ curl -X DELETE localhost:8080/api/tasks/<id>
 One manifest entry is a workaround, commented where it sits: the pinned
 `kotlin-stdlib`/`kotlin-reflect` pair, because mediation otherwise settles them
 on versions that do not run together
-([#181](https://github.com/dejanradmanovic/kargo/issues/181)).
+([#181](https://github.com/kargobuild/kargo/issues/181)).
 
 That is the only one. `kargo check` used to fail here with `unresolved
 reference 'BuildConfig'` and no longer does: it generates the same sources the
-build does ([#180](https://github.com/dejanradmanovic/kargo/issues/180)).
+build does ([#180](https://github.com/kargobuild/kargo/issues/180)).
