@@ -72,7 +72,12 @@ const child = spawn(resolveBinary(), process.argv.slice(2), { stdio: "inherit" }
 for (const signal of FORWARDED) {
   process.on(signal, () => {
     if (child.exitCode === null && child.signalCode === null) {
-      child.kill(signal);
+      try {
+        child.kill(signal);
+      } catch {
+        // The child can exit between that check and here, and Windows rejects
+        // console signals it cannot deliver. Keep waiting for it either way.
+      }
     }
   });
 }
@@ -88,7 +93,12 @@ child.on("exit", (code, signal) => {
   // is watching the status, and would lose which signal stopped the build.
   if (signal) {
     process.kill(process.pid, signal);
-    return;
+
+    // Re-raising is only fatal while the disposition still is, and Node ignores
+    // some signals with no way to reset that from JS. Returning here would then
+    // drain the loop and exit 0, reporting a signalled build as a success.
+    const number = constants.signals[signal];
+    process.exit(number === undefined ? 1 : 128 + number);
   }
 
   process.exit(code === null ? 1 : code);

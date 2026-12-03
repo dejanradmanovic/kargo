@@ -50,7 +50,10 @@ It does three things beyond exec, each for a reason:
   running. Keep the forwarded list in sync with that module.
 - **Re-raises a terminating signal rather than exiting 1**, so Ctrl+C does not
   read as a build failure to whatever is watching the exit status, and the
-  signal that stopped the build is not lost. SIGKILL is the exception and
+  signal that stopped the build is not lost. Re-raising is only fatal while the
+  disposition still is, so when it is not the launcher exits `128 + n` the way a
+  shell reports it, rather than draining the loop and exiting 0. SIGKILL is the
+  exception and
   cannot be anything else: it is not deliverable to a handler, so a supervisor
   that escalates to it against the launcher's PID alone leaves the binary
   running. A supervisor that must own the process directly wants the native
