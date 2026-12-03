@@ -6,25 +6,30 @@
 //!
 //! The KMP layout includes the intermediate sets the target list implies —
 //! `appleMain` for two Apple targets, `iosMain` for two iOS ones — so shared
-//! code is written once. [`DiscoveredSources::main_chain`] then narrows them to
-//! the one target being built.
+//! code is written once, and a `[source-sets.*]` declaration then replaces
+//! whatever of that a project cannot follow. [`DiscoveredSources::main_chain`]
+//! narrows the result to the one target being built.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use kargo_core::manifest::Manifest;
-use kargo_core::source_set::SourceSet;
+use kargo_core::source_set::{Override, SourceSet};
 use kargo_core::target::KotlinTarget;
 
 use crate::source_set_hierarchy::SourceSetHierarchy;
+use crate::source_set_override;
 
 /// Collected source sets for a project, split into main and test groups.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct DiscoveredSources {
     /// The source sets that compile into the main output.
     pub main_sources: Vec<SourceSet>,
     /// The source sets that compile into the test output.
     pub test_sources: Vec<SourceSet>,
+    /// Sets a declaration puts in a target's chain that the standard
+    /// hierarchy has no place for, by target name.
+    pub(crate) grouped: BTreeMap<String, Vec<String>>,
 }
 
 impl DiscoveredSources {
@@ -36,30 +41,78 @@ impl DiscoveredSources {
     /// this order, so the most specific set is copied last and wins a name
     /// collision.
     pub fn main_chain(&self, target: KotlinTarget) -> Vec<&SourceSet> {
-        chain(&self.main_sources, target, "Main", "main")
+        self.chain(&self.main_sources, target, "Main")
     }
 
     /// The test source sets `target` compiles, in the same order.
     pub fn test_chain(&self, target: KotlinTarget) -> Vec<&SourceSet> {
-        chain(&self.test_sources, target, "Test", "test")
+        self.chain(&self.test_sources, target, "Test")
+    }
+
+    // The Maven layout's one set is named `main` or `test` and serves whichever
+    // target is built, so the lowercased suffix seeds every chain.
+    fn chain<'a>(&self, sources: &'a [SourceSet], target: KotlinTarget, suffix: &str) -> Vec<&'a SourceSet> {
+        let mut seeds = vec![suffix.to_lowercase()];
+        seeds.extend(deepest(sources, target, suffix));
+        seeds.extend(self.grouped.get(target.kebab_name()).into_iter().flatten().cloned());
+        ordered(sources, reachable(sources, seeds))
     }
 }
 
-fn chain<'a>(sources: &'a [SourceSet], target: KotlinTarget, suffix: &str, maven: &str) -> Vec<&'a SourceSet> {
-    let by_name = |name: &str| sources.iter().find(|ss| ss.name == name);
-    let hierarchy = SourceSetHierarchy::standard();
-
-    // The Maven layout's one set serves whichever target is built, so it
-    // belongs to every chain.
-    by_name(maven)
+// The most specific set in `target`'s standard chain that the project has,
+// which is where its chain is walked up from.
+pub(crate) fn deepest(sources: &[SourceSet], target: KotlinTarget, suffix: &str) -> Option<String> {
+    SourceSetHierarchy::standard()
+        .chain_of(target.source_set_name())
         .into_iter()
-        .chain(
-            hierarchy
-                .chain_of(target.source_set_name())
-                .into_iter()
-                .filter_map(|name| by_name(&format!("{name}{suffix}"))),
-        )
-        .collect()
+        .rev()
+        .map(|name| format!("{name}{suffix}"))
+        .find(|name| sources.iter().any(|set| set.name == *name))
+}
+
+// Every set the chain contains: the ones it is walked up from, and everything
+// those depend on. A name `depends_on` carries that the project does not have
+// is simply not there, which is what lets a gap in the hierarchy be skipped.
+fn reachable(sources: &[SourceSet], seeds: Vec<String>) -> Vec<&SourceSet> {
+    let mut queue = seeds;
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
+
+    while let Some(name) = queue.pop() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        if let Some(set) = sources.iter().find(|set| set.name == name) {
+            queue.extend(set.depends_on.iter().cloned());
+            found.push(set);
+        }
+    }
+    found
+}
+
+fn ordered<'a>(sources: &[SourceSet], mut sets: Vec<&'a SourceSet>) -> Vec<&'a SourceSet> {
+    sets.sort_by_cached_key(|set| (depth(sources, &set.name, &mut HashSet::new()), set.name.clone()));
+    sets
+}
+
+// How far below `common` a set sits, which orders a set after every set it
+// depends on. The guard keeps a cycle the manifest slipped past validation
+// from recursing forever.
+fn depth(sources: &[SourceSet], name: &str, visiting: &mut HashSet<String>) -> usize {
+    if !visiting.insert(name.to_string()) {
+        return 0;
+    }
+
+    let set = sources.iter().find(|set| set.name == name);
+    let deepest = set
+        .into_iter()
+        .flat_map(|set| &set.depends_on)
+        .filter(|parent| sources.iter().any(|set| set.name == **parent))
+        .map(|parent| depth(sources, parent, visiting))
+        .max();
+
+    visiting.remove(name);
+    deepest.map_or(0, |below| below + 1)
 }
 
 /// Discover source sets based on the project manifest and directory structure.
@@ -70,13 +123,17 @@ fn chain<'a>(sources: &'a [SourceSet], target: KotlinTarget, suffix: &str, maven
 /// is assumed.
 pub fn discover(project_root: &Path, manifest: &Manifest) -> DiscoveredSources {
     let src = project_root.join("src");
-    let is_multiplatform = manifest.targets.len() > 1 || src.join("commonMain").is_dir();
+    let is_multiplatform = manifest.targets.len() > 1
+        || src.join("commonMain").is_dir()
+        || manifest.source_sets.keys().any(|name| name != "main" && name != "test");
 
-    if is_multiplatform {
+    let mut discovered = if is_multiplatform {
         discover_kmp(&src, manifest)
     } else {
         discover_single_target(&src)
-    }
+    };
+    source_set_override::apply(&mut discovered, manifest, project_root);
+    discovered
 }
 
 fn discover_single_target(src: &Path) -> DiscoveredSources {
@@ -86,6 +143,7 @@ fn discover_single_target(src: &Path) -> DiscoveredSources {
     DiscoveredSources {
         main_sources: vec![main],
         test_sources: vec![test],
+        grouped: BTreeMap::new(),
     }
 }
 
@@ -93,6 +151,7 @@ fn discover_single_target(src: &Path) -> DiscoveredSources {
 // several leaf targets, and each leaf asks for the ones it sits under.
 struct Kmp<'a> {
     src: &'a Path,
+    declared: &'a BTreeMap<String, Override>,
     hierarchy: SourceSetHierarchy,
     main: Vec<SourceSet>,
     test: Vec<SourceSet>,
@@ -103,9 +162,10 @@ struct Kmp<'a> {
 impl<'a> Kmp<'a> {
     // `commonMain` and `commonTest` come whether or not their directories
     // exist: they are the root every other set's chain ends at.
-    fn new(src: &'a Path) -> Self {
+    fn new(src: &'a Path, declared: &'a BTreeMap<String, Override>) -> Self {
         Self {
             src,
+            declared,
             hierarchy: SourceSetHierarchy::standard(),
             main: vec![SourceSet::new("commonMain", src.to_path_buf())],
             test: vec![SourceSet::new("commonTest", src.to_path_buf()).with_depends_on("commonMain")],
@@ -118,14 +178,14 @@ impl<'a> Kmp<'a> {
     // set depends on its parent's test set and on its own main set, which is
     // what lets a test see the target's declarations as well as the shared ones.
     fn add(&mut self, name: &str) {
-        if self.on_disk(name, "Main") && self.added_main.insert(name.to_string()) {
+        if self.exists(name, "Main") && self.added_main.insert(name.to_string()) {
             let parent = nearest(self.hierarchy.ancestors_of(name), &self.added_main);
             self.main.push(
                 SourceSet::new(format!("{name}Main"), self.src.to_path_buf()).with_depends_on(format!("{parent}Main")),
             );
         }
 
-        if self.on_disk(name, "Test") && self.added_test.insert(name.to_string()) {
+        if self.exists(name, "Test") && self.added_test.insert(name.to_string()) {
             let parent = nearest(self.hierarchy.ancestors_of(name), &self.added_test);
             let own_main = nearest(self.hierarchy.chain_of(name).into_iter().rev(), &self.added_main);
             self.test.push(
@@ -136,16 +196,19 @@ impl<'a> Kmp<'a> {
         }
     }
 
-    // One `iosMain` is enough for two iOS targets, so a set the project never
-    // created is not a set: naming it would point `depends_on` at nothing.
-    fn on_disk(&self, name: &str, suffix: &str) -> bool {
-        self.src.join(format!("{name}{suffix}")).is_dir()
+    // One `iosMain` is enough for two iOS targets, so a set neither the
+    // project nor the manifest created is not a set: naming it would point
+    // `depends_on` at nothing.
+    fn exists(&self, name: &str, suffix: &str) -> bool {
+        let set = format!("{name}{suffix}");
+        self.declared.contains_key(&set) || self.src.join(set).is_dir()
     }
 
     fn finish(self) -> DiscoveredSources {
         DiscoveredSources {
             main_sources: self.main,
             test_sources: self.test,
+            grouped: BTreeMap::new(),
         }
     }
 }
@@ -161,7 +224,7 @@ fn nearest<'a>(candidates: impl IntoIterator<Item = &'a str>, added: &HashSet<St
 }
 
 fn discover_kmp(src: &Path, manifest: &Manifest) -> DiscoveredSources {
-    let mut kmp = Kmp::new(src);
+    let mut kmp = Kmp::new(src, &manifest.source_sets);
 
     let leaves: Vec<&str> = manifest
         .targets

@@ -1,6 +1,6 @@
 # Kotlin Multiplatform
 
-> **Status:** 🟡 Partial — targets are declared in the manifest, and JVM, Android, JS, and Native compiler backends exist. Today each target builds separately via `--target`; a single-pass multi-target build, source-set hierarchy inference, and `expect`/`actual` validation are in progress. See [Implementation Status](../status.md).
+> **Status:** 🟡 Partial — targets are declared in the manifest, and JVM, Android, JS, and Native compiler backends exist. Source sets are discovered, inferred into a hierarchy, and overridable from the manifest. Today each target builds separately via `--target`; a single-pass multi-target build and `expect`/`actual` validation are in progress. See [Implementation Status](../status.md).
 
 Multiplatform in Kargo is a list of targets in the manifest. There is no plugin to
 apply and no `kotlin { }` block to configure.
@@ -103,12 +103,13 @@ graph TD
 So code in `iosMain` compiles into both iOS targets; code in `appleMain` reaches
 macOS, tvOS, and watchOS too. You only create the directories you actually use.
 
-Override the inferred graph when you need something unusual:
+Override the inferred graph when you need something it does not provide — a set
+shared by the JVM and Android targets and only those two:
 
 ```toml
-[source-sets.appleMain]
+[source-sets.jvmAndAndroidMain]
 depends-on = ["commonMain"]
-targets = ["ios-arm64", "ios-simulator-arm64", "macos-arm64"]
+targets = ["jvm", "android"]
 ```
 
 Full rules in the [Source Sets reference](../reference/source-sets.md).

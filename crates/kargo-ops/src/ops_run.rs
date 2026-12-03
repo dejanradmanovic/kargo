@@ -366,10 +366,7 @@ mod tests {
                 xcode: None,
             },
             classpath: Classpath::default(),
-            discovered: DiscoveredSources {
-                main_sources: Vec::new(),
-                test_sources: Vec::new(),
-            },
+            discovered: DiscoveredSources::default(),
         }
     }
 

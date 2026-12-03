@@ -22,5 +22,6 @@ pub mod kotlinc_native;
 pub mod plugins;
 pub mod source_set_discovery;
 pub mod source_set_hierarchy;
+mod source_set_override;
 pub mod unit;
 pub mod unit_graph;

@@ -1,63 +1,25 @@
 //! Source-set discovery for single-target and KMP layouts, intermediate sets included.
 
-use std::collections::BTreeMap;
-
 use kargo_compiler::source_set_discovery::{collect_kotlin_files, discover};
 use kargo_core::manifest::Manifest;
 
 fn minimal_manifest(targets: &[&str]) -> Manifest {
-    let mut target_map = BTreeMap::new();
-    for t in targets {
-        target_map.insert(
-            t.to_string(),
-            kargo_core::target::Config {
-                java_target: None,
-                module_kind: None,
-                cinterop: None,
-                min_sdk: None,
-                target_sdk: None,
-                compile_sdk: None,
-            },
-        );
-    }
-    Manifest {
-        package: kargo_core::manifest::PackageMetadata {
-            name: "test".into(),
-            group: None,
-            version: "0.1.0".into(),
-            kotlin: "2.3.0".into(),
-            description: None,
-            authors: vec![],
-            license: None,
-            repository: None,
-            main_class: None,
-            ksp_version: None,
-        },
-        targets: target_map,
-        compose: None,
-        dependencies: BTreeMap::new(),
-        dev_dependencies: BTreeMap::new(),
-        target: BTreeMap::new(),
-        flavor: BTreeMap::new(),
-        plugins: BTreeMap::new(),
-        flavors: None,
-        hooks: BTreeMap::new(),
-        lint: None,
-        format: None,
-        profile: BTreeMap::new(),
-        repositories: BTreeMap::new(),
-        workspace: None,
-        toolchain: None,
-        catalog: None,
-        test: None,
-        signing: None,
-        docker: None,
-        ksp: BTreeMap::new(),
-        ksp_options: BTreeMap::new(),
-        kapt: BTreeMap::new(),
-        kapt_options: BTreeMap::new(),
-        build_config: BTreeMap::new(),
-    }
+    manifest_with(targets, "")
+}
+
+fn manifest_with(targets: &[&str], sections: &str) -> Manifest {
+    let tables: String = targets.iter().map(|t| format!("[targets.{t}]\n")).collect();
+    let toml = format!(
+        r#"
+[package]
+name = "test"
+version = "0.1.0"
+kotlin = "2.3.0"
+{tables}
+{sections}
+"#
+    );
+    Manifest::parse_toml(&toml).unwrap()
 }
 
 #[test]

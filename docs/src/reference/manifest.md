@@ -12,6 +12,7 @@ output is byte-stable.
 |---|---|
 | [`[package]`](#package) | 🟢 Active |
 | [`[targets]`](#targets) | 🟢 Active |
+| [`[source-sets.<name>]`](#source-setsname) | 🟢 Active |
 | [`[dependencies]`](#dependencies) | 🟢 Active |
 | [`[dev-dependencies]`](#dev-dependencies) | 🟢 Active |
 | [`[target.<name>.dependencies]`](#targetnamedependencies) | 🟢 Active |
@@ -89,6 +90,35 @@ js = { module-kind = "es" }
 | `cinterop` | native | C interop definitions, see [below](#targetnamecinteropname). |
 
 Android requires `min-sdk <= target-sdk`; violating it fails validation.
+
+## `[source-sets.<name>]`
+
+Declares what the conventional layout would otherwise infer for one source set.
+
+```toml
+[source-sets.jvmMain]
+kotlin = ["legacy/src/java", "build/generated/kotlin"]
+resources = ["legacy/src/resources"]
+depends-on = ["commonMain"]
+
+[source-sets.jvmAndAndroidMain]
+depends-on = ["commonMain"]
+targets = ["jvm", "android"]
+```
+
+| Key | Type | Description |
+|---|---|---|
+| `kotlin` | list | Source roots, relative to the project root, replacing `src/<name>/kotlin`. |
+| `resources` | list | Resource roots, replacing `src/<name>/resources`. |
+| `depends-on` | list | Parent source sets, replacing the inferred parent. |
+| `targets` | list | The targets this set compiles into, which is how a grouping the standard hierarchy does not provide gets one. |
+
+The name is `main` or `test` in the Maven layout, and ends in `Main` or `Test`
+in the multiplatform one. A key left out keeps the convention, so moving the
+sources says nothing about the resources, and declaring a set is itself what
+brings it into existence — its directories need not be under `src/`.
+
+See the [Source Sets reference](source-sets.md).
 
 ## `[dependencies]`
 
@@ -466,19 +496,6 @@ compiler-opts = ["-Iinclude"]
 linker-opts = ["-L/usr/local/lib", "-lmylib"]
 ```
 
-## `[source-sets.<name>]`
-
-> ⚪ Planned — overriding the conventional layout.
-
-```toml
-[source-sets.jvmMain]
-kotlin = ["legacy/src/java"]
-resources = ["legacy/src/resources"]
-depends-on = ["commonMain"]
-```
-
-See the [Source Sets reference](source-sets.md).
-
 ## Environment interpolation
 
 Any string value may contain `${env:VAR}`, resolved before TOML parsing from
@@ -497,7 +514,9 @@ Checked when the manifest loads, before any build work:
 - `package.name` is non-empty and contains only alphanumerics, `-`, and `_`
 - `package.version` parses as semver
 - Android `min-sdk <= target-sdk`
-- Target names are recognized
+- Target names are recognized, in `[targets]` and in a source set's `targets`
+- `[source-sets]` names end in `Main` or `Test` (or are `main`/`test`), and
+  their `depends-on` edges form no cycle
 - `[flavors] default` and `exclude` reference declared dimensions and flavors
 
 Failures report the offending key rather than a generic parse error.

@@ -1,6 +1,6 @@
 # Source Sets
 
-> **Status:** 🟢 Conventional directories are discovered and the intermediate source sets are inferred from the target list. ⚪ Explicit `[source-sets.*]` overrides are planned. See [Implementation Status](../status.md).
+> **Status:** 🟢 Conventional directories are discovered, the intermediate source sets are inferred from the target list, and `[source-sets.*]` overrides what either of those would decide. See [Implementation Status](../status.md).
 
 A source set is a directory of code compiled into one or more targets. Kargo
 discovers them by name; there is nothing to declare.
@@ -138,8 +138,6 @@ src/
 
 ## Explicit overrides
 
-> **Status:** ⚪ Planned.
-
 For layouts that cannot move — a migrating project, generated code in an unusual
 location:
 
@@ -148,22 +146,60 @@ location:
 kotlin = ["legacy/src/java", "build/generated/kotlin"]
 resources = ["legacy/src/resources"]
 depends-on = ["commonMain"]
-
-[source-sets.appleMain]
-depends-on = ["commonMain"]
-targets = ["ios-arm64", "ios-simulator-arm64", "macos-arm64"]
 ```
 
 | Key | Type | Description |
 |---|---|---|
-| `kotlin` | list | Source roots, replacing the convention. |
-| `resources` | list | Resource roots. |
-| `depends-on` | list | Parent source sets. |
+| `kotlin` | list | Source roots, relative to the project root, replacing the convention. |
+| `resources` | list | Resource roots, replacing the convention. |
+| `depends-on` | list | Parent source sets, replacing the inferred parent. |
 | `targets` | list | Targets this set compiles into. |
 
-Declaring a set with `targets` lets you build a custom intermediate grouping —
-for example one shared by JVM and Android only, which the default hierarchy does
-not provide.
+A key you leave out keeps the convention, so moving the sources says nothing
+about the resources. The name decides which compilation the set joins: `main`
+and `test` in the Maven layout, a name ending in `Main` or `Test` in this one.
+
+Declaring a set is what brings it into existence. `src/jvmMain` need not exist
+for `[source-sets.jvmMain]` to be compiled, which is the point when the code is
+somewhere else entirely.
+
+### Parents you wire yourself
+
+`depends-on` replaces the inferred parent rather than adding to it, so a set
+that names one is out of the hierarchy's hands:
+
+```toml
+[source-sets.iosArm64Main]
+depends-on = ["appleMain"]
+```
+
+With that, `iosArm64Main` hangs off `appleMain` even when `iosMain` exists, and
+`iosMain` is no longer compiled into `ios-arm64` — nothing in that target's
+chain reaches it any more.
+
+### Groupings the hierarchy does not have
+
+The standard hierarchy has no set shared by the JVM and Android targets and only
+those two. `targets` declares one:
+
+```toml
+[source-sets.jvmAndAndroidMain]
+depends-on = ["commonMain"]
+targets = ["jvm", "android"]
+```
+
+Each target named gains the set, and the set that target already had hangs off
+it: `jvmMain` sat under `commonMain` and now sits under `jvmAndAndroidMain`. A
+target with no set of its own — a project whose JVM and Android code is entirely
+shared creates no `jvmMain` — compiles the grouping directly.
+
+`src/jvmAndAndroidTest`, if it exists, is grouped the same way without declaring
+it twice, exactly as the inferred hierarchy mirrors itself. A set the manifest
+wires with its own `depends-on` keeps those parents, which is how a grouping is
+overruled for one target.
+
+A name Kargo does not recognize as a target, and a `depends-on` cycle, are both
+rejected when the manifest loads.
 
 ## Troubleshooting
 

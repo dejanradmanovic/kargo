@@ -94,3 +94,32 @@ fn parse_nonexistent_fixture() {
     let result = Manifest::from_path(&path);
     assert!(result.is_err());
 }
+
+#[test]
+fn parse_source_set_overrides_fixture() {
+    let path = fixtures_dir().join("source-set-overrides.toml");
+    let manifest = Manifest::from_path(&path).unwrap();
+
+    let jvm_main = manifest.source_sets.get("jvmMain").unwrap();
+    assert_eq!(
+        jvm_main.kotlin,
+        vec![
+            PathBuf::from("legacy/src/java"),
+            PathBuf::from("build/generated/kotlin")
+        ]
+    );
+    assert_eq!(jvm_main.resources, vec![PathBuf::from("legacy/src/resources")]);
+    assert_eq!(jvm_main.depends_on, vec!["commonMain".to_string()]);
+    assert!(jvm_main.targets.is_empty());
+
+    let grouping = manifest.source_sets.get("jvmAndAndroidMain").unwrap();
+    assert_eq!(grouping.targets, vec!["jvm".to_string(), "android".to_string()]);
+    assert!(grouping.kotlin.is_empty());
+}
+
+#[test]
+fn a_manifest_with_no_source_set_section_parses() {
+    let path = fixtures_dir().join("simple-jvm.toml");
+    let manifest = Manifest::from_path(&path).unwrap();
+    assert!(manifest.source_sets.is_empty());
+}

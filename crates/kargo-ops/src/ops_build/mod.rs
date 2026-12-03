@@ -424,10 +424,7 @@ mod tests {
                 generated_dir,
                 classpath: Classpath::default(),
                 env,
-                discovered: DiscoveredSources {
-                    main_sources: vec![],
-                    test_sources: vec![],
-                },
+                discovered: DiscoveredSources::default(),
             }
         }
     }

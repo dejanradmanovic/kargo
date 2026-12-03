@@ -10,6 +10,8 @@ use kargo_util::errors::KargoError;
 
 use super::{Manifest, PackageMetadata, RepositoryEntry};
 use crate::dependency::Dependency;
+use crate::source_set::Override;
+use crate::target::KotlinTarget;
 
 fn invalid(message: String) -> miette::Report {
     KargoError::Manifest { message }.into()
@@ -26,6 +28,7 @@ impl Manifest {
     pub fn validate(&self) -> miette::Result<()> {
         self.package.validate()?;
         self.reject_duplicate_dependencies()?;
+        self.validate_source_sets()?;
         self.warn_about_plaintext_passwords();
         Ok(())
     }
@@ -53,6 +56,20 @@ impl Manifest {
         Ok(())
     }
 
+    fn validate_source_sets(&self) -> miette::Result<()> {
+        for (name, declared) in &self.source_sets {
+            reject_unplaceable_name(name)?;
+            reject_unknown_targets(name, declared)?;
+        }
+        match find_cycle(&self.source_sets) {
+            Some(cycle) => Err(invalid(format!(
+                "source set cycle in [source-sets]: {}",
+                cycle.join(" -> ")
+            ))),
+            None => Ok(()),
+        }
+    }
+
     // A warning rather than an error: the password works, it is just committed
     // to the repository along with the manifest.
     fn warn_about_plaintext_passwords(&self) {
@@ -68,6 +85,67 @@ impl Manifest {
             }
         }
     }
+}
+
+// A set is placed by its suffix: `Main` and `Test` in the multiplatform
+// layout, `main` and `test` in the Maven one. A name with neither would be
+// declared and then compiled into nothing.
+fn reject_unplaceable_name(name: &str) -> miette::Result<()> {
+    let placeable = matches!(name, "main" | "test")
+        || ((name.ends_with("Main") || name.ends_with("Test")) && name.len() > "Main".len());
+    if !placeable {
+        return Err(invalid(format!(
+            "[source-sets.{name}] is not a source set name (expected 'main', 'test', or a name \
+             ending in 'Main' or 'Test')"
+        )));
+    }
+    Ok(())
+}
+
+fn reject_unknown_targets(name: &str, declared: &Override) -> miette::Result<()> {
+    for target in &declared.targets {
+        if KotlinTarget::parse(target).is_none() {
+            return Err(invalid(format!(
+                "[source-sets.{name}] names target '{target}', which Kargo does not know"
+            )));
+        }
+    }
+    Ok(())
+}
+
+// A set that depends on itself, directly or through others, leaves the
+// compiler no order to visit the two in.
+fn find_cycle(declared: &BTreeMap<String, Override>) -> Option<Vec<String>> {
+    let mut acyclic = HashSet::new();
+    declared
+        .keys()
+        .find_map(|name| walk_depends_on(declared, name, &mut Vec::new(), &mut acyclic))
+}
+
+fn walk_depends_on(
+    declared: &BTreeMap<String, Override>,
+    name: &str,
+    path: &mut Vec<String>,
+    acyclic: &mut HashSet<String>,
+) -> Option<Vec<String>> {
+    if acyclic.contains(name) {
+        return None;
+    }
+    if let Some(start) = path.iter().position(|visited| visited == name) {
+        return Some(path[start..].iter().cloned().chain([name.to_string()]).collect());
+    }
+
+    path.push(name.to_string());
+    let parents = declared.get(name).map_or(&[][..], |set| set.depends_on.as_slice());
+    let cycle = parents
+        .iter()
+        .find_map(|parent| walk_depends_on(declared, parent, path, acyclic));
+    path.pop();
+
+    if cycle.is_none() {
+        acyclic.insert(name.to_string());
+    }
+    cycle
 }
 
 impl PackageMetadata {

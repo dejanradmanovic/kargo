@@ -303,3 +303,117 @@ password = "${env:REPO_TOKEN}"
     .unwrap();
     assert!(manifest.validate().is_ok());
 }
+
+fn source_sets(sections: &str) -> Manifest {
+    let toml = format!(
+        r#"
+[package]
+name = "valid-app"
+version = "1.0.0"
+kotlin = "2.3.0"
+{sections}
+"#
+    );
+    Manifest::parse_toml(&toml).unwrap()
+}
+
+#[test]
+fn a_source_set_declaration_validates() {
+    let manifest = source_sets(
+        r#"
+[source-sets.jvmMain]
+kotlin = ["legacy/src/java"]
+depends-on = ["commonMain"]
+
+[source-sets.jvmAndAndroidMain]
+targets = ["jvm", "android"]
+"#,
+    );
+    assert!(manifest.validate().is_ok());
+}
+
+#[test]
+fn a_source_set_naming_an_unknown_target_is_rejected() {
+    let manifest = source_sets(
+        r#"
+[source-sets.jvmAndAndroidMain]
+targets = ["jvm", "androdi"]
+"#,
+    );
+    let err = validation_error(&manifest);
+    assert!(
+        err.contains("names target 'androdi'"),
+        "the error should quote the name that is not a target, got: {err}"
+    );
+}
+
+#[test]
+fn a_source_set_whose_name_has_no_suffix_is_rejected() {
+    let manifest = source_sets(
+        r#"
+[source-sets.jvm]
+kotlin = ["legacy/src/java"]
+"#,
+    );
+    let err = validation_error(&manifest);
+    assert!(
+        err.contains("[source-sets.jvm] is not a source set name"),
+        "a name nothing is compiled from is a mistake, not an empty set, got: {err}"
+    );
+}
+
+#[test]
+fn a_source_set_that_depends_on_itself_is_rejected() {
+    let manifest = source_sets(
+        r#"
+[source-sets.jvmMain]
+depends-on = ["jvmMain"]
+"#,
+    );
+    let err = validation_error(&manifest);
+    assert!(
+        err.contains("source set cycle"),
+        "a set cannot see its own declarations through itself, got: {err}"
+    );
+}
+
+#[test]
+fn a_cycle_through_several_source_sets_is_rejected() {
+    let manifest = source_sets(
+        r#"
+[source-sets.aMain]
+depends-on = ["bMain"]
+
+[source-sets.bMain]
+depends-on = ["cMain"]
+
+[source-sets.cMain]
+depends-on = ["aMain"]
+"#,
+    );
+    let err = validation_error(&manifest);
+    assert!(
+        err.contains("aMain -> bMain -> cMain -> aMain"),
+        "the error should name the loop in the order it closes, got: {err}"
+    );
+}
+
+#[test]
+fn a_shared_parent_is_not_a_cycle() {
+    let manifest = source_sets(
+        r#"
+[source-sets.jvmMain]
+depends-on = ["sharedMain"]
+
+[source-sets.androidMain]
+depends-on = ["sharedMain"]
+
+[source-sets.sharedMain]
+depends-on = ["commonMain"]
+"#,
+    );
+    assert!(
+        manifest.validate().is_ok(),
+        "two sets over one parent is a diamond, which the hierarchy allows"
+    );
+}
