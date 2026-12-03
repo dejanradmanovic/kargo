@@ -417,34 +417,48 @@ fn ls_dir(dir: &Path) -> String {
 
 fn replace_binary(new_binary: &Path, current_exe: &Path) -> miette::Result<()> {
     let backup = current_exe.with_extension("old");
+    let staging = current_exe.with_extension("new");
+
+    // Copy beside the target and rename into place, so the path is never
+    // missing and never holds a partial file (issue #315). A copy straight onto
+    // `current_exe` is neither: an interruption between the rename aside and the
+    // copy leaves no binary at all, and one inside the copy leaves a truncated
+    // executable that runs and misbehaves. A rename within a directory is atomic.
+    if let Err(e) = fs::remove_file(&staging) {
+        tracing::warn!("Failed to remove old staging file {}: {e}", staging.display());
+    }
+
+    if let Err(e) = fs::copy(new_binary, &staging) {
+        let _ = fs::remove_file(&staging);
+        return Err(install_failed(current_exe, &backup, &e));
+    }
+
+    // The mode goes on the copy, before it is renamed into place, so a reader
+    // never sees a non-executable binary at the target either.
+    #[cfg(unix)]
+    set_executable(&staging);
 
     if let Err(e) = fs::remove_file(&backup) {
         tracing::warn!("Failed to remove old backup file {}: {e}", backup.display());
     }
 
-    fs::rename(current_exe, &backup).map_err(|e| KargoError::Toolchain {
-        message: format!(
-            "Cannot rename current binary to {}: {e}\n  \
-             You may need to run with elevated permissions.",
-            backup.display()
-        ),
-    })?;
+    if let Err(e) = fs::rename(current_exe, &backup) {
+        let _ = fs::remove_file(&staging);
+        return Err(KargoError::Toolchain {
+            message: format!(
+                "Cannot rename current binary to {}: {e}\n  \
+                 You may need to run with elevated permissions.",
+                backup.display()
+            ),
+        }
+        .into());
+    }
 
-    fs::copy(new_binary, current_exe).map_err(|e| {
+    if let Err(e) = fs::rename(&staging, current_exe) {
         if let Err(revert_err) = fs::rename(&backup, current_exe) {
             tracing::warn!("Failed to restore backup {}: {revert_err}", backup.display());
         }
-        KargoError::Toolchain {
-            message: format!("Failed to install new binary to {}: {e}", current_exe.display()),
-        }
-    })?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Err(e) = fs::set_permissions(current_exe, fs::Permissions::from_mode(0o755)) {
-            tracing::warn!("Failed to set permissions on {}: {e}", current_exe.display());
-        }
+        return Err(install_failed(current_exe, &backup, &e));
     }
 
     if let Err(e) = fs::remove_file(&backup) {
@@ -452,6 +466,32 @@ fn replace_binary(new_binary: &Path, current_exe: &Path) -> miette::Result<()> {
     }
 
     Ok(())
+}
+
+/// The failure of an install that could not put the new binary in place. The
+/// help names the backup, because renaming it back is the whole recovery and
+/// nothing else tells the user it is there (issue #315).
+fn install_failed(current_exe: &Path, backup: &Path, e: &std::io::Error) -> miette::Error {
+    KargoError::Toolchain {
+        message: format!(
+            "Failed to install new binary to {}: {e}\n  \
+             The binary that was running is at {}; rename it back over {} to recover.",
+            current_exe.display(),
+            backup.display(),
+            current_exe.display()
+        ),
+    }
+    .into()
+}
+
+/// Mark a freshly copied binary executable, on the copy and before it is renamed
+/// into place. A failure here is a warning: the file is otherwise in place.
+#[cfg(unix)]
+fn set_executable(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    if let Err(e) = fs::set_permissions(path, fs::Permissions::from_mode(0o755)) {
+        tracing::warn!("Failed to set permissions on {}: {e}", path.display());
+    }
 }
 
 #[cfg(test)]
@@ -705,6 +745,11 @@ mod tests {
             "the backup is removed once the install succeeded, so it cannot be \
              mistaken for a rollback that is still needed"
         );
+        assert!(
+            !current.with_extension("new").exists(),
+            "the staging copy is renamed into place, so nothing is left beside \
+             the binary"
+        );
     }
 
     #[test]
@@ -881,6 +926,62 @@ mod tests {
             "a failed install has to roll the previous binary back, or the tool \
              has deleted itself"
         );
+        assert!(
+            !current.with_extension("new").exists(),
+            "a failed install leaves no half-copied file beside the binary"
+        );
+        assert!(
+            err.to_string().contains("rename it back"),
+            "the help names the backup, which is the only way back: {err}"
+        );
+    }
+
+    #[test]
+    fn replace_binary_keeps_the_target_when_the_backup_cannot_be_made() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let current = tmp.path().join("kargo-current");
+        let new = tmp.path().join("kargo-new");
+        fs::write(&current, b"old version").expect("the temp file is writable");
+        fs::write(&new, b"new version").expect("the temp file is writable");
+        // A directory where the backup goes makes the rename aside fail, which is
+        // the step between the copy and the rename into place (issue #315).
+        fs::create_dir(current.with_extension("old")).expect("the temp dir is writable");
+
+        let err = replace_binary(&new, &current).expect_err("the backup cannot be a directory");
+
+        assert!(
+            err.to_string().contains("rename"),
+            "the message names the step that failed: {err}"
+        );
+        assert_eq!(
+            fs::read(&current).ok().as_deref(),
+            Some(b"old version".as_slice()),
+            "the target is untouched when the rename aside fails, never absent"
+        );
+        assert!(
+            !current.with_extension("new").exists(),
+            "the staging copy is cleaned up when the rename aside fails"
+        );
+    }
+
+    /// The new binary is copied beside the target and renamed into place, so the
+    /// target is never opened for writing: a read-only binary, which is what a
+    /// package manager or a root install leaves behind, is replaced all the same.
+    /// Copying straight over it, as the old code did, fails here (issue #315).
+    #[cfg(unix)]
+    #[test]
+    fn replace_binary_replaces_a_read_only_binary() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let current = tmp.path().join("kargo-current");
+        let new = tmp.path().join("kargo-new");
+        fs::write(&current, b"old version").expect("the temp file is writable");
+        fs::write(&new, b"new version").expect("the temp file is writable");
+        fs::set_permissions(&current, fs::Permissions::from_mode(0o555)).expect("the temp file is chmod-able");
+
+        replace_binary(&new, &current).expect("a read-only binary is replaced by a rename");
+
+        assert_eq!(fs::read(&current).ok().as_deref(), Some(b"new version".as_slice()));
     }
 
     #[test]
