@@ -53,11 +53,10 @@ It does three things beyond exec, each for a reason:
   signal that stopped the build is not lost. Re-raising is only fatal while the
   disposition still is, so when it is not the launcher exits `128 + n` the way a
   shell reports it, rather than draining the loop and exiting 0. SIGKILL is the
-  exception and
-  cannot be anything else: it is not deliverable to a handler, so a supervisor
-  that escalates to it against the launcher's PID alone leaves the binary
-  running. A supervisor that must own the process directly wants the native
-  install, not this one.
+  exception and cannot be anything else: it is not deliverable to a handler, so
+  a supervisor that escalates to it against the launcher's PID alone leaves the
+  binary running. A supervisor that must own the process directly wants the
+  native install, not this one.
 - **Checks the platform package's version against its own.** Node resolves by
   walking up `node_modules`, so a hoisted copy from an unrelated install can
   answer instead of the pinned optional dependency. Without the check that
@@ -92,22 +91,34 @@ against `sha256sums.txt`, and only then extracts each into its platform `bin/`.
 A trusted publisher is configured per package on npmjs.com, and that needs the
 package to already exist. So each of the six is published by hand once:
 
+A published version can never be reused, so every step below has to stop the
+ones after it. The subshell is what makes `set -eu` do that without leaving it
+set in the shell you pasted into.
+
 ```bash
-# The release decides the version: the binaries and the number must come from
-# the same tag, or the package says one thing and contains another.
-tag=v0.7.0
+(
+  set -eu
 
-gh release download "$tag" --dir release --repo kargobuild/kargo
-( cd release && sha256sum --check sha256sums.txt )
+  # The release decides the version: the binaries and the number must come from
+  # the same tag, or the package says one thing and contains another.
+  tag=v0.7.0
 
-# Stage each binary exactly as the "Stage each binary" step in release.yml does,
-# then take the version from the same tag:
-node scripts/stamp-npm-version.mjs "${tag#v}"
+  gh release download "$tag" --dir release --repo kargobuild/kargo
+  ( cd release && sha256sum --check sha256sums.txt )
 
-# Platform packages first, launcher last, for the reason above.
-npm publish --access public packaging/npm/platforms/linux-x64
-# ... the other four, then:
-npm publish --access public packaging/npm/kargo
+  # Stage each binary exactly as the "Stage each binary" step in release.yml
+  # does, then take the version from the same tag:
+  node scripts/stamp-npm-version.mjs "${tag#v}"
+
+  # Refuse to publish before all five are staged: an empty bin/ would burn the
+  # version permanently.
+  [ "$(ls packaging/npm/platforms/*/bin/kargo* 2>/dev/null | wc -l)" -eq 5 ]
+
+  # Platform packages first, launcher last, for the reason above.
+  npm publish --access public packaging/npm/platforms/linux-x64
+  # ... the other four, then:
+  npm publish --access public packaging/npm/kargo
+)
 ```
 
 Add `--tag next` for a prerelease version, so it does not take over `latest`.
