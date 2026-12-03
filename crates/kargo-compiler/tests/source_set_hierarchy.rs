@@ -48,3 +48,35 @@ fn intermediates_deduplicates() {
     let ios_count = intermediates.iter().filter(|&&s| s == "ios").count();
     assert_eq!(ios_count, 1);
 }
+
+#[test]
+fn ancestors_of_a_js_target() {
+    let h = SourceSetHierarchy::standard();
+    let ancestors = h.ancestors_of("wasmJs");
+    assert_eq!(ancestors, vec!["jsAndWasm", "common"]);
+}
+
+#[test]
+fn chain_of_runs_from_common_down_to_the_leaf() {
+    let h = SourceSetHierarchy::standard();
+    let chain = h.chain_of("iosArm64");
+    assert_eq!(chain, vec!["common", "native", "apple", "ios", "iosArm64"]);
+}
+
+#[test]
+fn chain_of_an_unknown_name_is_just_itself() {
+    let h = SourceSetHierarchy::standard();
+    let chain = h.chain_of("doesNotExist");
+    assert_eq!(chain, vec!["doesNotExist"]);
+}
+
+#[test]
+fn intermediates_come_parent_before_child() {
+    let h = SourceSetHierarchy::standard();
+    let intermediates = h.intermediates_for(&["iosArm64"]);
+    assert_eq!(
+        intermediates,
+        vec!["common", "native", "apple", "ios"],
+        "a set declares a dependency on the one above it, so the one above it comes first"
+    );
+}

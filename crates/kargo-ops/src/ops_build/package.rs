@@ -487,6 +487,25 @@ mod tests {
     }
 
     #[test]
+    fn copy_resources_lets_the_last_root_win_a_name_collision() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let common = tmp.path().join("commonMain");
+        let platform = tmp.path().join("jvmMain");
+        write(&common.join("app.properties"), "shared");
+        write(&platform.join("app.properties"), "jvm");
+        let dst = tmp.path().join("out");
+        std::fs::create_dir_all(&dst).expect("the temp dir is writable");
+
+        copy_resources(&[common, platform], &dst);
+
+        assert_eq!(
+            std::fs::read_to_string(dst.join("app.properties")).ok(),
+            Some("jvm".to_string()),
+            "the more specific source set has to win"
+        );
+    }
+
+    #[test]
     fn package_jar_declines_when_the_jdk_has_no_jar_tool() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let classes = tmp.path().join("classes");

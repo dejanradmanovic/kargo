@@ -70,8 +70,8 @@ pub(super) fn assemble_unit(session: &Session<'_>, sources: Vec<PathBuf>) -> Com
         sources,
         resource_dirs: build
             .discovered
-            .test_sources
-            .iter()
+            .test_chain(build.target)
+            .into_iter()
             .flat_map(|ss| ss.resource_dirs.clone())
             .collect(),
         classpath: test_runtime_jars(session),

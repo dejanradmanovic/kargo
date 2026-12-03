@@ -137,8 +137,8 @@ impl Prepared {
 pub(crate) async fn prepare(ctx: &crate::BuildContext, opts: &BuildOptions) -> miette::Result<Prepared> {
     let kotlin_dirs: Vec<PathBuf> = ctx
         .discovered
-        .main_sources
-        .iter()
+        .main_chain(ctx.target)
+        .into_iter()
         .flat_map(|ss| ss.kotlin_dirs.clone())
         .collect();
     let cache = kargo_maven::cache::LocalCache::shared(&ctx.project_dir);

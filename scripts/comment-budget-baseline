@@ -6,7 +6,7 @@
 57 crates/kargo-cli/src/cli/action.rs
 57 crates/kargo-compiler/src/incremental.rs
 50 crates/kargo-compiler/src/plugins/mod.rs
-104 crates/kargo-compiler/src/source_set_hierarchy.rs
+48 crates/kargo-compiler/src/source_set_hierarchy.rs
 52 crates/kargo-compiler/src/unit.rs
 52 crates/kargo-core/src/dependency.rs
 51 crates/kargo-core/src/flavor.rs

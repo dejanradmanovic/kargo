@@ -3,6 +3,11 @@
 //! Supports two layout conventions:
 //! - **JVM-only**: `src/main/kotlin/`, `src/test/kotlin/`
 //! - **KMP (multiplatform)**: `src/commonMain/kotlin/`, `src/jvmMain/kotlin/`, etc.
+//!
+//! The KMP layout includes the intermediate sets the target list implies —
+//! `appleMain` for two Apple targets, `iosMain` for two iOS ones — so shared
+//! code is written once. [`DiscoveredSources::main_chain`] then narrows them to
+//! the one target being built.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -20,6 +25,41 @@ pub struct DiscoveredSources {
     pub main_sources: Vec<SourceSet>,
     /// The source sets that compile into the test output.
     pub test_sources: Vec<SourceSet>,
+}
+
+impl DiscoveredSources {
+    /// The main source sets `target` compiles, from `commonMain` down to the
+    /// target's own set.
+    ///
+    /// Two things ride on the order and on what it leaves out: a build for one
+    /// target must not compile another's code, and resources are staged in
+    /// this order, so the most specific set is copied last and wins a name
+    /// collision.
+    pub fn main_chain(&self, target: KotlinTarget) -> Vec<&SourceSet> {
+        chain(&self.main_sources, target, "Main", "main")
+    }
+
+    /// The test source sets `target` compiles, in the same order.
+    pub fn test_chain(&self, target: KotlinTarget) -> Vec<&SourceSet> {
+        chain(&self.test_sources, target, "Test", "test")
+    }
+}
+
+fn chain<'a>(sources: &'a [SourceSet], target: KotlinTarget, suffix: &str, maven: &str) -> Vec<&'a SourceSet> {
+    let by_name = |name: &str| sources.iter().find(|ss| ss.name == name);
+    let hierarchy = SourceSetHierarchy::standard();
+
+    // The Maven layout's one set serves whichever target is built, so it
+    // belongs to every chain.
+    by_name(maven)
+        .into_iter()
+        .chain(
+            hierarchy
+                .chain_of(target.source_set_name())
+                .into_iter()
+                .filter_map(|name| by_name(&format!("{name}{suffix}"))),
+        )
+        .collect()
 }
 
 /// Discover source sets based on the project manifest and directory structure.
@@ -61,8 +101,8 @@ struct Kmp<'a> {
 }
 
 impl<'a> Kmp<'a> {
-    // Starts with `commonMain` and `commonTest`, which every KMP project has
-    // whether or not its directories exist yet.
+    // `commonMain` and `commonTest` come whether or not their directories
+    // exist: they are the root every other set's chain ends at.
     fn new(src: &'a Path) -> Self {
         Self {
             src,
@@ -74,29 +114,32 @@ impl<'a> Kmp<'a> {
         }
     }
 
-    // Adds `<name>Main` and `<name>Test`, each at most once. A test set depends
-    // on both its parent's test set and its own main set, which is what lets a
-    // test see the target's own declarations as well as the shared ones.
+    // Adds `<name>Main` and `<name>Test` if the project created them. A test
+    // set depends on its parent's test set and on its own main set, which is
+    // what lets a test see the target's declarations as well as the shared ones.
     fn add(&mut self, name: &str) {
-        let parent = self.parent_of(name);
-
-        if self.added_main.insert(name.to_string()) {
+        if self.on_disk(name, "Main") && self.added_main.insert(name.to_string()) {
+            let parent = nearest(self.hierarchy.ancestors_of(name), &self.added_main);
             self.main.push(
                 SourceSet::new(format!("{name}Main"), self.src.to_path_buf()).with_depends_on(format!("{parent}Main")),
             );
         }
-        if self.added_test.insert(name.to_string()) {
+
+        if self.on_disk(name, "Test") && self.added_test.insert(name.to_string()) {
+            let parent = nearest(self.hierarchy.ancestors_of(name), &self.added_test);
+            let own_main = nearest(self.hierarchy.chain_of(name).into_iter().rev(), &self.added_main);
             self.test.push(
                 SourceSet::new(format!("{name}Test"), self.src.to_path_buf())
                     .with_depends_on(format!("{parent}Test"))
-                    .with_depends_on(format!("{name}Main")),
+                    .with_depends_on(format!("{own_main}Main")),
             );
         }
     }
 
-    // `common` is the answer at the top of the hierarchy.
-    fn parent_of(&self, name: &str) -> &'static str {
-        self.hierarchy.ancestors_of(name).first().copied().unwrap_or("common")
+    // One `iosMain` is enough for two iOS targets, so a set the project never
+    // created is not a set: naming it would point `depends_on` at nothing.
+    fn on_disk(&self, name: &str, suffix: &str) -> bool {
+        self.src.join(format!("{name}{suffix}")).is_dir()
     }
 
     fn finish(self) -> DiscoveredSources {
@@ -105,6 +148,16 @@ impl<'a> Kmp<'a> {
             test_sources: self.test,
         }
     }
+}
+
+// The first of `candidates` the project created, so a gap in the middle of the
+// chain is skipped rather than depended on.
+fn nearest<'a>(candidates: impl IntoIterator<Item = &'a str>, added: &HashSet<String>) -> String {
+    candidates
+        .into_iter()
+        .find(|candidate| added.contains(*candidate))
+        .unwrap_or("common")
+        .to_string()
 }
 
 fn discover_kmp(src: &Path, manifest: &Manifest) -> DiscoveredSources {
@@ -116,8 +169,9 @@ fn discover_kmp(src: &Path, manifest: &Manifest) -> DiscoveredSources {
         .filter_map(|key| KotlinTarget::parse(key).map(|target| target.source_set_name()))
         .collect();
 
-    // Intermediates first: a leaf declares a dependency on the set above it,
-    // so that set has to be in the tree by the time the leaf is added.
+    // Intermediates first, parent before child: a set declares a dependency on
+    // the nearest one above it that exists, so everything above it has to have
+    // been considered by the time it is added.
     let intermediates = kmp.hierarchy.intermediates_for(&leaves);
     for intermediate in intermediates {
         if intermediate != "common" {

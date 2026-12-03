@@ -81,8 +81,6 @@ is the normal experience when a target is added late.
 
 ## The source-set hierarchy
 
-> **Status:** 🟡 Discovery works; intermediate source sets are not inferred yet.
-
 Writing the same iOS code twice — once for `iosArm64Main`, once for
 `iosSimulatorArm64Main` — is the failure mode this prevents. Kargo infers
 intermediate source sets shared by families of targets:

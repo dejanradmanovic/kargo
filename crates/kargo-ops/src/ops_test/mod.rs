@@ -170,8 +170,8 @@ async fn build_quietly(project_dir: &Path, target: Option<&str>, verbose: bool) 
 fn test_kotlin_dirs(build: &BuildResult) -> Vec<PathBuf> {
     build
         .discovered
-        .test_sources
-        .iter()
+        .test_chain(build.target)
+        .into_iter()
         .flat_map(|ss| ss.kotlin_dirs.clone())
         .collect()
 }
