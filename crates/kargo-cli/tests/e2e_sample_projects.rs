@@ -240,14 +240,6 @@ fn ksp_sample_builds_runs_and_tests_against_the_generated_module() {
     );
 }
 
-/// A failing build has to read as the error, with nothing in front of it.
-///
-/// The build-tools backend is handed no Kotlin home, so a compiler left to add
-/// the stdlib, the script runtime and reflect from one printed three `Unable to
-/// find` warnings above every error. Diagnostics are only printed when a build
-/// fails, so they appeared exactly when someone was reading an error.
-/// `ktor-sample` is the one sample on a Kotlin the backend serves, which is why
-/// this lives beside its other tests rather than with the plain build checks.
 #[test]
 fn a_failing_build_on_the_backend_prints_the_error_and_nothing_above_it() {
     require_e2e!("a_failing_build_on_the_backend_prints_the_error_and_nothing_above_it");
@@ -291,6 +283,94 @@ fn a_failing_build_on_the_backend_prints_the_error_and_nothing_above_it() {
     assert!(
         ahead.is_empty(),
         "these were printed above the error the user is looking for: {ahead:?}"
+    );
+}
+
+const REFLECTING_SOURCE: &str = "package com.example
+
+import kotlin.reflect.full.memberProperties
+
+private data class Probe(val reflected: String)
+
+fun reflectedNames(): List<String> = Probe(\"x\")::class.memberProperties.map { it.name }
+";
+
+fn reflecting_source(project: &std::path::Path) -> std::path::PathBuf {
+    project
+        .join("src")
+        .join("main")
+        .join("kotlin")
+        .join("com")
+        .join("example")
+        .join("Reflecting.kt")
+}
+
+fn scaffolded_on_the_default_kotlin(name: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    let tmp = tempfile::TempDir::new().expect("a temp dir is available");
+    kargo_ok(tmp.path(), &["new", name]);
+    let project = tmp.path().join(name);
+    (tmp, project)
+}
+
+#[test]
+fn neither_backend_supplies_kotlin_reflect_unasked() {
+    require_e2e!("neither_backend_supplies_kotlin_reflect_unasked");
+    let launcher = copy_sample("jvm-sample");
+    let (_parent, backend) = scaffolded_on_the_default_kotlin("reflect-probe");
+
+    for dir in [launcher.path(), backend.as_path()] {
+        write(&reflecting_source(dir), REFLECTING_SOURCE);
+
+        let failed = kargo_err(dir, &["build"]);
+        let output = failed.combined();
+
+        assert!(
+            output.to_lowercase().contains("unresolved reference"),
+            "{} compiled kotlin.reflect.full without the dependency, so its backend is still \
+             handing the jar out and the program would fail at startup:\n{output}",
+            dir.display()
+        );
+    }
+
+    assert!(
+        variant_dir(&backend, "dev").join("bta-main-spec.txt").is_file(),
+        "the scaffolded half has to be the backend's, or this checked the launcher twice"
+    );
+}
+
+#[test]
+fn a_declared_kotlin_reflect_reaches_the_compile_and_the_runtime_classpath() {
+    require_e2e!("a_declared_kotlin_reflect_reaches_the_compile_and_the_runtime_classpath");
+    let project = copy_sample("jvm-sample");
+    let dir = project.path();
+    write(&reflecting_source(dir), REFLECTING_SOURCE);
+
+    let manifest = dir.join("Kargo.toml");
+    let declared = read(&manifest).replace(
+        "[dependencies]\n",
+        "[dependencies]\nkotlin-reflect = \"org.jetbrains.kotlin:kotlin-reflect:2.3.0\"\n",
+    );
+    write(&manifest, &declared);
+
+    let main = dir
+        .join("src")
+        .join("main")
+        .join("kotlin")
+        .join("com")
+        .join("example")
+        .join("Main.kt");
+    let calling = read(&main).replace(
+        "println(greet(\"jvm-sample\"))",
+        "println(greet(\"jvm-sample\"))\n    println(reflectedNames())",
+    );
+    write(&main, &calling);
+
+    let run = kargo_ok(dir, &["run"]);
+    assert!(
+        run.stdout.contains("[reflected]"),
+        "the reflection never produced its property name, so kotlin-reflect reached the compile \
+         classpath and not the runtime one:\n{}",
+        run.combined()
     );
 }
 
