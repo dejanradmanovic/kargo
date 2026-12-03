@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+tone_instructions: >-
+  Terse and factual. Name the defect and the fix in a sentence or two; no praise,
+  no preamble, no restating the diff. Raise a style point only when CLAUDE.md or
+  a script in scripts/ backs it, and cite the one that does.
+
+reviews:
+  profile: chill
+  suggested_reviewers: false
+
+  auto_approvals:
+    enabled: true
+    max_merge_risk: low
+    allow_author_approval: false
+
+  auto_review:
+    auto_pause_after_reviewed_commits: 0
+
+  pre_merge_checks:
+    title:
+      mode: "off"
+
+  path_filters:
+    - "!target/**"
+    - "!docs/book/**"
+    - "!Cargo.lock"
+    - "!CHANGELOG.md"
+
+  tools:
+    clippy:
+      enabled: false
+    github-checks:
+      enabled: false
+    detekt:
+      enabled: false
+    markdownlint:
+      enabled: false
+    languagetool:
+      enabled: false

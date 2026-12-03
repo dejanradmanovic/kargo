@@ -90,10 +90,71 @@ same thing twice.
 5. Write a [conventional commit](conventions.md#commit-messages) subject — and
    give the *pull request* the same form. It is squash-merged, so the title is
    what lands on `main`, and a CI check enforces it.
+6. Resolve every review thread before merging — see [Review and
+   approval](#review-and-approval).
 
 A PR that implements a documented feature should flip its status marker. A PR that
 changes documented *behavior* should change the documentation. Both live in this
 repository, so there is no excuse for them to drift.
+
+## Review and approval
+
+Every pull request is reviewed by [CodeRabbit](https://coderabbit.ai), and its
+approval counts: the `main` ruleset asks for one approving review, and CodeRabbit
+can be the one.
+
+| Gate | What satisfies it |
+|---|---|
+| One approving review | CodeRabbit, or a maintainer |
+| Every review thread resolved | you, before you merge |
+| 13 required status checks, plus CodeQL | CI |
+
+[`.coderabbit.yaml`](https://github.com/dejanradmanovic/kargo/blob/main/.coderabbit.yaml)
+at the repository root is what makes that workable. Two settings decide the
+shape of a review:
+
+- **`auto_approvals.max_merge_risk: low`** — CodeRabbit approves what it rates
+  low risk and withholds on moderate and above, which is where a person looks.
+- **`auto_approvals.allow_author_approval: false`** — you cannot satisfy the
+  required review on your own pull request by commenting `@coderabbitai approve`
+  on it.
+
+### Threads are merge gates
+
+`required_review_thread_resolution` is on, so **every** thread CodeRabbit opens
+has to be resolved before the merge button works.
+
+Resolving is not agreeing. When a finding is wrong, or asks for something the
+conventions refuse — a comment that would break
+`scripts/check-comment-budget.sh` is the recurring one — say why and resolve the
+thread. CodeRabbit reads the conventions from CLAUDE.md and the nested
+`crates/*/CLAUDE.md`, which are in its default guideline patterns, so the config
+carries no second copy of them.
+
+### The approval is not durable
+
+`dismiss_stale_reviews_on_push` is on, so a push dismisses the approval and
+CodeRabbit re-reviews the new head to re-earn it. That is why the config sets
+`auto_review.auto_pause_after_reviewed_commits: 0`: at the default of 5,
+CodeRabbit stops reviewing partway through a long-running branch, and the
+dismissed approval would then be permanently out of reach.
+
+One more ruleset parameter can ask for a second approval CodeRabbit cannot give:
+`require_extra_approval_for_unattributed_changes` demands it when a commit's
+author is not attributable to a GitHub account. Set `user.email` to the address
+on your GitHub account and it never fires.
+
+### Why there is no `CODEOWNERS`
+
+`require_code_owner_review` is on, and this repository has no `CODEOWNERS` file,
+which makes the requirement vacuous — no path is owned, so no owner review is
+demanded.
+
+That is deliberate. GitHub Apps cannot be listed in `CODEOWNERS`; only users and
+teams can. A `CODEOWNERS` covering the changed paths would therefore make
+CodeRabbit's approval unable to satisfy the gate however it is configured, and
+every pull request would need a human approval. Adding one means choosing that;
+until it is chosen, the file stays absent.
 
 ## Development tips
 
