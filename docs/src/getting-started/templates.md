@@ -17,7 +17,7 @@ kargo new my-service --template spring
 Run `kargo new` with no arguments and it asks instead: a prompt for the project
 name, then a list to pick the template from. Give it a name and it scaffolds
 without asking, so scripts and CI are unaffected — and with no terminal to ask,
-a missing name is an error rather than a guess.
+a missing name is an error.
 
 | Template | Produces | Targets |
 |---|---|---|
