@@ -253,6 +253,9 @@ pub fn build_args(unit: &CompilationUnit, sources: &[PathBuf], java_target: &str
         output_dir.to_string_lossy().into(),
         "-jvm-target".into(),
         java_target.to_string(),
+        // Nothing puts kotlin-reflect on the runtime classpath, so the compiler
+        // must not add it to this one; a project that reflects declares it.
+        "-no-reflect".into(),
     ];
 
     if !unit.classpath.is_empty() {

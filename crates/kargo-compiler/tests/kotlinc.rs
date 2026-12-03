@@ -130,7 +130,7 @@ fn build_args_takes_the_sources_it_is_given_not_the_units() {
 }
 
 #[test]
-fn build_args_on_a_unit_with_nothing_set_is_just_the_four_required_args() {
+fn build_args_on_a_unit_with_nothing_set_is_just_the_required_args() {
     let u = unit("main", PathBuf::from("/out"));
 
     let args = build_args(&u, &[], "17", Path::new("/out"));
@@ -141,7 +141,34 @@ fn build_args_on_a_unit_with_nothing_set_is_just_the_four_required_args() {
             "-d".to_string(),
             "/out".to_string(),
             "-jvm-target".to_string(),
-            "17".to_string()
+            "17".to_string(),
+            "-no-reflect".to_string(),
         ]
+    );
+}
+
+#[test]
+fn build_args_never_lets_the_compiler_add_kotlin_reflect() {
+    let u = unit("main", PathBuf::from("/out"));
+
+    let args = build_args(&u, &[], "21", Path::new("/out"));
+
+    assert!(
+        args.contains(&"-no-reflect".to_string()),
+        "the launcher would otherwise add kotlin-reflect from its Kotlin home, which nothing \
+         puts on the runtime classpath: the code compiles and fails at startup: {args:?}"
+    );
+}
+
+#[test]
+fn build_args_still_lets_the_compiler_find_its_own_stdlib() {
+    let u = unit("main", PathBuf::from("/out"));
+
+    let args = build_args(&u, &[], "21", Path::new("/out"));
+
+    assert!(
+        !args.contains(&"-no-stdlib".to_string()),
+        "the stdlib is on the runtime classpath, so refusing it here would only mean a build \
+         that depends on `assemble_unit` having found the jar: {args:?}"
     );
 }

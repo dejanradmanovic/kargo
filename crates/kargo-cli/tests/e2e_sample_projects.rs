@@ -294,6 +294,99 @@ fn a_failing_build_on_the_backend_prints_the_error_and_nothing_above_it() {
     );
 }
 
+/// A source needing `kotlin-reflect.jar`: `KClass` is in the stdlib,
+/// `memberProperties` is not.
+const REFLECTING_SOURCE: &str = "package com.example
+
+import kotlin.reflect.full.memberProperties
+
+private data class Probe(val reflected: String)
+
+fun reflectedNames(): List<String> = Probe(\"x\")::class.memberProperties.map { it.name }
+";
+
+/// Where the reflecting source goes in a sample, beside the sources it has.
+fn reflecting_source(project: &std::path::Path) -> std::path::PathBuf {
+    project
+        .join("src")
+        .join("main")
+        .join("kotlin")
+        .join("com")
+        .join("example")
+        .join("Reflecting.kt")
+}
+
+/// Whichever backend compiles it, `kotlin-reflect` is a dependency.
+///
+/// `jvm-sample` pins 2.3.0 and takes the `kotlinc` launcher, `ktor-sample`
+/// 2.4.21 and takes the build-tools backend, so the pair is what makes this a
+/// parity check rather than a check of one path. The launcher resolves a Kotlin
+/// home and used to add the jar from it; nothing puts it on the runtime
+/// classpath either way, so that half compiled and died at startup.
+#[test]
+fn neither_backend_supplies_kotlin_reflect_unasked() {
+    require_e2e!("neither_backend_supplies_kotlin_reflect_unasked");
+
+    for sample in ["jvm-sample", "ktor-sample"] {
+        let project = copy_sample(sample);
+        let dir = project.path();
+        write(&reflecting_source(dir), REFLECTING_SOURCE);
+
+        let failed = kargo_err(dir, &["build"]);
+        let output = failed.combined();
+
+        assert!(
+            output.to_lowercase().contains("unresolved reference"),
+            "{sample} compiled kotlin.reflect.full without the dependency, so its backend is \
+             still handing the jar out and the program will fail at startup:\n{output}"
+        );
+    }
+}
+
+/// And declaring it is what puts it on both classpaths.
+///
+/// The compile error above is only the right answer if the fix it implies
+/// works, which means running the reflection rather than only compiling it: a
+/// jar on the compile classpath and not the runtime one is the failure the
+/// whole arrangement exists to avoid. The version declared is the project's own
+/// Kotlin, since a direct declaration overrides the alignment that would
+/// otherwise have supplied it.
+#[test]
+fn a_declared_kotlin_reflect_compiles_and_runs() {
+    require_e2e!("a_declared_kotlin_reflect_compiles_and_runs");
+    let project = copy_sample("jvm-sample");
+    let dir = project.path();
+    write(&reflecting_source(dir), REFLECTING_SOURCE);
+
+    let manifest = dir.join("Kargo.toml");
+    let declared = read(&manifest).replace(
+        "[dependencies]\n",
+        "[dependencies]\nkotlin-reflect = \"org.jetbrains.kotlin:kotlin-reflect:2.3.0\"\n",
+    );
+    write(&manifest, &declared);
+
+    let main = dir
+        .join("src")
+        .join("main")
+        .join("kotlin")
+        .join("com")
+        .join("example")
+        .join("Main.kt");
+    let calling = read(&main).replace(
+        "println(greet(\"jvm-sample\"))",
+        "println(greet(\"jvm-sample\"))\n    println(reflectedNames())",
+    );
+    write(&main, &calling);
+
+    let run = kargo_ok(dir, &["run"]);
+    assert!(
+        run.stdout.contains("[reflected]"),
+        "the reflection never produced its property name, so kotlin-reflect reached the compile \
+         classpath and not the runtime one:\n{}",
+        run.combined()
+    );
+}
+
 /// A program that does not exit on its own used to print nothing.
 ///
 /// `run` captured both of the child's pipes and relayed them once it had

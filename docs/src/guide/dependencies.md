@@ -286,6 +286,13 @@ to be used regardless.
 `org.jetbrains.kotlinx` is *not* aligned: coroutines and serialization are
 released on their own schedule and keep their own versions.
 
+Being aligned is not the same as being on the classpath. The stdlib is there
+without being declared, because the toolchain supplies it; `kotlin-reflect` is
+not, so code calling into `kotlin.reflect.full` has to declare it. Match your
+`kotlin` version when you do — a direct declaration wins over the alignment
+above, and reflect from one release against a stdlib from another is the
+startup failure this section is about.
+
 To use a different version of one of them, declare it directly — a declaration
 in your manifest still wins:
 
