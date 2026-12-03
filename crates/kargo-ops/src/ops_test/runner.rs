@@ -111,14 +111,36 @@ async fn run_with_junit(session: &Session<'_>, jar: &Path, classpath: &str) -> m
         .arg(jar.to_string_lossy().to_string())
         .arg("execute")
         .arg("--class-path")
-        .arg(classpath)
-        .arg("--scan-class-path");
+        .arg(classpath);
+
+    for root in scanned_roots(session) {
+        cmd = cmd.arg("--scan-class-path").arg(root.to_string_lossy().to_string());
+    }
 
     if let Some(f) = session.filter {
         cmd = cmd.arg("--include-classname").arg(f);
     }
 
     wait_for(cmd, "JUnit").await
+}
+
+/// The directories this build wrote, which are the only ones a test can be in.
+///
+/// A root that does not exist is left out: the launcher takes a missing one as
+/// an error rather than as nothing to scan.
+fn scanned_roots(session: &Session<'_>) -> Vec<PathBuf> {
+    let build = session.build;
+    let generated = build.build_dir.join("generated");
+
+    [
+        session.test_classes_dir.clone(),
+        build.classes_dir.clone(),
+        generated.join("ksp").join("classes"),
+        generated.join("kapt").join("classes"),
+    ]
+    .into_iter()
+    .filter(|root| root.is_dir())
+    .collect()
 }
 
 async fn run_each_main(
@@ -176,6 +198,39 @@ mod tests {
         assert!(
             format!("{err:?}").contains("fun main()"),
             "the dispatch has to fall through to the entry-point path and say so, got: {err:?}"
+        );
+    }
+
+    #[test]
+    fn only_this_build_s_own_output_is_scanned_for_tests() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![tmp.path().join("deps").join("spring-boot-test.jar")]);
+        let session = session(tmp.path(), &build);
+        for dir in [&session.test_classes_dir, &build.classes_dir] {
+            std::fs::create_dir_all(dir).expect("the temp dir is writable");
+        }
+
+        let roots = scanned_roots(&session);
+
+        assert!(
+            roots.contains(&session.test_classes_dir) && roots.contains(&build.classes_dir),
+            "a test in either of the project's own outputs has to be found: {roots:?}"
+        );
+        assert!(
+            !roots.iter().any(|root| root.to_string_lossy().contains("deps")),
+            "a dependency carrying a `Test*`-named class would have it discovered as a test: {roots:?}"
+        );
+    }
+
+    #[test]
+    fn a_directory_this_build_never_wrote_is_not_scanned() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let build = build_result(tmp.path(), vec![]);
+        let session = session(tmp.path(), &build);
+
+        assert!(
+            scanned_roots(&session).is_empty(),
+            "the launcher takes a missing root as an error rather than as nothing to scan"
         );
     }
 
