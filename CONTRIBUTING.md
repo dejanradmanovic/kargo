@@ -39,6 +39,19 @@ changelog; a CI check enforces it, and `scripts/check-conventional-subject.sh`
 is the same check you can run locally. The `commit-msg` hook applies it to your
 commits as you write them.
 
+## Review
+
+Every pull request is reviewed by [CodeRabbit](https://coderabbit.ai), and its
+approval satisfies the single required review on `main`. Review threads are a
+merge gate — all of them have to be resolved before the merge button works —
+and resolving one is not agreeing with it: when a finding asks for something
+the conventions refuse, say why and resolve the thread.
+
+[`.coderabbit.yaml`](.coderabbit.yaml) holds the configuration, commented with
+the reason for each setting; the flow, including why there is no `CODEOWNERS`,
+is in [Review and
+approval](docs/src/contributing/index.md#review-and-approval).
+
 Looking for something to work on? [Implementation
 Status](docs/src/status.md) lists what is built, what is partial, and what is
 not started.
