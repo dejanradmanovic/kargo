@@ -1,6 +1,6 @@
 {
   "name": "@kargobuild/kargo-win32-x64",
-  "version": "0.7.0",
+  "version": "0.0.0",
   "description": "The kargo binary for Windows on x86-64.",
   "homepage": "https://kargo.build",
   "bugs": "https://github.com/kargobuild/kargo/issues",

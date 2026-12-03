@@ -56,16 +56,49 @@ It does three things beyond exec, each for a reason:
   answer instead of the pinned optional dependency. Without the check that
   silently runs the wrong binary.
 
+## Why every version here is 0.0.0
+
+Because the tag is the only thing that knows the real number, and two sources of
+truth for a version is one too many. release-plz bumps
+`[workspace.package].version` and nothing else — it has no hook for a file
+outside a Cargo manifest — so keeping these six in step by hand would mean a
+number that silently goes stale after every release.
+
+Instead `scripts/stamp-npm-version.mjs` writes the tag into all six manifests,
+including the launcher's `optionalDependencies` pins, as a step in the
+`publish-npm` job. The committed `0.0.0` is never published, and it cannot
+drift because nothing reads it.
+
+It also keeps a local `npm pack` honest: the launcher compares its own version
+against the resolved platform package's, and with `0.0.0` on both sides that
+check passes without pretending to be a release.
+
 ## bin/ is empty here
 
-No binary is committed. Each platform `bin/` directory is created at release
-time from the archive the GitHub release already publishes — verified against
-its `sha256sums.txt` row before extraction — and the version in all six
-`package.json` files is rewritten to the tag. #309 owns that step.
+No binary is committed. The `publish-npm` job in `.github/workflows/release.yml`
+downloads the **release assets** rather than the build artifacts — npm has to
+ship the bytes a user downloading the release would get — verifies all five
+against `sha256sums.txt`, and only then extracts each into its platform `bin/`.
 
-`version` is kept equal to `[workspace.package].version` in the root
-`Cargo.toml` so a release is one number everywhere. Nothing enforces that yet —
-if these six drift from the workspace, that is the bug.
+## First publish is manual
+
+A trusted publisher is configured per package on npmjs.com, and that needs the
+package to already exist. So each of the six is published by hand once:
+
+```bash
+node scripts/stamp-npm-version.mjs 0.1.0
+# stage the binaries as the workflow does, then:
+npm publish --access public packaging/npm/platforms/linux-x64
+# ... the other four, then the launcher last
+```
+
+Then add a trusted publisher to each of the six (repository `kargobuild/kargo`,
+workflow `release.yml`) and set the **`NPM_PUBLISH` repository variable to
+`true`**. Until that variable is set the job skips with a warning rather than
+failing every release, the same way `release-plz.yml` handles a missing token.
+
+After that there is no `NPM_TOKEN`: the job authenticates over OIDC with
+`id-token: write`, and npm attaches provenance on its own.
 
 ## Trying it locally
 

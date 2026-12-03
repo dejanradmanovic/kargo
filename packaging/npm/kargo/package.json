@@ -1,6 +1,6 @@
 {
   "name": "@kargobuild/kargo",
-  "version": "0.7.0",
+  "version": "0.0.0",
   "description": "A fast, modern build and dependency management tool for Kotlin, written in Rust.",
   "keywords": [
     "kotlin",
@@ -28,10 +28,10 @@
     "node": ">=18"
   },
   "optionalDependencies": {
-    "@kargobuild/kargo-darwin-arm64": "0.7.0",
-    "@kargobuild/kargo-darwin-x64": "0.7.0",
-    "@kargobuild/kargo-linux-arm64": "0.7.0",
-    "@kargobuild/kargo-linux-x64": "0.7.0",
-    "@kargobuild/kargo-win32-x64": "0.7.0"
+    "@kargobuild/kargo-darwin-arm64": "0.0.0",
+    "@kargobuild/kargo-darwin-x64": "0.0.0",
+    "@kargobuild/kargo-linux-arm64": "0.0.0",
+    "@kargobuild/kargo-linux-x64": "0.0.0",
+    "@kargobuild/kargo-win32-x64": "0.0.0"
   }
 }

@@ -118,3 +118,92 @@ jobs:
           files: |
             artifacts/kargo-*
             artifacts/sha256sums.txt
+
+  # Republishes the same binaries through npm. One job rather than a step on
+  # `release` so a registry outage cannot un-publish the GitHub release, and so
+  # it can be re-run alone.
+  publish-npm:
+    name: Publish to npm
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Trusted publishing: npm mints a short-lived credential from this token
+      # and attaches provenance, so there is no NPM_TOKEN to rotate or leak.
+      id-token: write
+    steps:
+      # A trusted publisher is configured per package on npmjs.com, which needs
+      # the package to exist, so the first publish of each of the six is manual.
+      # Until that is done this would fail every release; skipping with a
+      # warning matches how release-plz.yml handles a missing token.
+      - name: Check that npm publishing is switched on
+        id: enabled
+        env:
+          NPM_PUBLISH: ${{ vars.NPM_PUBLISH }}
+        run: |
+          if [ "$NPM_PUBLISH" != "true" ]; then
+            echo "::warning title=npm publishing is off::Set the NPM_PUBLISH repository variable to true once the six packages have a trusted publisher. See packaging/npm/README.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.enabled.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v6
+        if: steps.enabled.outputs.ready == 'true'
+        with:
+          # Trusted publishing needs npm 11.5.1 or newer.
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+
+      # Deliberately the release assets rather than the build artifacts: npm has
+      # to ship the bytes a user downloading the release would get, and this is
+      # the only place that can tell the two apart.
+      - name: Download the published release
+        if: steps.enabled.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release download "$GITHUB_REF_NAME" --dir release --repo "$GITHUB_REPOSITORY"
+
+      - name: Verify every archive against sha256sums.txt
+        if: steps.enabled.outputs.ready == 'true'
+        working-directory: release
+        run: sha256sum --check sha256sums.txt
+
+      - name: Stage each binary into its platform package
+        if: steps.enabled.outputs.ready == 'true'
+        run: |
+          set -eu
+          while IFS=: read -r target slug kind; do
+            dest="packaging/npm/platforms/$slug/bin"
+            mkdir -p "$dest"
+            if [ "$kind" = zip ]; then
+              unzip -j "release/kargo-$target.zip" kargo.exe -d "$dest"
+            else
+              tar xzf "release/kargo-$target.tar.gz" -C "$dest" kargo
+              chmod +x "$dest/kargo"
+            fi
+          done <<'TARGETS'
+          x86_64-apple-darwin:darwin-x64:tar
+          aarch64-apple-darwin:darwin-arm64:tar
+          x86_64-unknown-linux-gnu:linux-x64:tar
+          aarch64-unknown-linux-gnu:linux-arm64:tar
+          x86_64-pc-windows-msvc:win32-x64:zip
+          TARGETS
+
+      - name: Stamp the tag into all six manifests
+        if: steps.enabled.outputs.ready == 'true'
+        run: node scripts/stamp-npm-version.mjs "${GITHUB_REF_NAME#v}"
+
+      # Platform packages first: the launcher pins them by exact version, so
+      # publishing it first would leave a window where it resolves to nothing.
+      - name: Publish
+        if: steps.enabled.outputs.ready == 'true'
+        run: |
+          set -eu
+          for platform in packaging/npm/platforms/*/; do
+            npm publish --access public "$platform"
+          done
+          npm publish --access public packaging/npm/kargo
