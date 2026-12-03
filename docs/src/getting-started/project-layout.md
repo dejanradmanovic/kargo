@@ -125,8 +125,6 @@ The generated `.gitignore` already covers the last three.
 
 ## Overriding the conventions
 
-> **Status:** ⚪ Planned.
-
 When an existing layout cannot move, declare it instead:
 
 ```toml
@@ -135,5 +133,5 @@ kotlin = ["legacy/src/java", "generated/kotlin"]
 resources = ["legacy/src/resources"]
 ```
 
-Until that lands, `kargo init` plus the conventional directories is the supported
-path. Full detail in the [Source Sets reference](../reference/source-sets.md).
+Paths are relative to the project root, and a key you leave out keeps the
+convention. Full detail in the [Source Sets reference](../reference/source-sets.md).

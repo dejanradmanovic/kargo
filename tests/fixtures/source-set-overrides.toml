@@ -1,0 +1,17 @@
+[package]
+name = "migrating-app"
+version = "0.1.0"
+kotlin = "2.3.0"
+
+[targets.jvm]
+
+[targets.android]
+
+[source-sets.jvmMain]
+kotlin = ["legacy/src/java", "build/generated/kotlin"]
+resources = ["legacy/src/resources"]
+depends-on = ["commonMain"]
+
+[source-sets.jvmAndAndroidMain]
+depends-on = ["commonMain"]
+targets = ["jvm", "android"]

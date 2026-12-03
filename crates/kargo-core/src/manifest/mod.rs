@@ -17,6 +17,7 @@ use std::path::Path;
 use crate::dependency::Dependency;
 use crate::flavor;
 use crate::profile::Profile;
+use crate::source_set;
 use crate::target;
 
 /// The parsed representation of a `Kargo.toml` file.
@@ -29,6 +30,11 @@ pub struct Manifest {
     /// for the JVM.
     #[serde(default)]
     pub targets: BTreeMap<String, target::Config>,
+
+    /// `[source-sets.<name>]`: an explicit layout for one source set, for a
+    /// project whose directories cannot move to the conventional ones.
+    #[serde(default, rename = "source-sets")]
+    pub source_sets: BTreeMap<String, source_set::Override>,
 
     /// `[compose]`: Compose Multiplatform, which adds its own compiler plugin.
     #[serde(default)]

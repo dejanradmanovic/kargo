@@ -162,7 +162,7 @@ pub async fn start(project_dir: &Path, options: &Options<'_>) -> miette::Result<
     .await?;
 
     require_success(&build)?;
-    let main_class = main_class(&build, project_dir)?;
+    let main_class = main_class(&build)?;
     invoke(&build, &main_class, options.args)
 }
 
@@ -180,13 +180,13 @@ fn require_success(build: &BuildResult) -> miette::Result<()> {
 }
 
 // What `[package]` declares, or the one source file with a `fun main`.
-fn main_class(build: &BuildResult, project_dir: &Path) -> miette::Result<String> {
+fn main_class(build: &BuildResult) -> miette::Result<String> {
     build
         .manifest
         .package
         .main_class
         .clone()
-        .or_else(|| detect_main_class(project_dir))
+        .or_else(|| detect_main_class(build))
         .ok_or_else(|| KargoError::MainClassNotFound.into())
 }
 
@@ -267,19 +267,26 @@ fn mirror(status: &ExitStatus) -> miette::Result<()> {
     .into())
 }
 
-fn detect_main_class(project_dir: &Path) -> Option<String> {
-    let src_dirs = vec![
-        project_dir.join("src/main/kotlin"),
-        project_dir.join("src/commonMain/kotlin"),
-        project_dir.join("src/jvmMain/kotlin"),
-    ];
+// The roots the build itself compiled, so a project whose sources are declared
+// under `[source-sets.*]` is searched where its code actually is, and one
+// target's entry point is never found in another target's sources.
+fn source_roots(build: &BuildResult) -> Vec<std::path::PathBuf> {
+    build
+        .discovered
+        .main_chain(build.target)
+        .into_iter()
+        .flat_map(|ss| ss.kotlin_dirs.clone())
+        .collect()
+}
 
-    let files = kargo_compiler::source_set_discovery::collect_kotlin_files(&src_dirs);
+fn detect_main_class(build: &BuildResult) -> Option<String> {
+    let roots = source_roots(build);
+    let files = kargo_compiler::source_set_discovery::collect_kotlin_files(&roots);
 
     for file in &files {
         if let Ok(content) = std::fs::read_to_string(file) {
             if content.contains("fun main(") || content.contains("fun main()") {
-                return derive_main_class(file, &content, project_dir);
+                return derive_main_class(file, &content, &roots);
             }
         }
     }
@@ -287,7 +294,7 @@ fn detect_main_class(project_dir: &Path) -> Option<String> {
     None
 }
 
-fn derive_main_class(file: &std::path::Path, content: &str, project_dir: &std::path::Path) -> Option<String> {
+fn derive_main_class(file: &std::path::Path, content: &str, roots: &[std::path::PathBuf]) -> Option<String> {
     for line in content.lines() {
         let trimmed = line.trim();
         if trimmed.starts_with("package ") {
@@ -297,13 +304,7 @@ fn derive_main_class(file: &std::path::Path, content: &str, project_dir: &std::p
         }
     }
 
-    let src_roots = [
-        project_dir.join("src/main/kotlin"),
-        project_dir.join("src/commonMain/kotlin"),
-        project_dir.join("src/jvmMain/kotlin"),
-    ];
-
-    for root in &src_roots {
+    for root in roots {
         if let Ok(rel) = file.strip_prefix(root) {
             let class = rel
                 .with_extension("")
@@ -321,7 +322,6 @@ mod tests {
     use super::*;
 
     use kargo_compiler::classpath::Classpath;
-    use kargo_compiler::source_set_discovery::DiscoveredSources;
     use kargo_core::lockfile::Lockfile;
     use kargo_core::manifest::Manifest;
     use kargo_core::target::KotlinTarget;
@@ -332,13 +332,20 @@ mod tests {
     /// A finished build over a temporary directory, with no toolchain on disk
     /// unless a test puts one there.
     fn built(root: &Path, main_class: Option<&str>) -> BuildResult {
+        built_with(root, main_class, "")
+    }
+
+    /// The same, with extra manifest sections, so a test can declare the
+    /// source sets whose directories the detection then has to search.
+    fn built_with(root: &Path, main_class: Option<&str>, sections: &str) -> BuildResult {
         let declared = main_class
             .map(|class| format!("main-class = \"{class}\"\n"))
             .unwrap_or_default();
         let manifest = Manifest::parse_toml(&format!(
-            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n{declared}"
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nkotlin = \"2.3.0\"\n{declared}\n{sections}"
         ))
         .expect("the fixture manifest is valid TOML");
+        let discovered = kargo_compiler::source_set_discovery::discover(root, &manifest);
 
         BuildResult {
             target: KotlinTarget::Jvm,
@@ -366,10 +373,7 @@ mod tests {
                 xcode: None,
             },
             classpath: Classpath::default(),
-            discovered: DiscoveredSources {
-                main_sources: Vec::new(),
-                test_sources: Vec::new(),
-            },
+            discovered,
         }
     }
 
@@ -472,7 +476,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let build = built(tmp.path(), Some("demo.CustomKt"));
 
-        let class = main_class(&build, tmp.path()).expect("the manifest declares one");
+        let class = main_class(&build).expect("the manifest declares one");
 
         assert_eq!(
             class, "demo.CustomKt",
@@ -485,7 +489,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let build = built(tmp.path(), None);
 
-        let err = main_class(&build, tmp.path()).expect_err("there is nothing to run");
+        let err = main_class(&build).expect_err("there is nothing to run");
 
         assert!(
             format!("{err:?}").to_lowercase().contains("main"),
@@ -501,7 +505,7 @@ mod tests {
         std::fs::write(&source, "package demo\n\nfun main() {}\n").expect("the temp dir is writable");
         let build = built(tmp.path(), None);
 
-        let class = main_class(&build, tmp.path()).expect("one source file declares a main");
+        let class = main_class(&build).expect("one source file declares a main");
 
         assert_eq!(
             class, "demo.MainKt",
@@ -701,7 +705,11 @@ mod tests {
         let project = Path::new("/project");
         let file = main_kotlin(project).join("App.kt");
 
-        let class = derive_main_class(&file, "package com.example.app\n\nfun main() {}\n", project);
+        let class = derive_main_class(
+            &file,
+            "package com.example.app\n\nfun main() {}\n",
+            &[main_kotlin(project)],
+        );
 
         assert_eq!(
             class,
@@ -715,7 +723,11 @@ mod tests {
         let project = Path::new("/project");
         let file = main_kotlin(project).join("App.kt");
 
-        let class = derive_main_class(&file, "  package com.example;  \nfun main() {}", project);
+        let class = derive_main_class(
+            &file,
+            "  package com.example;  \nfun main() {}",
+            &[main_kotlin(project)],
+        );
 
         assert_eq!(
             class,
@@ -729,7 +741,7 @@ mod tests {
         let project = Path::new("/project");
         let file = main_kotlin(project).join("com").join("example").join("App.kt");
 
-        let class = derive_main_class(&file, "fun main() {}", project);
+        let class = derive_main_class(&file, "fun main() {}", &[main_kotlin(project)]);
 
         assert_eq!(
             class,
@@ -742,9 +754,10 @@ mod tests {
     fn derive_main_class_handles_each_source_root_layout() {
         let project = Path::new("/project");
         for root in ["commonMain", "jvmMain"] {
-            let file = project.join("src").join(root).join("kotlin").join("Main.kt");
+            let kotlin = project.join("src").join(root).join("kotlin");
+            let file = kotlin.join("Main.kt");
             assert_eq!(
-                derive_main_class(&file, "fun main() {}", project),
+                derive_main_class(&file, "fun main() {}", &[kotlin]),
                 Some("MainKt".to_string()),
                 "src/{root}/kotlin is a recognised source root"
             );
@@ -757,8 +770,8 @@ mod tests {
         let file = project.join("scripts").join("Tool.kt");
 
         assert!(
-            derive_main_class(&file, "fun main() {}", project).is_none(),
-            "a file outside the known roots has no derivable class name"
+            derive_main_class(&file, "fun main() {}", &[main_kotlin(project)]).is_none(),
+            "a file outside the compiled roots has no derivable class name"
         );
     }
 
@@ -772,7 +785,7 @@ mod tests {
         );
 
         assert_eq!(
-            detect_main_class(project),
+            detect_main_class(&built(project, None)),
             Some("com.example.AppKt".to_string()),
             "a `fun main(` in a main source set is the project's entry point"
         );
@@ -788,7 +801,7 @@ mod tests {
         );
 
         assert!(
-            detect_main_class(project).is_none(),
+            detect_main_class(&built(project, None)).is_none(),
             "a library with no entry point reports none rather than guessing"
         );
     }
@@ -798,8 +811,41 @@ mod tests {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
 
         assert!(
-            detect_main_class(tmp.path()).is_none(),
+            detect_main_class(&built(tmp.path(), None)).is_none(),
             "there is nothing to scan, which is not an error"
+        );
+    }
+
+    #[test]
+    fn detect_main_class_searches_a_declared_source_root() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let project = tmp.path();
+        write(
+            &project.join("legacy").join("src").join("java").join("App.kt"),
+            "package com.example\n\nfun main() {}\n",
+        );
+        let build = built_with(project, None, "[source-sets.main]\nkotlin = [\"legacy/src/java\"]\n");
+
+        assert_eq!(
+            detect_main_class(&build),
+            Some("com.example.AppKt".to_string()),
+            "the whole point of declaring a source root is that the code is not under src/"
+        );
+    }
+
+    #[test]
+    fn detect_main_class_ignores_a_root_the_build_no_longer_compiles() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let project = tmp.path();
+        write(
+            &main_kotlin(project).join("App.kt"),
+            "package com.example\n\nfun main() {}\n",
+        );
+        let build = built_with(project, None, "[source-sets.main]\nkotlin = [\"legacy/src/java\"]\n");
+
+        assert!(
+            detect_main_class(&build).is_none(),
+            "a declaration replaces src/main/kotlin, so an entry point left behind there is not compiled and must not be run"
         );
     }
 }

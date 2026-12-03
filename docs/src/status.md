@@ -62,6 +62,7 @@ Last reviewed against the source tree at version **0.2.0**.
 | [WebAssembly targets](reference/targets.md#webassembly) | ⚪ | |
 | [Multi-target builds](guide/multiplatform.md) | 🟡 | Targets build one at a time via `--target`; no single-pass KMP build. |
 | [Source-set hierarchy inference](reference/source-sets.md) | 🟢 | Intermediate sets are inferred from the target list, a build compiles the chain for its own target, and resources merge along it. |
+| [Explicit `[source-sets.*]`](reference/source-sets.md#explicit-overrides) | 🟢 | Declared directories, parents and target groupings replace what the conventions infer. |
 | [`expect`/`actual` validation](guide/multiplatform.md#expectactual-validation) | ⚪ | |
 | [CInterop](guide/multiplatform.md#cinterop) | ⚪ | `[target.*.cinterop]` parses. |
 | [Compose Multiplatform](guide/compose.md) | ⚪ | `[compose]` parses and source-set discovery knows about Compose resources, but the compiler-plugin module is a stub. |

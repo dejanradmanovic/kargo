@@ -231,10 +231,7 @@ mod tests {
                     test_jars,
                     ..Classpath::default()
                 },
-                discovered: DiscoveredSources {
-                    main_sources: vec![],
-                    test_sources: vec![],
-                },
+                discovered: DiscoveredSources::default(),
             }
         }
 
@@ -271,7 +268,7 @@ mod tests {
                 name: "jvmTest".into(),
                 kotlin_dirs: vec![jvm.clone()],
                 resource_dirs: vec![],
-                depends_on: std::collections::BTreeSet::new(),
+                depends_on: std::collections::BTreeSet::from(["commonTest".to_string()]),
             },
         ];
 
