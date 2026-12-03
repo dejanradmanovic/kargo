@@ -115,8 +115,9 @@ targets = ["jvm", "android"]
 
 The name is `main` or `test` in the Maven layout, and ends in `Main` or `Test`
 in the multiplatform one. A key left out keeps the convention, so moving the
-sources says nothing about the resources, and declaring a set is itself what
-brings it into existence — its directories need not be under `src/`.
+sources says nothing about the resources, and an empty list reads the same way
+as leaving the key out. Declaring a set is itself what brings it into existence
+— its directories need not be under `src/`.
 
 See the [Source Sets reference](source-sets.md).
 

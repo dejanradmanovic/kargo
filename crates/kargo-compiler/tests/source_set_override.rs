@@ -392,3 +392,59 @@ fn a_manifest_with_no_declarations_discovers_what_it_always_did() {
         vec!["commonMain", "appleMain", "iosArm64Main"]
     );
 }
+
+#[test]
+fn a_grouping_moves_only_the_targets_own_set() {
+    let project = Project::new(
+        &["ios-arm64", "ios-simulator-arm64"],
+        &["commonMain", "iosMain"],
+        r#"
+[source-sets.extraMain]
+targets = ["ios-arm64"]
+"#,
+    );
+
+    let discovered = project.discover();
+
+    assert_eq!(
+        names(&discovered.main_chain(KotlinTarget::IosSimulatorArm64)),
+        vec!["commonMain", "iosMain"],
+        "iosMain is shared by both iOS targets, so hanging it off the grouping would \
+         compile the grouping into the simulator target the declaration never named"
+    );
+    assert!(
+        names(&discovered.main_chain(KotlinTarget::IosArm64)).contains(&"extraMain".to_string()),
+        "while the target it did name still compiles it: {:?}",
+        names(&discovered.main_chain(KotlinTarget::IosArm64))
+    );
+}
+
+#[test]
+fn a_grouping_that_reaches_the_covered_set_through_another_is_not_made_circular() {
+    let project = Project::new(
+        &["jvm"],
+        &["commonMain", "jvmMain"],
+        r#"
+[source-sets.legacyMain]
+depends-on = ["middleMain"]
+targets = ["jvm"]
+
+[source-sets.middleMain]
+depends-on = ["jvmMain"]
+"#,
+    );
+
+    let discovered = project.discover();
+
+    assert_eq!(
+        depends_on(&discovered.main_sources, "jvmMain"),
+        vec!["commonMain"],
+        "the grouping already sees jvmMain through middleMain, so moving jvmMain under \
+         it would close a loop two edges long"
+    );
+    assert_eq!(
+        names(&discovered.main_chain(KotlinTarget::Jvm)),
+        vec!["commonMain", "jvmMain", "middleMain", "legacyMain"],
+        "and every set still has an order to be compiled in"
+    );
+}

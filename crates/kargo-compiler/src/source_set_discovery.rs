@@ -61,7 +61,7 @@ impl DiscoveredSources {
 
 // The most specific set in `target`'s standard chain that the project has,
 // which is where its chain is walked up from.
-pub(crate) fn deepest(sources: &[SourceSet], target: KotlinTarget, suffix: &str) -> Option<String> {
+fn deepest(sources: &[SourceSet], target: KotlinTarget, suffix: &str) -> Option<String> {
     SourceSetHierarchy::standard()
         .chain_of(target.source_set_name())
         .into_iter()
@@ -91,28 +91,38 @@ fn reachable(sources: &[SourceSet], seeds: Vec<String>) -> Vec<&SourceSet> {
 }
 
 fn ordered<'a>(sources: &[SourceSet], mut sets: Vec<&'a SourceSet>) -> Vec<&'a SourceSet> {
-    sets.sort_by_cached_key(|set| (depth(sources, &set.name, &mut HashSet::new()), set.name.clone()));
+    let depths = depths(sources);
+    sets.sort_by_cached_key(|set| (depths.get(&set.name).copied().unwrap_or(0), set.name.clone()));
     sets
 }
 
-// How far below `common` a set sits, which orders a set after every set it
-// depends on. The guard keeps a cycle the manifest slipped past validation
-// from recursing forever.
-fn depth(sources: &[SourceSet], name: &str, visiting: &mut HashSet<String>) -> usize {
-    if !visiting.insert(name.to_string()) {
-        return 0;
+// How far below the root each set sits, which orders a set after every set it
+// depends on. Relaxed once per set rather than recursed per parent: a wide
+// enough graph makes the recursion re-walk shared ancestors exponentially, and
+// the pass count also bounds a cycle that slipped past validation.
+fn depths(sources: &[SourceSet]) -> BTreeMap<String, usize> {
+    let mut depths: BTreeMap<String, usize> = sources.iter().map(|set| (set.name.clone(), 0)).collect();
+
+    for _ in 0..sources.len() {
+        let mut settled = true;
+        for set in sources {
+            let below = set
+                .depends_on
+                .iter()
+                .filter_map(|parent| depths.get(parent))
+                .map(|parent| parent + 1)
+                .max()
+                .unwrap_or(0);
+            if below > depths[&set.name] {
+                depths.insert(set.name.clone(), below);
+                settled = false;
+            }
+        }
+        if settled {
+            break;
+        }
     }
-
-    let set = sources.iter().find(|set| set.name == name);
-    let deepest = set
-        .into_iter()
-        .flat_map(|set| &set.depends_on)
-        .filter(|parent| sources.iter().any(|set| set.name == **parent))
-        .map(|parent| depth(sources, parent, visiting))
-        .max();
-
-    visiting.remove(name);
-    deepest.map_or(0, |below| below + 1)
+    depths
 }
 
 /// Discover source sets based on the project manifest and directory structure.

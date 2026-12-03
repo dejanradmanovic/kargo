@@ -156,8 +156,10 @@ depends-on = ["commonMain"]
 | `targets` | list | Targets this set compiles into. |
 
 A key you leave out keeps the convention, so moving the sources says nothing
-about the resources. The name decides which compilation the set joins: `main`
-and `test` in the Maven layout, a name ending in `Main` or `Test` in this one.
+about the resources; an empty list is the same as leaving the key out, since a
+source set with no sources is one you simply do not declare. The name decides
+which compilation the set joins: `main` and `test` in the Maven layout, a name
+ending in `Main` or `Test` in this one.
 
 Declaring a set is what brings it into existence. `src/jvmMain` need not exist
 for `[source-sets.jvmMain]` to be compiled, which is the point when the code is
@@ -188,10 +190,15 @@ depends-on = ["commonMain"]
 targets = ["jvm", "android"]
 ```
 
-Each target named gains the set, and the set that target already had hangs off
-it: `jvmMain` sat under `commonMain` and now sits under `jvmAndAndroidMain`. A
+Each target named gains the set, and that target's own set hangs off it:
+`jvmMain` sat under `commonMain` and now sits under `jvmAndAndroidMain`. A
 target with no set of its own — a project whose JVM and Android code is entirely
 shared creates no `jvmMain` — compiles the grouping directly.
+
+Only the target's own set moves. An intermediate such as `iosMain` is shared
+with every iOS target beneath it, so a grouping naming `ios-arm64` alone is
+compiled into `ios-arm64` without `ios-simulator-arm64` inheriting it. To put a
+set above a shared intermediate, name every target under it.
 
 `src/jvmAndAndroidTest`, if it exists, is grouped the same way without declaring
 it twice, exactly as the inferred hierarchy mirrors itself. A set the manifest

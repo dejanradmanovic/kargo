@@ -6,14 +6,14 @@
 //! targets the standard hierarchy does not provide. The first two replace what
 //! was discovered; the third adds a set and hangs the sets it covers off it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use kargo_core::manifest::Manifest;
 use kargo_core::source_set::{Override, SourceSet};
 use kargo_core::target::KotlinTarget;
 
-use crate::source_set_discovery::{deepest, DiscoveredSources};
+use crate::source_set_discovery::DiscoveredSources;
 
 /// Replace the conventional layout with what `manifest` declares, and record
 /// the groupings a target would not otherwise reach.
@@ -115,9 +115,12 @@ fn groupings(
 }
 
 // What `target` compiled before the grouping existed now sits under it, which
-// is how `jvmMain` comes to see a set shared by JVM and Android. A set the
-// manifest wired itself keeps the parents it names, and one the grouping
-// depends on would close a loop.
+// is how `jvmMain` comes to see a set shared by JVM and Android. Only the
+// target's own set moves: an intermediate like `iosMain` is shared with the
+// targets under it, so hanging it off the grouping would compile the grouping
+// into targets the declaration never named. A set the manifest wired itself
+// keeps the parents it names, and one the grouping already sees would close a
+// loop.
 fn cover(discovered: &mut DiscoveredSources, name: &str, target: KotlinTarget, declared: &BTreeMap<String, Override>) {
     discovered
         .grouped
@@ -126,15 +129,10 @@ fn cover(discovered: &mut DiscoveredSources, name: &str, target: KotlinTarget, d
         .push(name.to_string());
 
     let suffix = if is_test(name) { "Test" } else { "Main" };
+    let covered = format!("{}{suffix}", target.source_set_name());
     let sources = group_of(discovered, name);
-    let Some(covered) = deepest(sources, target, suffix).filter(|covered| covered != root(name)) else {
-        return;
-    };
     let wired = declared.get(&covered).is_some_and(|over| !over.depends_on.is_empty());
-    let circular = declared
-        .get(name)
-        .is_some_and(|over| over.depends_on.contains(&covered));
-    if covered == name || wired || circular {
+    if wired || reaches(sources, name, &covered) {
         return;
     }
 
@@ -142,4 +140,25 @@ fn cover(discovered: &mut DiscoveredSources, name: &str, target: KotlinTarget, d
         set.depends_on.retain(|parent| is_test(parent) != is_test(&covered));
         set.depends_on.insert(name.to_string());
     }
+}
+
+// Whether `from` already sees `to` through its parents, however far up. The
+// declared edges alone cannot answer this: the edge that closes the loop is
+// often one discovery inferred.
+fn reaches(sources: &[SourceSet], from: &str, to: &str) -> bool {
+    let mut queue = vec![from.to_string()];
+    let mut seen = HashSet::new();
+
+    while let Some(name) = queue.pop() {
+        if name == to {
+            return true;
+        }
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        if let Some(set) = sources.iter().find(|set| set.name == name) {
+            queue.extend(set.depends_on.iter().cloned());
+        }
+    }
+    false
 }
