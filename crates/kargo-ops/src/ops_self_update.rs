@@ -12,7 +12,7 @@ use serde::Deserialize;
 use kargo_util::errors::KargoError;
 use kargo_util::ui;
 
-const GITHUB_REPO: &str = "dejanradmanovic/kargo";
+const GITHUB_REPO: &str = "kargobuild/kargo";
 const GITHUB_API_BASE: &str = "https://api.github.com";
 
 // The one checksum file a release publishes, covering every platform asset.

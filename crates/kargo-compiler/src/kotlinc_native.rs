@@ -47,7 +47,7 @@ impl TargetCompiler for NativeCompiler {
     ) -> miette::Result<CompilationOutput> {
         Err(kargo_util::errors::KargoError::NotImplemented {
             what: format!("Type-checking for target {}", self.target),
-            help: "JVM targets type-check today; see https://dejanradmanovic.github.io/kargo/status.html".to_string(),
+            help: "JVM targets type-check today; see https://kargo.build/status.html".to_string(),
         }
         .into())
     }

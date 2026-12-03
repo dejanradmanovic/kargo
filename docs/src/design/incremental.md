@@ -121,7 +121,7 @@ costs a few milliseconds and makes a stale hit impossible.
 
 So reaching for `kargo clean` should never be the fix for a wrong build. If a
 clean build differs from an incremental one, that is a bug worth
-[filing](https://github.com/dejanradmanovic/kargo/issues) with both `-v` outputs.
+[filing](https://github.com/kargobuild/kargo/issues) with both `-v` outputs.
 
 ## When everything recompiles anyway
 

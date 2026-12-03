@@ -115,7 +115,7 @@ kargo build --offline   # never consults the remote
 Almost never — a correct key makes a stale hit impossible, and a stale hit is a
 bug rather than something to work around. If a cached build misbehaves and a
 clean one does not, that is worth
-[filing](https://github.com/dejanradmanovic/kargo/issues) with the two builds'
+[filing](https://github.com/kargobuild/kargo/issues) with the two builds'
 `-v` output attached.
 
 To rule the cache out while diagnosing something else:

@@ -7,15 +7,15 @@
 </p>
 
 <p align="center">
-  <a href="https://dejanradmanovic.github.io/kargo/"><strong>Documentation</strong></a> ·
-  <a href="https://dejanradmanovic.github.io/kargo/getting-started/installation.html">Getting Started</a> ·
-  <a href="https://dejanradmanovic.github.io/kargo/reference/commands.html">Commands</a> ·
-  <a href="https://dejanradmanovic.github.io/kargo/status.html">Status</a>
+  <a href="https://kargo.build/"><strong>Documentation</strong></a> ·
+  <a href="https://kargo.build/getting-started/installation.html">Getting Started</a> ·
+  <a href="https://kargo.build/reference/commands.html">Commands</a> ·
+  <a href="https://kargo.build/status.html">Status</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/dejanradmanovic/kargo/actions/workflows/ci.yml"><img src="https://github.com/dejanradmanovic/kargo/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="https://codecov.io/gh/dejanradmanovic/kargo"><img src="https://codecov.io/gh/dejanradmanovic/kargo/branch/main/graph/badge.svg" alt="Coverage"></a>
+  <a href="https://github.com/kargobuild/kargo/actions/workflows/ci.yml"><img src="https://github.com/kargobuild/kargo/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://codecov.io/gh/kargobuild/kargo"><img src="https://codecov.io/gh/kargobuild/kargo/branch/main/graph/badge.svg" alt="Coverage"></a>
   <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue.svg" alt="License: MIT OR Apache-2.0"></a>
 </p>
 
@@ -23,7 +23,7 @@
 
 Inspired by [Cargo](https://doc.rust-lang.org/cargo/), Kargo replaces Gradle's complexity with a single declarative `Kargo.toml` manifest while staying fully compatible with the Maven ecosystem.
 
-> **Status:** Pre-1.0 and under active development. Project scaffolding, toolchain management, Maven resolution, and JVM compilation work today; multiplatform builds, flavors, linting, and publishing are in progress. The [Implementation Status](https://dejanradmanovic.github.io/kargo/status.html) page tracks every feature.
+> **Status:** Pre-1.0 and under active development. Project scaffolding, toolchain management, Maven resolution, and JVM compilation work today; multiplatform builds, flavors, linting, and publishing are in progress. The [Implementation Status](https://kargo.build/status.html) page tracks every feature.
 
 ---
 
@@ -46,7 +46,7 @@ Inspired by [Cargo](https://doc.rust-lang.org/cargo/), Kargo replaces Gradle's c
 
 ```bash
 # Install (requires Rust 1.91+)
-git clone https://github.com/dejanradmanovic/kargo.git
+git clone https://github.com/kargobuild/kargo.git
 cd kargo
 cargo install --path crates/kargo-cli
 
@@ -100,19 +100,19 @@ kargo audit                  # scan for known vulnerabilities
 kargo toolchain list         # manage Kotlin versions
 ```
 
-Full details in the **[Command Reference](https://dejanradmanovic.github.io/kargo/reference/commands.html)**.
+Full details in the **[Command Reference](https://kargo.build/reference/commands.html)**.
 
 ---
 
 ## Documentation
 
-The [Kargo documentation](https://dejanradmanovic.github.io/kargo/) covers everything:
+The [Kargo documentation](https://kargo.build/) covers everything:
 
-- **[Getting Started](https://dejanradmanovic.github.io/kargo/getting-started/installation.html)** — install, scaffold, understand the layout
-- **[Using Kargo](https://dejanradmanovic.github.io/kargo/guide/manifest.html)** — task-oriented guides: dependencies, building, testing, multiplatform, flavors, CI
-- **[Reference](https://dejanradmanovic.github.io/kargo/reference/commands.html)** — every command, manifest key, and environment variable
-- **[How Kargo Works](https://dejanradmanovic.github.io/kargo/design/lifecycle.html)** — the build lifecycle, resolution, caching
-- **[Coming from Gradle](https://dejanradmanovic.github.io/kargo/guide/from-gradle.html)** — concept and command mapping
+- **[Getting Started](https://kargo.build/getting-started/installation.html)** — install, scaffold, understand the layout
+- **[Using Kargo](https://kargo.build/guide/manifest.html)** — task-oriented guides: dependencies, building, testing, multiplatform, flavors, CI
+- **[Reference](https://kargo.build/reference/commands.html)** — every command, manifest key, and environment variable
+- **[How Kargo Works](https://kargo.build/design/lifecycle.html)** — the build lifecycle, resolution, caching
+- **[Coming from Gradle](https://kargo.build/guide/from-gradle.html)** — concept and command mapping
 
 Sources live in [`docs/src/`](docs/src/) as plain Markdown. Build locally with:
 
@@ -156,7 +156,7 @@ graph LR
     CORE --> UTIL[kargo-util]
 ```
 
-Details and the dependency rules: [Crate Architecture](https://dejanradmanovic.github.io/kargo/contributing/architecture.html).
+Details and the dependency rules: [Crate Architecture](https://kargo.build/contributing/architecture.html).
 
 ---
 
@@ -171,8 +171,8 @@ git config core.hooksPath .githooks                      # run the gates pre-pus
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and the [contributor
-guide](https://dejanradmanovic.github.io/kargo/contributing/index.html). The
-[Implementation Status](https://dejanradmanovic.github.io/kargo/status.html) page
+guide](https://kargo.build/contributing/index.html). The
+[Implementation Status](https://kargo.build/status.html) page
 lists what still needs building.
 
 ### Prerequisites

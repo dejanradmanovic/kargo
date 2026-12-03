@@ -218,7 +218,7 @@ helper is a reason that belongs either on the `pub` caller or in a `//` at the
 line it explains. Modules get a `//!` header saying what the module is for.
 `missing_docs` is a hard gate, so the public half is checked rather than asked
 for; the modules that still carry a `#![allow(missing_docs)]` baseline are the
-ones waiting on [#131](https://github.com/dejanradmanovic/kargo/issues/131).
+ones waiting on [#131](https://github.com/kargobuild/kargo/issues/131).
 `missing_docs_in_private_items` is deliberately off — it is the inverse of this
 rule.
 

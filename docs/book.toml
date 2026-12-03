@@ -15,9 +15,9 @@ create-missing = false
 [output.html]
 default-theme = "light"
 preferred-dark-theme = "navy"
-git-repository-url = "https://github.com/dejanradmanovic/kargo"
+git-repository-url = "https://github.com/kargobuild/kargo"
 git-repository-icon = "fa-github"
-edit-url-template = "https://github.com/dejanradmanovic/kargo/edit/main/docs/{path}"
+edit-url-template = "https://github.com/kargobuild/kargo/edit/main/docs/{path}"
 additional-css = ["theme/custom.css"]
 additional-js = ["theme/mermaid-init.js", "theme/ui.js"]
 no-section-label = false

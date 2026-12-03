@@ -155,7 +155,7 @@ fn not_implemented() -> miette::Report {
     kargo_util::errors::KargoError::NotImplemented {
         what: "This command".to_string(),
         help: "See what works today: \
-               https://dejanradmanovic.github.io/kargo/status.html"
+               https://kargo.build/status.html"
             .to_string(),
     }
     .into()

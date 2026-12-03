@@ -2,14 +2,14 @@
 
 The full contributor guide lives in the Kargo Book:
 
-**https://dejanradmanovic.github.io/kargo/contributing/index.html**
+**https://kargo.build/contributing/index.html**
 
 Source: [`docs/src/contributing/`](docs/src/contributing/).
 
 ## The short version
 
 ```bash
-git clone https://github.com/dejanradmanovic/kargo.git
+git clone https://github.com/kargobuild/kargo.git
 cd kargo
 cargo build
 cargo test --workspace

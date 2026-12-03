@@ -34,7 +34,7 @@ put on your `PATH`.
 **Linux** (swap `x86_64` for `aarch64` on ARM):
 
 ```bash
-base=https://github.com/dejanradmanovic/kargo/releases/latest/download
+base=https://github.com/kargobuild/kargo/releases/latest/download
 asset=kargo-x86_64-unknown-linux-gnu.tar.gz
 
 curl -fsSLO "$base/$asset"
@@ -48,7 +48,7 @@ install -Dm755 kargo ~/.local/bin/kargo
 **macOS** (swap `aarch64` for `x86_64` on Intel):
 
 ```bash
-base=https://github.com/dejanradmanovic/kargo/releases/latest/download
+base=https://github.com/kargobuild/kargo/releases/latest/download
 asset=kargo-aarch64-apple-darwin.tar.gz
 
 curl -fsSLO "$base/$asset"
@@ -65,7 +65,7 @@ it with `xattr -d com.apple.quarantine /usr/local/bin/kargo`.
 **Windows** (PowerShell):
 
 ```powershell
-$base  = "https://github.com/dejanradmanovic/kargo/releases/latest/download"
+$base  = "https://github.com/kargobuild/kargo/releases/latest/download"
 $asset = "kargo-x86_64-pc-windows-msvc.zip"
 
 Invoke-WebRequest "$base/$asset" -OutFile $asset
@@ -99,7 +99,7 @@ install` reports an unsupported edition or a missing feature, run `rustup update
 stable` first.
 
 ```bash
-git clone https://github.com/dejanradmanovic/kargo.git
+git clone https://github.com/kargobuild/kargo.git
 cd kargo
 cargo install --path crates/kargo-cli
 ```
@@ -123,7 +123,7 @@ $env:PATH = "$HOME\.cargo\bin;$env:PATH"
 To pin a commit or tag rather than tracking `main`:
 
 ```bash
-cargo install --git https://github.com/dejanradmanovic/kargo \
+cargo install --git https://github.com/kargobuild/kargo \
   --tag v0.2.0 \
   kargo-cli
 ```

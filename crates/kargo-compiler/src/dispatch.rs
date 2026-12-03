@@ -90,7 +90,7 @@ impl TargetCompiler for UnsupportedCompiler {
     ) -> miette::Result<CompilationOutput> {
         Err(kargo_util::errors::KargoError::NotImplemented {
             what: format!("Compilation for target {}", self.0),
-            help: "JVM targets build today; see https://dejanradmanovic.github.io/kargo/status.html".to_string(),
+            help: "JVM targets build today; see https://kargo.build/status.html".to_string(),
         }
         .into())
     }
@@ -103,7 +103,7 @@ impl TargetCompiler for UnsupportedCompiler {
     ) -> miette::Result<CompilationOutput> {
         Err(kargo_util::errors::KargoError::NotImplemented {
             what: format!("Type-checking for target {}", self.0),
-            help: "JVM targets type-check today; see https://dejanradmanovic.github.io/kargo/status.html".to_string(),
+            help: "JVM targets type-check today; see https://kargo.build/status.html".to_string(),
         }
         .into())
     }
