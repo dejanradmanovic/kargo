@@ -42,11 +42,17 @@ async fn serve(server: &MockServer, artifact: &str, deps: &[(&str, &str, &str)])
 async fn repository() -> MockServer {
     let server = MockServer::start().await;
 
-    serve(&server, "web-starter", &[("org.example", "starter", "1.0")]).await;
+    serve(
+        &server,
+        "web-starter",
+        &[("org.example", "starter", "1.0"), ("org.example", "proc", "1.0")],
+    )
+    .await;
     serve(&server, "starter", &[("org.example", "core", "1.0")]).await;
     serve(&server, "test-starter", &[("org.example", "core", "1.0")]).await;
     serve(&server, "core", &[("org.example", "jcl", "1.0")]).await;
     serve(&server, "jcl", &[]).await;
+    serve(&server, "proc", &[]).await;
 
     Mock::given(method("GET"))
         .respond_with(ResponseTemplate::new(404))
@@ -88,7 +94,9 @@ fn scope_of(result: &ResolutionResult, artifact: &str) -> String {
 const BOTH: &str = "\n[dependencies]\n\
      web-starter = \"org.example:web-starter:1.0\"\n\
      \n[dev-dependencies]\n\
-     test-starter = \"org.example:test-starter:1.0\"\n";
+     test-starter = \"org.example:test-starter:1.0\"\n\
+     \n[ksp]\n\
+     proc = \"org.example:proc:1.0\"\n";
 
 #[tokio::test]
 async fn a_nearer_test_path_does_not_take_an_artifact_off_the_compile_classpath() {
@@ -139,5 +147,18 @@ async fn the_nearest_version_still_decides() {
         result.artifacts.iter().filter(|a| a.artifact == "core").count(),
         1,
         "widening reuses the node the nearer path placed rather than adding a second"
+    );
+}
+
+#[tokio::test]
+async fn a_compile_path_does_not_widen_a_processor_onto_the_compile_classpath() {
+    let server = repository().await;
+
+    let result = resolve(&server, BOTH).await;
+
+    assert_eq!(
+        scope_of(&result, "proc"),
+        "ksp",
+        "the web starter depends on it too, and a processor jar belongs on no other classpath"
     );
 }
