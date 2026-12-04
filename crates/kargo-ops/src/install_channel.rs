@@ -103,17 +103,22 @@ fn from_path(exe: &Path) -> Option<&'static Owner> {
         return named("Snap");
     }
 
-    let dirs: Vec<String> = exe
-        .parent()?
-        .components()
-        .map(|part| part.as_os_str().to_string_lossy().to_lowercase())
-        .collect();
+    let dirs = dirs_of(exe)?;
 
     LAYOUTS
         .iter()
         .find(|(_, layout)| ends_with(&dirs, layout))
         .and_then(|(channel, _)| named(channel))
         .or_else(|| from_root(exe, &dirs, |var| std::env::var(var).ok()))
+}
+
+fn dirs_of(exe: &Path) -> Option<Vec<String>> {
+    Some(
+        exe.parent()?
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().to_lowercase())
+            .collect(),
+    )
 }
 
 fn from_root(exe: &Path, dirs: &[String], root_of: impl Fn(&str) -> Option<String>) -> Option<&'static Owner> {
@@ -259,12 +264,7 @@ mod tests {
 
     fn resolve(exe: &str, var: &'static str, root: &str) -> Option<&'static Owner> {
         let exe = Path::new(exe);
-        let dirs: Vec<String> = exe
-            .parent()
-            .expect("the fixture paths all have a parent")
-            .components()
-            .map(|part| part.as_os_str().to_string_lossy().to_lowercase())
-            .collect();
+        let dirs = dirs_of(exe)?;
 
         from_root(exe, &dirs, |asked| (asked == var).then(|| root.to_string()))
     }
