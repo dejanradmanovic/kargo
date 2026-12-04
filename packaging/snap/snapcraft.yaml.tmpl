@@ -41,6 +41,13 @@ apps:
 parts:
   kargo:
     plugin: nil
+    # A classic snap gets no runtime of its own, so an unpatched binary resolves
+    # glibc from the host and fails wherever that is older than the builder's.
+    # patchelf points the interpreter and rpath at core24 inside the snap, which
+    # is what basing on core24 is for. Needs snapcraft 7.3+, which core24 already
+    # implies.
+    build-attributes:
+      - enable-patchelf
     build-packages:
       - ca-certificates
       - curl
@@ -68,10 +75,3 @@ parts:
       echo "$sum  $asset" | sha256sum --check
       tar xzf "$asset" kargo
       install -Dm755 kargo "$CRAFT_PART_INSTALL/bin/kargo"
-
-# The binary links against the host's glibc, which is the point of a classic
-# snap and what the prebuilt archive does everywhere else. The classic linter
-# expects the rpath patched to the snap's own libraries instead.
-lint:
-  ignore:
-    - classic

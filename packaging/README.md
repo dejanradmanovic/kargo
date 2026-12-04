@@ -62,9 +62,14 @@ remove; it is what the tool requires.
 The snap does not build from source. `override-build` downloads the release
 archive for the architecture being built, checks it against the checksum
 rendered into the file, and installs the binary — so the snap ships the same
-bytes as every other channel. `lint: ignore: [classic]` is there because the
-binary links against the host's glibc, which is the point of a classic snap and
-what the prebuilt archive does everywhere else.
+bytes as every other channel.
+
+`build-attributes: [enable-patchelf]` points the binary's interpreter and rpath
+at core24 inside the snap. Without it a classic snap resolves glibc from the
+host and fails wherever that is older than the builder's -- which is what
+basing on core24 is supposed to prevent. The classic linter checks the result,
+so a binary that is not properly patched fails the build rather than a user's
+machine.
 
 One snap per architecture, each built on a runner of that architecture, so there
 is nothing to cross-compile. `fail-fast: false`, because one architecture
@@ -91,9 +96,12 @@ than `stable`.
   reviews a revision, so there has to be one: upload, then ask on the forum
   under *store-requests*, justifying the three points above. Until it is
   granted the snap cannot reach a stable channel.
-- The first upload does not need a release. `release.yml` takes a
-  `workflow_dispatch` with a tag, so a channel can be published against a tag
-  that already exists -- which is also how a channel that failed is re-run
+- The first upload does not need a *new* release, but it does need an existing
+  one. `release.yml` takes a `workflow_dispatch` with a tag, and every channel
+  downloads `sha256sums.txt` from that tag's GitHub release before it builds
+  -- the snap then fetches the archives themselves. So the tag, the release and
+  its five assets all have to be there already. `v0.7.0` is, which is what makes
+  it the one to dispatch. This is also how a channel that failed is re-run
   without inventing a version.
 
 An unused registered name can be reclaimed by the store after a long enough

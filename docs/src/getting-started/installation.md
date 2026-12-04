@@ -116,7 +116,7 @@ The `go`, `node`, `rustup` and `flutter` snaps are classic for the same reasons.
 Every one of them carries the SHA-256 of the archive it fetches, taken from the
 release's own `sha256sums.txt`, so the download is verified without you doing it
 by hand. Afterwards `brew upgrade kargo`, `scoop update kargo`,
-`winget upgrade KargoBuild.Kargo`, `snap refresh kargo` and your AUR helper's
+`winget upgrade KargoBuild.Kargo`, `sudo snap refresh kargo` and your AUR helper's
 upgrade all work as normal.
 
 | Channel | Published by | Lag behind a release |
@@ -141,7 +141,7 @@ Two names are qualified rather than plain, both because `kargo` was taken by
   cleanly later.
 
 Prereleases reach one channel only. Snap has real channels, so an `-rc` tag goes
-to `beta` — `snap install kargo --classic --beta`. A tap holds one formula and a
+to `beta` — `sudo snap install kargo --classic --beta`. A tap holds one formula and a
 bucket one manifest, with nowhere to put a candidate beside the stable release,
 so an `-rc` leaves Homebrew, Scoop, winget and the AUR on the last stable
 version. Otherwise the [release
@@ -266,7 +266,7 @@ git pull && cargo install --path crates/kargo-cli --force
 ```
 
 Installed through a package manager? Use its own upgrade — `brew upgrade kargo`,
-`scoop update kargo`, `winget upgrade KargoBuild.Kargo`, `snap refresh kargo`,
+`scoop update kargo`, `winget upgrade KargoBuild.Kargo`, `sudo snap refresh kargo`,
 or your AUR helper —
 for the same reason as npm below: `self update` replaces a file the package
 manager believes it owns.

@@ -190,7 +190,7 @@ jobs:
         if: steps.token.outputs.ready == 'true'
         run: |
           node scripts/render-packaging.mjs "${RELEASE_TAG#v}" \
-            release/sha256sums.txt rendered
+            release/sha256sums.txt rendered homebrew scoop
 
       # Committed only when the content actually changed, so a re-run after a
       # half-finished release is a no-op on whichever side already landed.
@@ -280,9 +280,29 @@ jobs:
           if [ -z "$STORE_LOGIN" ]; then
             echo "::warning title=Snap not published::STORE_LOGIN is not set, so the kargo snap still points at the previous release. See packaging/README.md."
             echo "go=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "go=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+
+          # The same refusal the tap, bucket and AUR carry: a dispatch of an
+          # older tag would otherwise downgrade everyone on the next
+          # `snap refresh`. The store API needs no credential to read.
+          # An inconclusive lookup proceeds -- publishing the current release
+          # is the normal case, and blocking it on a transient error is worse.
+          version="${RELEASE_TAG#v}"
+          channel=$(grep "^channel=" "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)
+          info=$(curl -fsS -H "Snap-Device-Series: 16" "https://api.snapcraft.io/v2/snaps/info/kargo?fields=version" || true)
+          current=$(printf '%s' "$info" | jq -r --arg c "$channel" --arg a "${{ matrix.platform }}" '[.["channel-map"][]? | select(.channel.name==$c and .channel.architecture==$a) | .version] | first // empty' 2>/dev/null || true)
+
+          if [ -n "$current" ] && [ "$current" != "$version" ]; then
+            oldest=$(printf "%s\n%s\n" "$current" "$version" | sort -V | head -1)
+            if [ "$oldest" = "$version" ]; then
+              echo "::warning title=Snap not downgraded::${{ matrix.platform }} $channel is at $current; refusing to replace it with the older $version."
+              echo "go=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          echo "go=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7
         if: steps.ready.outputs.go == 'true'
@@ -303,7 +323,7 @@ jobs:
         if: steps.ready.outputs.go == 'true'
         run: |
           node scripts/render-packaging.mjs "${RELEASE_TAG#v}" \
-            release/sha256sums.txt rendered
+            release/sha256sums.txt rendered snap
 
       - uses: snapcore/action-build@v1
         if: steps.ready.outputs.go == 'true'
@@ -372,7 +392,7 @@ jobs:
         if: steps.ready.outputs.go == 'true'
         run: |
           node scripts/render-packaging.mjs "${RELEASE_TAG#v}" \
-            release/sha256sums.txt rendered
+            release/sha256sums.txt rendered aur
 
       - name: Push to the AUR
         if: steps.ready.outputs.go == 'true'
@@ -458,7 +478,7 @@ jobs:
         if: steps.ready.outputs.go == 'true'
         run: |
           node scripts/render-packaging.mjs "${RELEASE_TAG#v}" \
-            release/sha256sums.txt rendered
+            release/sha256sums.txt rendered winget
 
       - name: Open the pull request
         if: steps.ready.outputs.go == 'true'
