@@ -269,15 +269,23 @@ git pull && cargo install --path crates/kargo-cli --force
 
 Installed through a package manager? Use its own upgrade — `brew upgrade kargo`,
 `scoop update kargo`, `winget upgrade KargoBuild.Kargo`, `choco upgrade kargo`,
-`sudo snap refresh kargo`,
-or your AUR helper —
-for the same reason as npm below: `self update` replaces a file the package
-manager believes it owns.
+`sudo snap refresh kargo`, `npm i -g @kargobuild/kargo@latest`, or your AUR
+helper. `self update` would replace a file the package manager believes it owns:
+its metadata would go on reporting the version it installed, and with npm the
+next `npm install` reverts the binary.
 
-Installed through npm? Use `npm i -g @kargobuild/kargo@latest`. Do not use `self
-update` there: it replaces the binary inside the platform package, which the
-next `npm install` overwrites, so the two disagree until then. Nothing stops it
-yet ([#314](https://github.com/kargobuild/kargo/issues/314)).
+So `self update` refuses there, naming that channel's own upgrade command, and
+exits 2. It recognises the Homebrew, Scoop, Chocolatey, winget and Snap install
+directories from the path it is running from, and npm tells it outright — the
+launcher sets
+[`KARGO_INSTALLED_BY`](../reference/environment-variables.md#variables-kargo-reads).
+`--check` is never refused, since it installs nothing, and `kargo self update
+--force` replaces the binary anyway for when that is what you want.
+
+The AUR package is the one channel this cannot see: it installs to `/usr/bin`,
+where a binary you placed yourself is indistinguishable from one pacman placed,
+so `self update` proceeds and leaves the package database describing a version
+that is no longer there.
 
 ## Uninstalling
 

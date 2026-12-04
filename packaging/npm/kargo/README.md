@@ -54,9 +54,10 @@ Two things to know about this channel specifically:
   systems, Alpine included, are not covered either: the Linux packages declare
   `"libc": ["glibc"]`.
 
-Update with `npm i -g @kargobuild/kargo@latest` rather than `kargo self update`,
-which would replace the binary inside the platform package and be overwritten by
-the next `npm install`.
+Update with `npm i -g @kargobuild/kargo@latest`. `kargo self update` refuses
+here and says so: it would replace the binary inside the platform package, which
+the next `npm install` overwrites, leaving npm reporting a version it did not
+install.
 
 ## Why Kargo
 

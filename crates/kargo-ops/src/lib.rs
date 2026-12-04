@@ -3,6 +3,7 @@
 
 #![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic_in_result_fn)]
 
+pub mod install_channel;
 pub mod ops_add;
 pub mod ops_audit;
 pub mod ops_build;

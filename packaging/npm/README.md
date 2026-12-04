@@ -41,7 +41,7 @@ after `npm i -g @kargobuild/kargo`. The launcher resolves
 `@kargobuild/kargo-<platform>/bin/kargo` and execs it, forwarding `argv` and
 inheriting stdio.
 
-It does three things beyond exec, each for a reason:
+It does four things beyond exec, each for a reason:
 
 - **Forwards `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGBREAK` to the child.**
   `crates/kargo-cli/src/signals.rs` handles SIGTERM and nothing else,
@@ -61,6 +61,11 @@ It does three things beyond exec, each for a reason:
   walking up `node_modules`, so a hoisted copy from an unrelated install can
   answer instead of the pinned optional dependency. Without the check that
   silently runs the wrong binary.
+
+- **Sets `KARGO_INSTALLED_BY=npm` in the child's environment**, which is how
+  `kargo self update` knows to refuse: the binary sits at a path a hand-placed
+  one could equally sit at, so nothing else tells this channel apart. The value
+  is read by `crates/kargo-ops/src/install_channel.rs`.
 
 ## Why every version here is 0.0.0
 

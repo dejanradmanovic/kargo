@@ -31,7 +31,7 @@ impl KargoError {
     /// codes are documented in the command reference.
     pub fn exit_code(&self) -> i32 {
         match self {
-            Self::Usage { .. } => EXIT_USAGE,
+            Self::Usage { .. } | Self::ManagedInstall { .. } => EXIT_USAGE,
 
             Self::Manifest { .. }
             | Self::Lockfile { .. }

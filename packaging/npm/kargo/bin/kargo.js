@@ -67,7 +67,13 @@ function resolveBinary() {
   return binary;
 }
 
-const child = spawn(resolveBinary(), process.argv.slice(2), { stdio: "inherit" });
+// Nothing in the binary's own path says it was installed by npm, and
+// `self update` has to refuse rather than replace a file the next
+// `npm install` reverts. See kargo-ops/src/install_channel.rs.
+const child = spawn(resolveBinary(), process.argv.slice(2), {
+  stdio: "inherit",
+  env: { ...process.env, KARGO_INSTALLED_BY: "npm" },
+});
 
 for (const signal of FORWARDED) {
   process.on(signal, () => {

@@ -917,7 +917,10 @@ mod tests {
         assert!(matches!(
             parse_args(&["self", "update", "--check"]).command,
             Command::SelfCmd {
-                action: SelfAction::Update { check: true }
+                action: SelfAction::Update {
+                    check: true,
+                    force: false
+                }
             }
         ));
     }
