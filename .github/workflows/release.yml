@@ -137,6 +137,18 @@ jobs:
         env:
           PACKAGING_TOKEN: ${{ secrets.PACKAGING_TOKEN }}
         run: |
+          # A tap holds one formula and a bucket one manifest, so there is no
+          # equivalent of npm's `next` dist-tag to publish a prerelease beside
+          # the stable one. Pushing it would make `brew install
+          # kargobuild/tap/kargo` serve an rc to everyone.
+          case "${GITHUB_REF_NAME#v}" in
+            *-*)
+              echo "::notice title=Prerelease skipped::${GITHUB_REF_NAME} is a prerelease, so the tap and bucket are left on the last stable release."
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
+
           if [ -z "$PACKAGING_TOKEN" ]; then
             echo "::warning title=Tap and bucket not updated::PACKAGING_TOKEN is not set, so kargobuild/homebrew-tap and kargobuild/scoop-bucket still point at the previous release. See packaging/README.md."
             echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -168,6 +180,11 @@ jobs:
 
       # Committed only when the content actually changed, so a re-run after a
       # half-finished release is a no-op on whichever side already landed.
+      #
+      # It also refuses to go backwards. Re-running an old release from the
+      # Actions UI is one click, and without this it would fast-forward the
+      # satellites onto that older version -- downgrading everyone's next `brew
+      # upgrade`. Same version still copies, which is what makes a retry work.
       - name: Push to the tap and the bucket
         if: steps.token.outputs.ready == 'true'
         env:
@@ -182,6 +199,21 @@ jobs:
             git clone --depth 1 \
               "https://x-access-token:$PACKAGING_TOKEN@github.com/$GITHUB_REPOSITORY_OWNER/$repo.git" \
               "work/$repo"
+
+            # Both formats embed the release they point at in the download URL,
+            # so one grep reads the current version without parsing Ruby or JSON.
+            # Empty means the satellite has never been published to.
+            current=$(grep -rhoE 'releases/download/v[0-9][^/]*' "work/$repo" |
+              head -1 | sed 's#.*/v##' || true)
+
+            if [ -n "$current" ] && [ "$current" != "$version" ]; then
+              oldest=$(printf '%s\n%s\n' "$current" "$version" | sort -V | head -1)
+              if [ "$oldest" = "$version" ]; then
+                echo "::warning title=$repo not downgraded::$repo is at $current; refusing to replace it with the older $version."
+                continue
+              fi
+            fi
+
             cp -R "rendered/$source/." "work/$repo/"
             (
               cd "work/$repo"
