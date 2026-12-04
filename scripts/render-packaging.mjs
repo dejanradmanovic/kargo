@@ -14,6 +14,12 @@ const TEMPLATES = [
   { channel: "homebrew", from: "homebrew/kargo.rb.tmpl", to: "homebrew/Formula/kargo.rb" },
   { channel: "scoop", from: "scoop/kargo.json.tmpl", to: "scoop/bucket/kargo.json" },
   { channel: "snap", from: "snap/snapcraft.yaml.tmpl", to: "snap/snap/snapcraft.yaml" },
+  { channel: "chocolatey", from: "chocolatey/kargo.nuspec.tmpl", to: "chocolatey/kargo.nuspec" },
+  {
+    channel: "chocolatey",
+    from: "chocolatey/tools/chocolateyinstall.ps1.tmpl",
+    to: "chocolatey/tools/chocolateyinstall.ps1",
+  },
   { channel: "aur", from: "aur/PKGBUILD.tmpl", to: "aur/PKGBUILD" },
   { channel: "aur", from: "aur/.SRCINFO.tmpl", to: "aur/.SRCINFO" },
   {

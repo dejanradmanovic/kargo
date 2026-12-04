@@ -9,6 +9,7 @@ Distribution metadata for the channels that are not the GitHub release itself.
 | `homebrew/` | `kargobuild/homebrew-tap` | A template. URL + checksum. | git push, ours |
 | `scoop/` | `kargobuild/scoop-bucket` | A template. URL + checksum. | git push, ours |
 | `snap/` | Snap Store `kargo` | A template. Fetches + verifies the archive at build time. | store upload |
+| `chocolatey/` | Chocolatey `kargo` | Two templates. URL + checksum. | **feed push, moderated** |
 | `aur/` | AUR `kargo-bin` | Two templates. URL + checksum. | git push over SSH |
 | `winget/` | `microsoft/winget-pkgs` | Three templates, keyed by version. | **pull request** |
 
@@ -122,6 +123,36 @@ dispatch, because publishing it would take the `latest` dist-tag with it.
 An unused registered name can be reclaimed by the store after a long enough
 period of inactivity, so the registration alone is not a permanent hold —
 publishing is.
+
+## Chocolatey
+
+The only publisher that does not run on ubuntu: `choco` is Windows-only, so
+`publish-chocolatey` runs on `windows-latest`. Every run step is still bash, for
+consistency with the others -- Git Bash is on the runner and so is choco.
+
+`chocolateyinstall.ps1` points at the published release archive rather than
+embedding the binary. Moderation prefers a package that downloads from the
+vendor, and it keeps the bytes identical to every other channel.
+`Install-ChocolateyZipPackage` refuses to extract anything whose SHA-256 does
+not match the one rendered in, and `kargo.exe` landing in `tools` is shimmed
+automatically, so nothing touches `PATH`.
+
+Prereleases are skipped, and for a reason of its own: the community feed
+normalises versions to SemVer 1.0, where a dotted prerelease label such as
+`-rc.1` is not valid.
+
+The downgrade guard reads `/api/v2/package/kargo`, which redirects to the
+newest nupkg -- so the effective URL carries the version and no OData query is
+needed.
+
+### One-time setup
+
+- A **community.chocolatey.org account**, and its API key as a `CHOCO_API_KEY`
+  secret. Without it the job skips with a warning.
+- **Expect the first push to sit pending.** Moderation reviews a new package by
+  hand and it is slow; the push succeeding is not the same as the package being
+  installable. Later version bumps to an approved package are usually
+  automatic.
 
 ## AUR and winget
 

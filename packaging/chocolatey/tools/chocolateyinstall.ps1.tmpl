@@ -1,0 +1,20 @@
+$ErrorActionPreference = 'Stop'
+
+# The published release archive rather than an embedded binary: moderation
+# prefers a package that points at the vendor's own download, and it keeps the
+# bytes identical to every other channel. The checksum is rendered in from the
+# release's own sha256sums.txt, and Install-ChocolateyZipPackage refuses to
+# extract anything that does not match it.
+$packageArgs = @{
+  packageName    = 'kargo'
+  unzipLocation  = Split-Path -Parent $MyInvocation.MyCommand.Definition
+  url64bit       = 'https://github.com/kargobuild/kargo/releases/download/v{{version}}/kargo-x86_64-pc-windows-msvc.zip'
+  checksum64     = '{{sha256upper:kargo-x86_64-pc-windows-msvc.zip}}'
+  checksumType64 = 'sha256'
+}
+
+Install-ChocolateyZipPackage @packageArgs
+
+# kargo.exe lands in tools and Chocolatey shims it automatically, so there is
+# nothing to add to PATH. Toolchains still live in %USERPROFILE%\.kargo, which
+# `choco uninstall` does not touch.
