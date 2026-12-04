@@ -143,7 +143,10 @@ normalises versions to SemVer 1.0, where a dotted prerelease label such as
 
 The downgrade guard reads `/api/v2/package/kargo`, which redirects to the
 newest nupkg -- so the effective URL carries the version and no OData query is
-needed.
+needed. It is the status code that decides, not curl's exit status: `-w` writes
+the effective URL even when the request failed, so only a 404 reads as "never
+published" and any other answer is an inconclusive lookup, which refuses a
+dispatch and lets a tag push through.
 
 ### One-time setup
 

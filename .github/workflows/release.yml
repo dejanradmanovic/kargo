@@ -596,22 +596,44 @@ jobs:
           # The same refusal the other channels carry. /api/v2/package/<id>
           # redirects to the newest nupkg, so the effective URL carries the
           # version without parsing OData.
+          #
+          # The status code decides, not curl's exit status: `-w` writes the
+          # effective URL even when the request failed, so testing that for
+          # emptiness would never detect a failure at all. Note the missing `-f`
+          # -- the status is what is wanted here, not an error exit.
           version="${RELEASE_TAG#v}"
-          url=$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://community.chocolatey.org/api/v2/package/kargo" || true)
+          probe=$(curl -sSL -o /dev/null -w '%{http_code} %{url_effective}' "https://community.chocolatey.org/api/v2/package/kargo" || true)
+          code=${probe%% *}
+          url=${probe#* }
+
           current=""
-          case $url in
-            *.nupkg)
-              file=${url##*/}
-              file=${file%.nupkg}
-              current=${file#kargo.}
+          conclusive=no
+          case $code in
+            200)
+              # A 200 that did not land on a nupkg tells us nothing about the
+              # current version, so it is no more conclusive than an error.
+              case $url in
+                *.nupkg)
+                  file=${url##*/}
+                  file=${file%.nupkg}
+                  current=${file#kargo.}
+                  conclusive=yes
+                  ;;
+              esac
+              ;;
+            404)
+              # Never published. A first publication, not a failed lookup, and
+              # the difference matters: one is safe to proceed on and the other
+              # is not.
+              conclusive=yes
               ;;
           esac
 
           # A tag push is always the newest version, so an unreachable feed must
           # not block it. A dispatch can name an older one, so there the lookup
-          # has to succeed first.
-          if [ -z "$url" ] && [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            echo "::warning title=Chocolatey not published::Could not read the feed, and a dispatch can name an older tag than it already serves. Re-run when it is reachable."
+          # has to have actually succeeded.
+          if [ "$conclusive" != yes ] && [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "::warning title=Chocolatey not published::The feed answered ${code:-nothing} rather than a package, and a dispatch can name an older tag than it already serves. Re-run when it is reachable."
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
 
