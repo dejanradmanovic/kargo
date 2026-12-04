@@ -74,30 +74,42 @@ fn named(declared: &str) -> Option<&'static Owner> {
         .find(|channel| channel.name.eq_ignore_ascii_case(declared))
 }
 
-// Each channel installs to a directory no other channel and no hand-placed
-// binary shares; for Snap that is the mount at the root, since `~/snap/<name>`
-// is a snap's own data directory. The AUR package installs to /usr/bin, where a
-// hand-placed binary is indistinguishable, so it is not guessed at.
+// What each channel puts between its own root and the binary, `*` for the
+// version. Matched against the end of the path, not searched for within it.
+const LAYOUTS: &[(&str, &[&str])] = &[
+    ("Homebrew", &["cellar", "kargo", "*", "bin"]),
+    ("Scoop", &["scoop", "apps", "kargo", "*"]),
+    ("Chocolatey", &["chocolatey", "lib", "kargo", "tools"]),
+    ("winget", &["winget", "packages", "*"]),
+];
+
+// `/snap` is a compatibility symlink to the second, which `from_exe`
+// canonicalizes to.
+const SNAP_MOUNTS: &[&str] = &["/snap", "/var/lib/snapd/snap"];
+
 fn from_path(exe: &Path) -> Option<&'static Owner> {
-    let parts: Vec<String> = exe
+    if SNAP_MOUNTS.iter().any(|mount| exe.starts_with(mount)) {
+        return named("Snap");
+    }
+
+    let dirs: Vec<String> = exe
+        .parent()?
         .components()
         .map(|part| part.as_os_str().to_string_lossy().to_lowercase())
         .collect();
-    let under = |dir: &str| parts.iter().any(|part| part == dir);
 
-    if under("cellar") {
-        named("Homebrew")
-    } else if under("scoop") && under("apps") {
-        named("Scoop")
-    } else if under("chocolatey") {
-        named("Chocolatey")
-    } else if under("winget") && under("packages") {
-        named("winget")
-    } else if exe.starts_with("/snap") {
-        named("Snap")
-    } else {
-        None
-    }
+    LAYOUTS
+        .iter()
+        .find(|(_, layout)| ends_with(&dirs, layout))
+        .and_then(|(channel, _)| named(channel))
+}
+
+fn ends_with(dirs: &[String], layout: &[&str]) -> bool {
+    dirs.len() >= layout.len()
+        && dirs[dirs.len() - layout.len()..]
+            .iter()
+            .zip(layout)
+            .all(|(dir, want)| *want == "*" || dir == want)
 }
 
 #[cfg(test)]
@@ -157,10 +169,11 @@ mod tests {
     }
 
     #[test]
-    fn a_snap_path_is_snap() {
-        let owner = from_path(Path::new("/snap/kargo/42/bin/kargo")).expect("a snap runs from its own mount");
-
-        assert_eq!(owner.name, "Snap");
+    fn either_snap_mount_is_snap() {
+        for exe in ["/snap/kargo/42/bin/kargo", "/var/lib/snapd/snap/kargo/42/bin/kargo"] {
+            let owner = from_path(Path::new(exe)).expect("a snap runs from one of the two mounts");
+            assert_eq!(owner.name, "Snap", "{exe}");
+        }
     }
 
     #[test]
@@ -170,6 +183,9 @@ mod tests {
             "/usr/local/bin/kargo",
             "/home/jane/src/kargo/target/debug/kargo",
             "C:/Users/jane/AppData/Local/Kargo/kargo.exe",
+            "/home/jane/cellar/kargo/target/debug/kargo",
+            "/home/jane/scoop/kargo/apps/kargo.exe",
+            "/home/jane/snap/kargo/42/bin/kargo",
         ] {
             assert!(
                 from_path(Path::new(exe)).is_none(),
