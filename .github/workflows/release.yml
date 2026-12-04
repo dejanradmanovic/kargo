@@ -554,6 +554,130 @@ jobs:
             --title "New version: KargoBuild.Kargo version $version" \
             --body "Automated submission from kargobuild/kargo for v$version. Manifests are generated from templates in \`packaging/winget/\`, with the SHA-256 taken from the release's own \`sha256sums.txt\`."
 
+  # Chocolatey only runs on Windows, so this is the one publisher not on ubuntu.
+  # Every run step is bash for consistency with the others; Git Bash is on the
+  # windows runner and so is choco.
+  publish-chocolatey:
+    name: Publish to Chocolatey
+    needs: release
+    # One push at a time: the guard below reads the latest version on the feed
+    # and `choco push` then takes a while, so two overlapping runs could both
+    # clear it. Never cancel-in-progress -- an interrupted push is worse.
+    concurrency:
+      group: chocolatey
+      cancel-in-progress: false
+    if: ${{ always() && contains(fromJSON('["success","skipped"]'), needs.release.result) }}
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check that the api key is present
+        id: ready
+        env:
+          CHOCO_API_KEY: ${{ secrets.CHOCO_API_KEY }}
+        run: |
+          # The community feed normalises versions to SemVer 1.0, where a dotted
+          # prerelease label like -rc.1 is not valid, so a prerelease has
+          # nowhere to go here any more than it does on the tap.
+          case "${RELEASE_TAG#v}" in
+            *-*)
+              echo "::notice title=Prerelease skipped::${RELEASE_TAG} is a prerelease, so the Chocolatey package stays on the last stable release."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+
+          if [ -z "$CHOCO_API_KEY" ]; then
+            echo "::warning title=Chocolatey not published::CHOCO_API_KEY is not set, so the kargo package still points at the previous release. See packaging/README.md."
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+
+          # The same refusal the other channels carry. /api/v2/package/<id>
+          # redirects to the newest nupkg, so the effective URL carries the
+          # version without parsing OData.
+          #
+          # The status code decides, not curl's exit status: `-w` writes the
+          # effective URL even when the request failed, so testing that for
+          # emptiness would never detect a failure at all. Note the missing `-f`
+          # -- the status is what is wanted here, not an error exit. It is
+          # bounded because this job is serialized: a hung connection would
+          # hold the concurrency group rather than just this run.
+          version="${RELEASE_TAG#v}"
+          probe=$(curl -sSL --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code} %{url_effective}' "https://community.chocolatey.org/api/v2/package/kargo" || true)
+          code=${probe%% *}
+          url=${probe#* }
+
+          current=""
+          conclusive=no
+          case $code in
+            200)
+              # A 200 that did not land on a nupkg tells us nothing about the
+              # current version, so it is no more conclusive than an error.
+              case $url in
+                *.nupkg)
+                  file=${url##*/}
+                  file=${file%.nupkg}
+                  current=${file#kargo.}
+                  conclusive=yes
+                  ;;
+              esac
+              ;;
+            404)
+              # Never published. A first publication, not a failed lookup, and
+              # the difference matters: one is safe to proceed on and the other
+              # is not.
+              conclusive=yes
+              ;;
+          esac
+
+          # A tag push is always the newest version, so an unreachable feed must
+          # not block it. A dispatch can name an older one, so there the lookup
+          # has to have actually succeeded.
+          if [ "$conclusive" != yes ] && [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "::warning title=Chocolatey not published::The feed answered ${code:-nothing} rather than a package, and a dispatch can name an older tag than it already serves. Re-run when it is reachable."
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+
+          if [ -n "$current" ] && [ "$current" != "$version" ]; then
+            oldest=$(printf '%s\n%s\n' "$current" "$version" | sort -V | head -1)
+            if [ "$oldest" = "$version" ]; then
+              echo "::warning title=Chocolatey not downgraded::kargo is at $current; refusing to replace it with the older $version."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: steps.ready.outputs.go == 'true'
+      - uses: actions/setup-node@v6
+        if: steps.ready.outputs.go == 'true'
+        with:
+          node-version: "24"
+
+      - name: Download the release checksums
+        if: steps.ready.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release download "$RELEASE_TAG" --pattern sha256sums.txt --dir release --repo "$GITHUB_REPOSITORY"
+
+      - name: Render the nuspec and the install script
+        if: steps.ready.outputs.go == 'true'
+        run: node scripts/render-packaging.mjs "${RELEASE_TAG#v}" release/sha256sums.txt rendered chocolatey
+
+      # Moderation reviews a first submission by hand, so expect the push to
+      # succeed and the package to sit pending until a human approves it.
+      - name: Pack and push
+        if: steps.ready.outputs.go == 'true'
+        env:
+          CHOCO_API_KEY: ${{ secrets.CHOCO_API_KEY }}
+        run: |
+          set -eu
+          cd rendered/chocolatey
+          choco pack kargo.nuspec
+          choco push "kargo.${RELEASE_TAG#v}.nupkg" --source https://push.chocolatey.org/ --api-key "$CHOCO_API_KEY"
+
   # Republishes the same binaries through npm. One job rather than a step on
   # `release` so a registry outage cannot un-publish the GitHub release, and so
   # it can be re-run alone.

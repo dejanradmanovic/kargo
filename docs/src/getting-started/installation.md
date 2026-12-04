@@ -101,6 +101,7 @@ scoop bucket add kargobuild https://github.com/kargobuild/scoop-bucket
 scoop install kargo
 
 winget install KargoBuild.Kargo        # or this
+choco install kargo                    # or this
 ```
 
 ```bash
@@ -116,8 +117,8 @@ The `go`, `node`, `rustup` and `flutter` snaps are classic for the same reasons.
 Every one of them carries the SHA-256 of the archive it fetches, taken from the
 release's own `sha256sums.txt`, so the download is verified without you doing it
 by hand. Afterwards `brew upgrade kargo`, `scoop update kargo`,
-`winget upgrade KargoBuild.Kargo`, `sudo snap refresh kargo` and your AUR helper's
-upgrade all work as normal.
+`winget upgrade KargoBuild.Kargo`, `choco upgrade kargo`,
+`sudo snap refresh kargo` and your AUR helper's upgrade all work as normal.
 
 | Channel | Published by | Lag behind a release |
 |---|---|---|
@@ -125,12 +126,13 @@ upgrade all work as normal.
 | Scoop bucket | us, automatically | minutes |
 | AUR `kargo-bin` | us, automatically | minutes |
 | Snap | us, automatically | minutes |
+| Chocolatey | us, but through moderation | hours to days |
 | winget | us, but through review | hours to days |
 
-All five are ours — none is a third party repackaging Kargo. winget is the only
-one with a queue in front of it: manifests go through a pull request into
-`microsoft/winget-pkgs` and a review, so `winget install` can lag a release.
-Nothing else does.
+All six are ours — none is a third party repackaging Kargo. winget is the only
+two with a queue in front of them: winget manifests go through a pull request
+into `microsoft/winget-pkgs`, and a Chocolatey push sits pending until a
+moderator approves it, so both can lag a release. The other four do not.
 
 Two names are qualified rather than plain, both because `kargo` was taken by
 [Akuity's GitOps promoter](https://kargo.io/):
@@ -143,7 +145,7 @@ Two names are qualified rather than plain, both because `kargo` was taken by
 Prereleases reach one channel only. Snap has real channels, so an `-rc` tag goes
 to `beta` — `sudo snap install kargo --classic --beta`. A tap holds one formula and a
 bucket one manifest, with nowhere to put a candidate beside the stable release,
-so an `-rc` leaves Homebrew, Scoop, winget and the AUR on the last stable
+so an `-rc` leaves Homebrew, Scoop, winget, Chocolatey and the AUR on the last stable
 version. Otherwise the [release
 page](https://github.com/kargobuild/kargo/releases) is how you get one.
 
@@ -266,7 +268,8 @@ git pull && cargo install --path crates/kargo-cli --force
 ```
 
 Installed through a package manager? Use its own upgrade — `brew upgrade kargo`,
-`scoop update kargo`, `winget upgrade KargoBuild.Kargo`, `sudo snap refresh kargo`,
+`scoop update kargo`, `winget upgrade KargoBuild.Kargo`, `choco upgrade kargo`,
+`sudo snap refresh kargo`,
 or your AUR helper —
 for the same reason as npm below: `self update` replaces a file the package
 manager believes it owns.
@@ -288,6 +291,7 @@ rm -rf ~/.kargo
 Installed from source instead? `cargo uninstall kargo-cli` removes the binary.
 Through a package manager, use its own: `brew uninstall kargo`,
 `scoop uninstall kargo`, `winget uninstall KargoBuild.Kargo`,
+`choco uninstall kargo`,
 `sudo snap remove kargo`, or `pacman -R kargo-bin`.
 Through npm, `npm rm -g @kargobuild/kargo` removes it and the platform package
 with it. Either way, `~/.kargo` is left behind and is yours to delete.
