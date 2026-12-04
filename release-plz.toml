@@ -30,11 +30,21 @@ git_release_enable = false
 # breaking change starts costing a major.
 semver_check = false
 
-# Where "the last release" comes from. Git tags, not the cargo registry: one tag
-# covers all ten crates, which is what makes a release one changelog entry rather
-# than ten independent histories. The registry would also disagree with the tags
-# for any version a publish failed to reach.
-git_only = true
+# Must be false while `publish` is true: release-plz rejects the combination,
+# because git-only mode skips `cargo publish` altogether. So "the last release"
+# now comes from the cargo registry rather than from git tags.
+#
+# Two consequences, both real:
+#
+#   * Until the first publish, no `kargo-build-*` exists on the registry, so
+#     every crate looks unreleased and the first changelog is the whole history.
+#     The release pull request is reviewed before merging and `CHANGELOG.md` is
+#     editable on its branch, so that is a trim rather than a trap -- but it is
+#     the one release where reading the diff is not optional.
+#   * A version that reached the registry but whose tag push failed looks
+#     released here while no tag exists. Re-running will not create the tag; see
+#     the recovery note in docs/src/contributing/releasing.md.
+git_only = false
 
 # Every package resolves its previous release through this template, so it has to
 # match the tags that exist: `v0.2.0`, not `kargo-build-core-v0.2.0`. Creating the tag

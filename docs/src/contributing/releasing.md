@@ -152,29 +152,62 @@ The one place it shows is `cargo`'s `-p`, which takes the published name:
 **release-plz publishes all ten**, in dependency order, as part of the same
 command that pushes the tag. One tool owns the release.
 
-That order is publish-then-tag, which makes the two atomic in the direction that
-matters: a registry failure stops the release before the tag exists, and
-therefore before any binary is built. A release is on crates.io and tagged, or
-it is neither.
+That order is publish-then-tag, and it protects one direction only: **a tag can
+never get ahead of the registry.** It does not make the two atomic. An upload
+crates.io has accepted is public and permanent — `cargo publish` cannot be
+undone, and yanking hides a version rather than removing it — so a run that
+publishes four crates and then fails leaves those four published with no tag.
 
-The consequence is that `release-plz.yml` needs **two** secrets, and refuses to
-run without either — see [The token](#the-token). Missing
-`CARGO_REGISTRY_TOKEN`, it does not tag, precisely so it cannot tag a release
-that never reached the registry.
+So `release-plz.yml` needs **two** secrets and refuses to run without either —
+see [The token](#the-token). Missing `CARGO_REGISTRY_TOKEN` it does not tag,
+precisely so it cannot tag a release that never reached the registry.
 
-If a publish does fail part way, the recovery is to fix the cause and re-run the
-job: `cargo publish` is a no-op for a version already on the registry, so the
-crates that landed are skipped and the rest continue.
+### Recovering a partial release
+
+`cargo publish` is a no-op for a version already on the registry, so re-running
+is safe and completes the crates that did not land. What re-running will **not**
+do is create the tag: `git_only = false`, so release-plz reads the last release
+from the registry, and once a version is published it considers that version
+released and skips it — tag included.
+
+So the recovery has two halves, and the second is easy to miss:
+
+```bash
+# 1. Re-run the release job. It publishes whatever is still missing.
+# 2. Confirm the version is actually on the registry:
+cargo search kargo-build-cli
+
+# 3. Tag it yourself, at the commit that was published, and push:
+git tag v0.3.0 <commit> && git push origin v0.3.0
+```
+
+The tag is what `release.yml` triggers on, so until it exists there are no
+binaries, no GitHub release and no tap, bucket, winget, AUR or npm update —
+even though crates.io already has the version.
 
 ## Releasing by hand
 
-Pushing a `v*` tag still builds and publishes everything — that path never
-changed, and it is the fallback if the automation is wedged:
+If the automation is wedged, a tag pushed by hand still drives `release.yml` —
+the binaries, the GitHub release, and the tap, bucket, winget and npm updates.
+
+**It does not publish to crates.io.** That is release-plz's job and nothing in
+`release.yml` does it, so a tag alone produces a release whose crates are
+missing from the registry. Publish first, in dependency order, because cargo
+rejects a crate whose dependencies are not yet on the registry:
 
 ```bash
 # Set [workspace.package].version, add the CHANGELOG.md section, commit.
+
+for crate in util core maven toolchain resolver compiler plugin lint ops cli; do
+    cargo publish -p "kargo-build-$crate"
+done
+
 git tag v0.3.0 && git push origin v0.3.0
 ```
+
+Publish before tagging, for the same reason the automation does: the tag starts
+five distribution channels, and it should not advertise a version the registry
+does not have.
 
 If `CHANGELOG.md` has no section for the tag, `release.yml` says so in a warning
 annotation and falls back to GitHub's generated "What's Changed" list, so the
