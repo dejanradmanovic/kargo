@@ -231,61 +231,6 @@ jobs:
           scoop-bucket:scoop
           SATELLITES
 
-  # crates.io. Here rather than in release-plz so that a missing or expired
-  # registry token costs one channel instead of the whole release: release-plz
-  # publishes before it pushes the tag, and no tag means no binaries.
-  publish-crates:
-    name: Publish to crates.io
-    needs: release
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Check for the registry token
-        id: ready
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: |
-          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
-            echo "::warning title=crates.io not published::CARGO_REGISTRY_TOKEN is not set, so this version is not on crates.io. A later version can still be published; see docs/src/contributing/releasing.md."
-            echo "go=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "go=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: actions/checkout@v7
-        if: steps.ready.outputs.go == 'true'
-      - uses: dtolnay/rust-toolchain@stable
-        if: steps.ready.outputs.go == 'true'
-
-      # Dependency order, because cargo refuses a crate whose dependencies are
-      # not on the registry yet. Each is skipped when that exact version is
-      # already there, so a run that died halfway can be re-run rather than
-      # needing a new version -- and as with npm, only a confirmed 404 counts as
-      # absent: a rate limit or an outage must not read as "not published".
-      - name: Publish in dependency order
-        if: steps.ready.outputs.go == 'true'
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: |
-          set -eu
-          version="${GITHUB_REF_NAME#v}"
-
-          for crate in util core maven toolchain resolver compiler plugin lint ops cli; do
-            name="kargo-build-$crate"
-            code=$(curl -s -o /dev/null -w '%{http_code}' \
-              -A "kargo-release" "https://crates.io/api/v1/crates/$name/$version")
-
-            case $code in
-              200) echo "$name@$version is already published, skipping"; continue ;;
-              404) ;;
-              *) echo "cannot establish whether $name@$version exists (HTTP $code)" >&2; exit 1 ;;
-            esac
-
-            echo "publishing $name@$version"
-            cargo publish -p "$name"
-          done
-
   # The AUR is its own git host, so this pushes over SSH rather than HTTPS.
   # kargo-bin wraps the published archive; it does not build from source.
   publish-aur:

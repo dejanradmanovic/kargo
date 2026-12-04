@@ -99,6 +99,12 @@ So both jobs read a `RELEASE_PLZ_TOKEN` secret, and **skip with a warning when i
 is absent** rather than pushing a tag that goes nowhere. Until the secret exists,
 releases stay manual and the workflow is inert.
 
+The release job also requires **`CARGO_REGISTRY_TOKEN`**, a crates.io API token
+with publish scope, and skips the same way without it. Both are checked before
+anything runs: release-plz publishes ten crates and then tags, so starting
+without the registry token would mean discovering it half way through, having
+published some crates and being unable to tag.
+
 Either of these works. A GitHub App is better — the release pull request is
 authored by a bot rather than attributed to a person, and there is no personal
 credential to rotate — but a fine-grained PAT is much less setup.
@@ -143,17 +149,22 @@ sees are three separate things. Each crate pins its own with
 The one place it shows is `cargo`'s `-p`, which takes the published name:
 `cargo test -p kargo-build-core`, not `-p kargo-core`.
 
-Publishing is the `publish-crates` job in `release.yml`, beside the other four
-channels, rather than release-plz's own `publish`. release-plz publishes *before*
-it pushes the tag, so a missing or expired registry token would cost the whole
-release — no tag, and therefore no binaries — instead of one channel.
+**release-plz publishes all ten**, in dependency order, as part of the same
+command that pushes the tag. One tool owns the release.
 
-The job needs a **`CARGO_REGISTRY_TOKEN`** secret and skips with a warning
-without one. It walks the crates in dependency order, because cargo rejects a
-crate whose dependencies are not yet on the registry, and skips any version
-already published so a run that died halfway can be re-run. A version missed
-entirely is recoverable: crates.io accepts versions out of order, so a later
-release still publishes.
+That order is publish-then-tag, which makes the two atomic in the direction that
+matters: a registry failure stops the release before the tag exists, and
+therefore before any binary is built. A release is on crates.io and tagged, or
+it is neither.
+
+The consequence is that `release-plz.yml` needs **two** secrets, and refuses to
+run without either — see [The token](#the-token). Missing
+`CARGO_REGISTRY_TOKEN`, it does not tag, precisely so it cannot tag a release
+that never reached the registry.
+
+If a publish does fail part way, the recovery is to fix the cause and re-run the
+job: `cargo publish` is a no-op for a version already on the registry, so the
+crates that landed are skipped and the rest continue.
 
 ## Releasing by hand
 

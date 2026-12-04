@@ -9,12 +9,15 @@
 # how the clone was made -- an ssh host alias produces a URL that does not exist.
 repo_url = "https://github.com/kargobuild/kargo"
 
-# crates.io is published by the `publish-crates` job in `release.yml`, beside
-# the other four channels, rather than by release-plz. Doing it here would run
-# `cargo publish` before the tag is pushed, so a missing or expired registry
-# token would cost the whole release -- no tag, and therefore no binaries --
-# instead of one channel. release-plz keeps the tag and the changelog.
-publish = false
+# release-plz publishes all ten crates, in dependency order, as part of the same
+# command that pushes the tag. One tool owns the release.
+#
+# The order is publish-then-tag, so a registry failure stops the release before
+# the tag exists and therefore before any binary is built. That is deliberate --
+# a release is either on crates.io and tagged, or neither -- and it is why
+# `release-plz.yml` refuses to run at all when CARGO_REGISTRY_TOKEN is missing,
+# rather than discovering it half way through.
+publish = true
 
 # `release.yml` is the only thing that creates a GitHub release, because it is
 # what attaches the platform binaries. release-plz pushes the tag and stops.
