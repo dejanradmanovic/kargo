@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Renders the Homebrew formula and the Scoop manifest for one release.
+// Renders the packaging metadata for one release, for the channels asked for.
 //
 // Every platform fact lives in the templates, not here: this substitutes
 // {{version}} and {{sha256:<asset>}}, looking each asset up in the release's own
@@ -11,28 +11,34 @@ import { fileURLToPath } from "node:url";
 // `to` may itself carry {{version}}: winget keys its manifests by version in the
 // path rather than overwriting one file.
 const TEMPLATES = [
-  { from: "homebrew/kargo.rb.tmpl", to: "homebrew/Formula/kargo.rb" },
-  { from: "scoop/kargo.json.tmpl", to: "scoop/bucket/kargo.json" },
-  { from: "aur/PKGBUILD.tmpl", to: "aur/PKGBUILD" },
-  { from: "aur/.SRCINFO.tmpl", to: "aur/.SRCINFO" },
+  { channel: "homebrew", from: "homebrew/kargo.rb.tmpl", to: "homebrew/Formula/kargo.rb" },
+  { channel: "scoop", from: "scoop/kargo.json.tmpl", to: "scoop/bucket/kargo.json" },
+  { channel: "snap", from: "snap/snapcraft.yaml.tmpl", to: "snap/snap/snapcraft.yaml" },
+  { channel: "aur", from: "aur/PKGBUILD.tmpl", to: "aur/PKGBUILD" },
+  { channel: "aur", from: "aur/.SRCINFO.tmpl", to: "aur/.SRCINFO" },
   {
+    channel: "winget",
     from: "winget/KargoBuild.Kargo.yaml.tmpl",
     to: "winget/manifests/k/KargoBuild/Kargo/{{version}}/KargoBuild.Kargo.yaml",
   },
   {
+    channel: "winget",
     from: "winget/KargoBuild.Kargo.installer.yaml.tmpl",
     to: "winget/manifests/k/KargoBuild/Kargo/{{version}}/KargoBuild.Kargo.installer.yaml",
   },
   {
+    channel: "winget",
     from: "winget/KargoBuild.Kargo.locale.en-US.yaml.tmpl",
     to: "winget/manifests/k/KargoBuild/Kargo/{{version}}/KargoBuild.Kargo.locale.en-US.yaml",
   },
 ];
 
-const [version, sumsPath, outDir] = process.argv.slice(2);
+const [version, sumsPath, outDir, ...only] = process.argv.slice(2);
 
 if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version ?? "")) {
-  process.stderr.write("usage: render-packaging.mjs <version> <sha256sums.txt> <out-dir>\n");
+  process.stderr.write(
+    "usage: render-packaging.mjs <version> <sha256sums.txt> <out-dir> [channel...]\n"
+  );
   process.exit(2);
 }
 
@@ -55,9 +61,17 @@ if (sums.size === 0) {
 
 const packaging = join(dirname(dirname(fileURLToPath(import.meta.url))), "packaging");
 
+// Rendering every channel would mean one broken template failing every
+// publisher, holding up five channels for a typo in a sixth.
+const unknown = only.filter((c) => !TEMPLATES.some((t) => t.channel === c));
+if (unknown.length > 0) {
+  fail(`no such channel: ${unknown.join(", ")}`);
+}
+const selected = only.length > 0 ? TEMPLATES.filter((t) => only.includes(t.channel)) : TEMPLATES;
+
 // Rendered in full before anything is written: a half-written output directory
 // is one a later step could push as if it were complete.
-const outputs = TEMPLATES.map(({ from, to }) => {
+const outputs = selected.map(({ from, to }) => {
   const sum = (asset) => {
     const found = sums.get(asset);
     if (found === undefined) {

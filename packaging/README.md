@@ -8,6 +8,7 @@ Distribution metadata for the channels that are not the GitHub release itself.
 | `npm/` | npmjs.com | Six real packages. Binaries are **restaged** into them. | registry publish |
 | `homebrew/` | `kargobuild/homebrew-tap` | A template. URL + checksum. | git push, ours |
 | `scoop/` | `kargobuild/scoop-bucket` | A template. URL + checksum. | git push, ours |
+| `snap/` | Snap Store `kargo` | A template. Fetches + verifies the archive at build time. | store upload |
 | `aur/` | AUR `kargo-bin` | Two templates. URL + checksum. | git push over SSH |
 | `winget/` | `microsoft/winget-pkgs` | Three templates, keyed by version. | **pull request** |
 
@@ -44,6 +45,84 @@ Two things it will not do:
   one grep covers Ruby and JSON alike — and refuses to replace it with an older
   one. The same version still copies, which is what makes a retry work.
 
+## Snap
+
+`confinement: classic`, for the same reasons the `go`, `node`, `rustup` and
+`flutter` snaps are — all four are classic, which was the evidence for choosing
+it rather than a guess:
+
+- Kargo keeps toolchains and the build cache in `~/.kargo`, and the `home`
+  interface does not reach hidden directories in `$HOME`.
+- It executes compilers it downloaded itself, which a confined snap cannot do.
+- It builds whatever directory it is pointed at, anywhere on disk.
+
+Users therefore need `snap install kargo --classic`. That is not a wart to
+remove; it is what the tool requires.
+
+The snap does not build from source. `override-build` downloads the release
+archive for the architecture being built, checks it against the checksum
+rendered into the file, and installs the binary — so the snap ships the same
+bytes as every other channel.
+
+`build-attributes: [enable-patchelf]` points the binary's interpreter and rpath
+at core24 inside the snap. Without it a classic snap resolves glibc from the
+host and fails wherever that is older than the builder's -- which is what
+basing on core24 is supposed to prevent. The classic linter checks the result,
+so a binary that is not properly patched fails the build rather than a user's
+machine.
+
+One snap per architecture, each built on a runner of that architecture, so there
+is nothing to cross-compile. `fail-fast: false`, because one architecture
+failing should not withhold the other.
+
+Snap is the only OS channel with real channels, so unlike the tap and the bucket
+it has somewhere to put a prerelease: an `-rc` tag releases to `beta` rather
+than `stable`.
+
+It is the only channel that needs serializing. Its version check reads the
+channel and then the build takes minutes, so two overlapping runs would both
+pass the check against the same state and the later could move the channel
+backwards. `concurrency` keyed on architecture and channel makes the second
+re-read what the first published, with `cancel-in-progress: false` because
+interrupting an upload is worse than waiting for one.
+
+The downgrade guards treat an unreadable upstream differently depending on how
+the run started. A tag push is always the newest version, so a transient
+outage must not block it. A dispatch is the only way to ask for an *older*
+version, so there the check has to succeed before anything is published --
+otherwise an outage disables the guard exactly when it matters. npm carries
+the same shape: a version that was never published is not a no-op on a
+dispatch, because publishing it would take the `latest` dist-tag with it.
+
+### One-time setup
+
+- **Register the name**: `snapcraft register kargo`. Snapcraft is the only
+  registry here where a name can be held without publishing.
+- **`STORE_LOGIN`**, from `snapcraft export-login`, as an organization or
+  repository secret. Without it `publish-snap` skips with a warning.
+
+  The job passes it as the action's `store_login` input rather than the
+  `SNAPCRAFT_STORE_CREDENTIALS` environment variable, because snapcraft 7+ only
+  ships as a snap and the `snapcore/snapcraft` container -- the one way to run
+  `export-login` without a Linux machine -- was abandoned in 2021 and produces
+  the pre-7 format. Both inputs are supported; switch to the environment
+  variable when a snapcraft 7+ credential is available.
+- **Upload before requesting classic confinement**, not after. The review team
+  reviews a revision, so there has to be one: upload, then ask on the forum
+  under *store-requests*, justifying the three points above. Until it is
+  granted the snap cannot reach a stable channel.
+- The first upload does not need a *new* release, but it does need an existing
+  one. `release.yml` takes a `workflow_dispatch` with a tag, and every channel
+  downloads `sha256sums.txt` from that tag's GitHub release before it builds
+  -- the snap then fetches the archives themselves. So the tag, the release and
+  its five assets all have to be there already. `v0.7.0` is, which is what makes
+  it the one to dispatch. This is also how a channel that failed is re-run
+  without inventing a version.
+
+An unused registered name can be reclaimed by the store after a long enough
+period of inactivity, so the registration alone is not a permanent hold —
+publishing is.
+
 ## AUR and winget
 
 Both render from the same script and the same `sha256sums.txt`, and both skip a
@@ -64,10 +143,15 @@ from the same substitution, so only the static fields can drift.
 
 **winget** manifests live in a repository we do not own, so `publish-winget`
 forks `microsoft/winget-pkgs`, commits the three manifests and opens a pull
-request. Each version is its own directory upstream, which gives the idempotency
-check for free: an existing directory means the release was already submitted
-and a re-run opens nothing. Microsoft reviews the pull request, so this is the
-one channel with a queue in front of it.
+request. Microsoft reviews it, so this is the one channel with a queue in
+front of it -- which is also why resuming takes three checks rather than one:
+
+- **Merged**: the version's directory exists upstream, so there is nothing to do.
+- **Open**: a review can sit for days, and the directory check cannot see it.
+  A second pull request for the same version would be noise for the reviewers.
+- **Interrupted after the push**: the branch is on our fork with no review
+  attached, and a fresh commit would be rejected as a non-fast-forward. It is
+  our fork and nobody is reviewing that branch, so it is replaced.
 
 The checksum is upper case there and lower case everywhere else, which is why
 the renderer has `{{sha256upper:...}}` — every manifest already in winget-pkgs

@@ -104,23 +104,30 @@ winget install KargoBuild.Kargo        # or this
 ```
 
 ```bash
+sudo snap install kargo --classic      # Ubuntu and other snap distros
 paru -S kargo-bin                      # Arch, or any AUR helper
 ```
+
+`--classic` is required and not a shortcut: Kargo keeps its toolchains in
+`~/.kargo`, which a confined snap cannot reach because the `home` interface does
+not cover hidden directories, and it executes compilers it downloaded itself.
+The `go`, `node`, `rustup` and `flutter` snaps are classic for the same reasons.
 
 Every one of them carries the SHA-256 of the archive it fetches, taken from the
 release's own `sha256sums.txt`, so the download is verified without you doing it
 by hand. Afterwards `brew upgrade kargo`, `scoop update kargo`,
-`winget upgrade KargoBuild.Kargo` and your AUR helper's upgrade all work as
-normal.
+`winget upgrade KargoBuild.Kargo`, `sudo snap refresh kargo` and your AUR helper's
+upgrade all work as normal.
 
 | Channel | Published by | Lag behind a release |
 |---|---|---|
 | Homebrew tap | us, automatically | minutes |
 | Scoop bucket | us, automatically | minutes |
 | AUR `kargo-bin` | us, automatically | minutes |
+| Snap | us, automatically | minutes |
 | winget | us, but through review | hours to days |
 
-All four are ours — none is a third party repackaging Kargo. winget is the only
+All five are ours — none is a third party repackaging Kargo. winget is the only
 one with a queue in front of it: manifests go through a pull request into
 `microsoft/winget-pkgs` and a review, so `winget install` can lag a release.
 Nothing else does.
@@ -133,10 +140,12 @@ Two names are qualified rather than plain, both because `kargo` was taken by
   It `provides` and `conflicts` with `kargo`, so a source package can replace it
   cleanly later.
 
-Prereleases are deliberately absent from all four. A tap holds one formula and a
-bucket one manifest, with nowhere to put a release candidate beside the stable
-one, so an `-rc` tag leaves every channel on the last stable version. The
-[release page](https://github.com/kargobuild/kargo/releases) is how you get one.
+Prereleases reach one channel only. Snap has real channels, so an `-rc` tag goes
+to `beta` — `sudo snap install kargo --classic --beta`. A tap holds one formula and a
+bucket one manifest, with nowhere to put a candidate beside the stable release,
+so an `-rc` leaves Homebrew, Scoop, winget and the AUR on the last stable
+version. Otherwise the [release
+page](https://github.com/kargobuild/kargo/releases) is how you get one.
 
 
 ## Install with npm
@@ -257,7 +266,8 @@ git pull && cargo install --path crates/kargo-cli --force
 ```
 
 Installed through a package manager? Use its own upgrade — `brew upgrade kargo`,
-`scoop update kargo`, `winget upgrade KargoBuild.Kargo`, or your AUR helper —
+`scoop update kargo`, `winget upgrade KargoBuild.Kargo`, `sudo snap refresh kargo`,
+or your AUR helper —
 for the same reason as npm below: `self update` replaces a file the package
 manager believes it owns.
 
@@ -277,8 +287,8 @@ rm -rf ~/.kargo
 
 Installed from source instead? `cargo uninstall kargo-cli` removes the binary.
 Through a package manager, use its own: `brew uninstall kargo`,
-`scoop uninstall kargo`, `winget uninstall KargoBuild.Kargo`, or
-`pacman -R kargo-bin`.
+`scoop uninstall kargo`, `winget uninstall KargoBuild.Kargo`,
+`sudo snap remove kargo`, or `pacman -R kargo-bin`.
 Through npm, `npm rm -g @kargobuild/kargo` removes it and the platform package
 with it. Either way, `~/.kargo` is left behind and is yours to delete.
 
