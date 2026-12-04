@@ -108,12 +108,13 @@ export KARGO_HOME="$CI_PROJECT_DIR/.kargo-home"
 
 `KARGO_INSTALLED_BY` names the package manager that installed Kargo, and
 [`kargo self update`](commands.md#kargo-self) refuses to replace a binary one
-owns. The npm launcher sets it to `npm`, npm being the channel whose install
-path says nothing about where the binary came from; Homebrew, Scoop,
-Chocolatey, winget and Snap are recognised by the directory they install into
-instead. `npm`, `homebrew`, `scoop`, `snap`, `chocolatey` and `winget` are the
-values it reads, and any other is ignored — a wrapper of your own cannot claim
-the binary this way.
+owns. Every channel is recognised by the directory it installs into, so the
+variable is a fallback: the npm launcher sets it to `npm` for the dependency
+trees where the platform package is not visible in the path it resolved. The
+path wins wherever it carries a channel's own layout, because the variable is
+inherited by everything Kargo runs. `npm`, `homebrew`, `scoop`, `snap`,
+`chocolatey` and `winget` are the values it reads, and any other is ignored — a
+wrapper of your own cannot claim the binary this way.
 
 ## Terminal output
 

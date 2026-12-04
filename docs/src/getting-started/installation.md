@@ -275,12 +275,14 @@ its metadata would go on reporting the version it installed, and with npm the
 next `npm install` reverts the binary.
 
 So `self update` refuses there, naming that channel's own upgrade command, and
-exits 2. It recognises the Homebrew, Scoop, Chocolatey, winget and Snap install
-directories from the path it is running from, and npm tells it outright — the
-launcher sets
-[`KARGO_INSTALLED_BY`](../reference/environment-variables.md#variables-kargo-reads).
-`--check` is never refused, since it installs nothing, and `kargo self update
---force` replaces the binary anyway for when that is what you want.
+exits 2. It recognises each channel's install directory from the path it is
+running from — npm's platform package included, and a Scoop or Chocolatey root
+you have moved with `SCOOP`, `SCOOP_GLOBAL` or `ChocolateyInstall` — and the npm
+launcher also sets
+[`KARGO_INSTALLED_BY`](../reference/environment-variables.md#variables-kargo-reads)
+for the trees where that package is not what it resolved. `--check` is never
+refused, since it installs nothing, and `kargo self update --force` replaces the
+binary anyway for when that is what you want.
 
 The AUR package is the one channel this cannot see: it installs to `/usr/bin`,
 where a binary you placed yourself is indistinguishable from one pacman placed,

@@ -62,10 +62,11 @@ It does four things beyond exec, each for a reason:
   answer instead of the pinned optional dependency. Without the check that
   silently runs the wrong binary.
 
-- **Sets `KARGO_INSTALLED_BY=npm` in the child's environment**, which is how
-  `kargo self update` knows to refuse: the binary sits at a path a hand-placed
-  one could equally sit at, so nothing else tells this channel apart. The value
-  is read by `crates/kargo-ops/src/install_channel.rs`.
+- **Sets `KARGO_INSTALLED_BY=npm` in the child's environment**, so
+  `kargo self update` refuses rather than replacing a file the next
+  `npm install` reverts. `crates/kargo-ops/src/install_channel.rs` recognises
+  the `@kargobuild/kargo-<platform>` package from the path on its own; the
+  variable covers the trees where that is not what the launcher resolved.
 
 ## Why every version here is 0.0.0
 
