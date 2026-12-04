@@ -79,6 +79,21 @@ Snap is the only OS channel with real channels, so unlike the tap and the bucket
 it has somewhere to put a prerelease: an `-rc` tag releases to `beta` rather
 than `stable`.
 
+It is the only channel that needs serializing. Its version check reads the
+channel and then the build takes minutes, so two overlapping runs would both
+pass the check against the same state and the later could move the channel
+backwards. `concurrency` keyed on architecture and channel makes the second
+re-read what the first published, with `cancel-in-progress: false` because
+interrupting an upload is worse than waiting for one.
+
+The downgrade guards treat an unreadable upstream differently depending on how
+the run started. A tag push is always the newest version, so a transient
+outage must not block it. A dispatch is the only way to ask for an *older*
+version, so there the check has to succeed before anything is published --
+otherwise an outage disables the guard exactly when it matters. npm carries
+the same shape: a version that was never published is not a no-op on a
+dispatch, because publishing it would take the `latest` dist-tag with it.
+
 ### One-time setup
 
 - **Register the name**: `snapcraft register kargo`. Snapcraft is the only
@@ -128,10 +143,15 @@ from the same substitution, so only the static fields can drift.
 
 **winget** manifests live in a repository we do not own, so `publish-winget`
 forks `microsoft/winget-pkgs`, commits the three manifests and opens a pull
-request. Each version is its own directory upstream, which gives the idempotency
-check for free: an existing directory means the release was already submitted
-and a re-run opens nothing. Microsoft reviews the pull request, so this is the
-one channel with a queue in front of it.
+request. Microsoft reviews it, so this is the one channel with a queue in
+front of it -- which is also why resuming takes three checks rather than one:
+
+- **Merged**: the version's directory exists upstream, so there is nothing to do.
+- **Open**: a review can sit for days, and the directory check cannot see it.
+  A second pull request for the same version would be noise for the reviewers.
+- **Interrupted after the push**: the branch is on our fork with no review
+  attached, and a fresh commit would be rejected as a non-fast-forward. It is
+  our fork and nobody is reviewing that branch, so it is replaced.
 
 The checksum is upper case there and lower case everywhere else, which is why
 the renderer has `{{sha256upper:...}}` — every manifest already in winget-pkgs

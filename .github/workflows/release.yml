@@ -251,6 +251,16 @@ jobs:
   publish-snap:
     name: Publish to Snapcraft (${{ matrix.platform }})
     needs: release
+    # One publisher at a time per architecture and channel. The version check
+    # below reads the channel and then the build takes minutes, so two overlapping
+    # runs would both pass it against the same state and the later one could
+    # move the channel backwards. Serialized, the second re-reads what the first
+    # published. Never cancel-in-progress: interrupting an upload is worse than
+    # waiting for it. The channel is derived from the tag rather than read from
+    # the step below, because a job-level key cannot see a step's output.
+    concurrency:
+      group: snap-${{ matrix.platform }}-${{ contains(inputs.tag || github.ref_name, '-') && 'beta' || 'stable' }}
+      cancel-in-progress: false
     if: ${{ always() && contains(fromJSON('["success","skipped"]'), needs.release.result) }}
     runs-on: ${{ matrix.os }}
     permissions:
@@ -286,12 +296,20 @@ jobs:
           # The same refusal the tap, bucket and AUR carry: a dispatch of an
           # older tag would otherwise downgrade everyone on the next
           # `snap refresh`. The store API needs no credential to read.
-          # An inconclusive lookup proceeds -- publishing the current release
-          # is the normal case, and blocking it on a transient error is worse.
           version="${RELEASE_TAG#v}"
           channel=$(grep "^channel=" "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)
           info=$(curl -fsS -H "Snap-Device-Series: 16" "https://api.snapcraft.io/v2/snaps/info/kargo?fields=version" || true)
           current=$(printf '%s' "$info" | jq -r --arg c "$channel" --arg a "${{ matrix.platform }}" '[.["channel-map"][]? | select(.channel.name==$c and .channel.architecture==$a) | .version] | first // empty' 2>/dev/null || true)
+
+          # A tag push is always the newest version, so an unreadable store must
+          # not block it. A dispatch is the only way to ask for an older one, so
+          # there the check has to be conclusive before anything is published --
+          # otherwise an outage turns the guard off exactly when it is needed.
+          if [ -z "$info" ] && [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "::warning title=Snap not published::Could not read the store, and a dispatch can name an older tag than ${channel} already serves. Re-run when the store is reachable."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           if [ -n "$current" ] && [ "$current" != "$version" ]; then
             oldest=$(printf "%s\n%s\n" "$current" "$version" | sort -V | head -1)
@@ -489,9 +507,7 @@ jobs:
           version="${RELEASE_TAG#v}"
           path="manifests/k/KargoBuild/Kargo/$version"
 
-          # Each version is its own directory upstream, so an existing one means
-          # this release was already submitted -- a re-run must not open a
-          # duplicate pull request.
+          # Merged already: the manifest directory exists upstream.
           if gh api "repos/microsoft/winget-pkgs/contents/$path" >/dev/null 2>&1; then
             echo "$path already exists upstream, nothing to submit"
             exit 0
@@ -499,21 +515,39 @@ jobs:
 
           gh repo fork microsoft/winget-pkgs --clone=false --remote=false || true
           owner=$(gh api user --jq .login)
+          branch="kargo-$version"
+
+          # Submitted but not merged: a review can sit open for days, and the
+          # directory check above cannot see it. Opening a second pull request
+          # for the same version would be noise for Microsoft's reviewers.
+          open=$(gh pr list --repo microsoft/winget-pkgs --head "$branch" \
+            --state open --json number --jq 'length' 2>/dev/null || echo 0)
+          if [ "$open" != "0" ]; then
+            echo "a pull request for $version is already open, nothing to submit"
+            exit 0
+          fi
+
           git clone --depth 1 "https://x-access-token:$GH_TOKEN@github.com/$owner/winget-pkgs.git" fork
 
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           cd fork
-          git checkout -b "kargo-$version"
+          git checkout -b "$branch"
           mkdir -p "$path"
           cp -R "../rendered/winget/$path/." "$path/"
           git add "$path"
           git commit -m "New version: KargoBuild.Kargo version $version"
-          git push -u origin "kargo-$version"
+
+          # Interrupted after the push but before the pull request: the branch is
+          # on our fork with no review attached to it, and a fresh commit would
+          # be rejected as a non-fast-forward. It is our fork and the branch has
+          # no reviewers, so replacing it is safe and is what makes the
+          # documented retry path actually work.
+          git push --force origin "$branch"
 
           gh pr create --repo microsoft/winget-pkgs \
-            --head "$owner:kargo-$version" --base master \
+            --head "$owner:$branch" --base master \
             --title "New version: KargoBuild.Kargo version $version" \
             --body "Automated submission from kargobuild/kargo for v$version. Manifests are generated from templates in \`packaging/winget/\`, with the SHA-256 taken from the release's own \`sha256sums.txt\`."
 
@@ -617,6 +651,21 @@ jobs:
             *-*) tag=next ;;
             *) tag=latest ;;
           esac
+
+          # A dispatch can name an older tag. Publishing a version that was never
+          # published is not a no-op there -- it would take the dist-tag with it
+          # and move fresh installs backwards. Already-published versions are
+          # skipped below, so only the never-published older case needs this.
+          launcher=$(node -p "require('./packaging/npm/kargo/package.json').name")
+          published=$(npm view "$launcher@$tag" version 2>/dev/null || true)
+          if [ -n "$published" ] && [ "$published" != "$version" ]; then
+            oldest=$(printf '%s\n%s\n' "$published" "$version" | sort -V | head -1)
+            if [ "$oldest" = "$version" ]; then
+              echo "::warning title=npm not downgraded::$launcher@$tag is $published; refusing to publish the older $version, which would take the $tag dist-tag with it."
+              exit 0
+            fi
+          fi
+
           echo "publishing $version under the $tag dist-tag"
 
           publish() {
