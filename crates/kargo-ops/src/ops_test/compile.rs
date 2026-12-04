@@ -79,6 +79,11 @@ pub(super) fn assemble_units(session: &Session<'_>, sets: Vec<Files>) -> Vec<Com
         let mut compiles_against: Vec<PathBuf> = units.iter().map(|unit| unit.output_dir.clone()).collect();
         compiles_against.extend(main_output(session, &set.set));
 
+        // A test sees `internal` in the main code it covers, and in the test
+        // sets above it.
+        let mut args = compiler_args.clone();
+        args.extend(kargo_compiler::kotlinc::friend_paths(build.target, &compiles_against));
+
         units.push(CompilationUnit {
             name: set.set.clone(),
             target: build.target,
@@ -87,7 +92,7 @@ pub(super) fn assemble_units(session: &Session<'_>, sets: Vec<Files>) -> Vec<Com
             classpath: test_runtime_jars(session, &compiles_against),
             output_dir: session.test_classes_dir.join(&set.set),
             java_target: build.preflight.java_target.clone(),
-            compiler_args: compiler_args.clone(),
+            compiler_args: args,
             is_test: true,
             generated_sources: vec![],
             processor_jars: vec![],

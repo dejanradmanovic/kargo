@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 
 use kargo_compiler::unit::CompilationUnit;
 use kargo_core::lockfile::Lockfile;
-use kargo_core::target::KotlinTarget;
 
 use super::Phase;
 
@@ -30,7 +29,8 @@ pub(crate) fn assemble_units(phase: Phase<'_>) -> Vec<CompilationUnit> {
         let ancestors: Vec<PathBuf> = units.iter().map(|unit| unit.output_dir.clone()).collect();
         let mut unit = shared.unit(ctx, &set.set, set.kotlin.clone(), ctx.classes_dir.join(&set.set));
         unit.resource_dirs = set.resources.clone();
-        unit.compiler_args.extend(friend_paths(ctx.target, &ancestors));
+        unit.compiler_args
+            .extend(kargo_compiler::kotlinc::friend_paths(ctx.target, &ancestors));
         unit.classpath = [ancestors, shared.classpath.clone()].concat();
         units.push(unit);
     }
@@ -147,23 +147,6 @@ fn compile_classpath(phase: Phase<'_>) -> Vec<PathBuf> {
     }
 
     classpath
-}
-
-// `internal` in a source set is visible to the sets below it, which separate
-// compiler invocations would otherwise hide from each other. Only the JVM
-// backends take the flag, so a Native or JS unit goes without it and pays that
-// visibility instead of failing on an argument its compiler does not know.
-fn friend_paths(target: KotlinTarget, ancestors: &[PathBuf]) -> Option<String> {
-    if ancestors.is_empty() || !matches!(target, KotlinTarget::Jvm | KotlinTarget::Android) {
-        return None;
-    }
-
-    let joined = ancestors
-        .iter()
-        .map(|path| path.to_string_lossy().to_string())
-        .collect::<Vec<_>>()
-        .join(",");
-    Some(format!("-Xfriend-paths={joined}"))
 }
 
 /// The spinner's message while a unit is compiled or type-checked.
@@ -312,21 +295,6 @@ mod tests {
     }
 
     #[test]
-    fn a_native_unit_is_given_no_friend_paths() {
-        let ancestors = vec![PathBuf::from("classes").join("commonMain")];
-
-        assert!(
-            friend_paths(KotlinTarget::LinuxX64, &ancestors).is_none(),
-            "kotlinc-native does not take the flag, and a build must not fail on an argument \
-             its compiler cannot parse"
-        );
-        assert!(
-            friend_paths(KotlinTarget::Jvm, &[]).is_none(),
-            "the root unit has no ancestors to be friends with"
-        );
-    }
-
-    #[test]
     fn the_generated_sources_go_to_the_unit_every_other_one_sees() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let ctx = fixture::context(tmp.path(), fixture::manifest(""));
@@ -360,7 +328,7 @@ mod tests {
     fn an_android_unit_compiles_against_the_platform_jar() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let mut ctx = fixture::context(tmp.path(), fixture::manifest(""));
-        ctx.target = KotlinTarget::Android;
+        ctx.target = kargo_core::target::KotlinTarget::Android;
         ctx.preflight.android_platform = Some(kargo_toolchain::sdk::Platform {
             api: 36,
             jar: tmp.path().join("platforms").join("android-36").join("android.jar"),
