@@ -119,6 +119,86 @@ jobs:
             artifacts/kargo-*
             artifacts/sha256sums.txt
 
+  # Points the Homebrew tap and the Scoop bucket at this release. Neither
+  # restages a binary -- they carry a URL and a checksum -- so unlike the npm
+  # job this one only needs sha256sums.txt.
+  publish-brew-scoop:
+    name: Publish to the tap and bucket
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Both satellites are separate repositories, and GITHUB_TOKEN cannot write
+      # outside this one. Skipping with a warning rather than failing matches
+      # release-plz.yml: a release that misses a channel beats one that aborts.
+      - name: Check for the packaging token
+        id: token
+        env:
+          PACKAGING_TOKEN: ${{ secrets.PACKAGING_TOKEN }}
+        run: |
+          if [ -z "$PACKAGING_TOKEN" ]; then
+            echo "::warning title=Tap and bucket not updated::PACKAGING_TOKEN is not set, so kargobuild/homebrew-tap and kargobuild/scoop-bucket still point at the previous release. See packaging/README.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.token.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v6
+        if: steps.token.outputs.ready == 'true'
+        with:
+          node-version: "24"
+
+      - name: Download the release checksums
+        if: steps.token.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern sha256sums.txt \
+            --dir release --repo "$GITHUB_REPOSITORY"
+
+      - name: Render the formula and the manifest
+        if: steps.token.outputs.ready == 'true'
+        run: |
+          node scripts/render-packaging.mjs "${GITHUB_REF_NAME#v}" \
+            release/sha256sums.txt rendered
+
+      # Committed only when the content actually changed, so a re-run after a
+      # half-finished release is a no-op on whichever side already landed.
+      - name: Push to the tap and the bucket
+        if: steps.token.outputs.ready == 'true'
+        env:
+          PACKAGING_TOKEN: ${{ secrets.PACKAGING_TOKEN }}
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          while IFS=: read -r repo source; do
+            git clone --depth 1 \
+              "https://x-access-token:$PACKAGING_TOKEN@github.com/$GITHUB_REPOSITORY_OWNER/$repo.git" \
+              "work/$repo"
+            cp -R "rendered/$source/." "work/$repo/"
+            (
+              cd "work/$repo"
+              git add -A
+              if git diff --cached --quiet; then
+                echo "$repo is already at $version"
+              else
+                git commit -m "kargo $version"
+                git push
+                echo "$repo updated to $version"
+              fi
+            )
+          done <<'SATELLITES'
+          homebrew-tap:homebrew
+          scoop-bucket:scoop
+          SATELLITES
+
   # Republishes the same binaries through npm. One job rather than a step on
   # `release` so a registry outage cannot un-publish the GitHub release, and so
   # it can be re-run alone.
