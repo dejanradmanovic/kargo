@@ -20,7 +20,6 @@ rust-version = "1.91"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kargobuild/kargo"
 homepage = "https://kargo.build"
-documentation = "https://kargo.build"
 keywords = ["kotlin", "build-tool", "maven", "kmp", "package-manager"]
 categories = ["development-tools", "development-tools::build-utils"]
 
