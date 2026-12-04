@@ -349,16 +349,17 @@ jobs:
         with:
           path: rendered/snap
 
-      # `store_login` rather than the SNAPCRAFT_STORE_CREDENTIALS environment
-      # variable: the credential comes from `snapcraft export-login`, and the
-      # only snapcraft that runs anywhere but this workflow is the abandoned
-      # snapcore/snapcraft container, which produces the pre-7 format. Both
-      # inputs are supported by the action; switch to the environment variable
-      # once a snapcraft 7+ credential is available.
+      # The credential goes through SNAPCRAFT_STORE_CREDENTIALS, not the
+      # action's `store_login` input: that input runs `snapcraft login --with`,
+      # which current snapcraft refuses outright -- "'--with' is no longer
+      # supported. Export the auth to the environment variable
+      # 'SNAPCRAFT_STORE_CREDENTIALS' instead" -- and exits 64 before it
+      # uploads anything.
       - uses: snapcore/action-publish@v1
         if: steps.ready.outputs.go == 'true'
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.STORE_LOGIN }}
         with:
-          store_login: ${{ secrets.STORE_LOGIN }}
           snap: ${{ steps.build.outputs.snap }}
           release: ${{ steps.ready.outputs.channel }}
 
@@ -513,9 +514,28 @@ jobs:
             exit 0
           fi
 
-          gh repo fork microsoft/winget-pkgs --clone=false --remote=false || true
+          # No `--remote=false`: gh rejects that flag outright when a repository
+          # argument is given, and no `|| true`, which hid exactly that error
+          # until the clone below failed on a fork that was never created.
+          # Forking an existing fork is a no-op, so this is safe to re-run.
+          gh repo fork microsoft/winget-pkgs --clone=false
           owner=$(gh api user --jq .login)
           branch="kargo-$version"
+
+          # Forking is asynchronous and winget-pkgs is enormous, so the API can
+          # return before the fork is clonable. Without this the clone races it.
+          ready=no
+          for _ in $(seq 1 30); do
+            if gh api "repos/$owner/winget-pkgs" >/dev/null 2>&1; then
+              ready=yes
+              break
+            fi
+            sleep 10
+          done
+          if [ "$ready" != yes ]; then
+            echo "$owner/winget-pkgs did not become available within five minutes" >&2
+            exit 1
+          fi
 
           # Submitted but not merged: a review can sit open for days, and the
           # directory check above cannot see it. Opening a second pull request
