@@ -8,20 +8,29 @@ use kargo_util::errors::KargoError;
 pub(super) fn binary(new_binary: &Path, current_exe: &Path) -> miette::Result<()> {
     let staging = staging_path(current_exe);
 
-    if let Err(e) = fs::copy(new_binary, &staging) {
-        let _ = fs::remove_file(&staging);
-        return Err(install_failed(current_exe, None, &e));
-    }
+    let installed = stage(new_binary, &staging)
+        .map_err(|e| install_failed(current_exe, None, &e))
+        .and_then(|()| install(&staging, current_exe));
 
-    #[cfg(unix)]
-    set_executable(&staging);
-
-    let installed = install(&staging, current_exe);
     if installed.is_err() {
         let _ = fs::remove_file(&staging);
     }
 
     installed
+}
+
+// The mode goes on the copy, beside the target, so the rename can only put a
+// binary that runs in place: a mode that will not set fails the update instead.
+fn stage(new_binary: &Path, staging: &Path) -> std::io::Result<()> {
+    fs::copy(new_binary, staging)?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(staging, fs::Permissions::from_mode(0o755))?;
+    }
+
+    Ok(())
 }
 
 // Unique to the process: two `self update` runs beside each other must not copy
@@ -100,16 +109,6 @@ fn install_failed(current_exe: &Path, backup: Option<&Path>, e: &std::io::Error)
         ),
     }
     .into()
-}
-
-// The mode goes on the staging copy, before the rename, so the target is never
-// a binary nobody can run.
-#[cfg(unix)]
-fn set_executable(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    if let Err(e) = fs::set_permissions(path, fs::Permissions::from_mode(0o755)) {
-        tracing::warn!("Failed to set permissions on {}: {e}", path.display());
-    }
 }
 
 #[cfg(test)]
