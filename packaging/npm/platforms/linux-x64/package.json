@@ -1,0 +1,26 @@
+{
+  "name": "@kargobuild/kargo-linux-x64",
+  "version": "0.0.0",
+  "description": "The kargo binary for Linux on x86-64 (glibc).",
+  "homepage": "https://kargo.build",
+  "bugs": "https://github.com/kargobuild/kargo/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kargobuild/kargo.git",
+    "directory": "packaging/npm/platforms/linux-x64"
+  },
+  "license": "MIT OR Apache-2.0",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "libc": [
+    "glibc"
+  ],
+  "files": [
+    "bin/kargo"
+  ],
+  "preferUnplugged": true
+}
