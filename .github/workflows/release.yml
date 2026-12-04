@@ -520,8 +520,11 @@ jobs:
           # Submitted but not merged: a review can sit open for days, and the
           # directory check above cannot see it. Opening a second pull request
           # for the same version would be noise for Microsoft's reviewers.
+          # No `|| echo 0` here: a failed lookup must not read as "none open".
+          # It would force-push a branch that could be under active review, and
+          # `set -e` stopping the job is the only safe answer.
           open=$(gh pr list --repo microsoft/winget-pkgs --head "$branch" \
-            --state open --json number --jq 'length' 2>/dev/null || echo 0)
+            --state open --json number --jq 'length')
           if [ "$open" != "0" ]; then
             echo "a pull request for $version is already open, nothing to submit"
             exit 0
@@ -557,6 +560,15 @@ jobs:
   publish-npm:
     name: Publish to npm
     needs: release
+    # Serialized per dist-tag, for the same reason publish-snap is: the guard
+    # below reads what the tag points at and the publish loop then runs for
+    # several packages, so two overlapping runs targeting the same tag could
+    # both clear it and the later one move the tag backwards. The tag is
+    # derived from the release rather than read from the step, because a
+    # job-level key cannot see a step's output.
+    concurrency:
+      group: npm-${{ contains(inputs.tag || github.ref_name, '-') && 'next' || 'latest' }}
+      cancel-in-progress: false
     if: ${{ always() && contains(fromJSON('["success","skipped"]'), needs.release.result) }}
     runs-on: ubuntu-latest
     permissions:
@@ -656,8 +668,24 @@ jobs:
           # published is not a no-op there -- it would take the dist-tag with it
           # and move fresh installs backwards. Already-published versions are
           # skipped below, so only the never-published older case needs this.
+          # Only a confirmed 404 means the dist-tag is unset, the same rule the
+          # per-version check below follows. Swallowing every error would turn an
+          # auth or network failure into "no dist-tag" and publish straight past
+          # the guard -- the one thing it exists to prevent.
           launcher=$(node -p "require('./packaging/npm/kargo/package.json').name")
-          published=$(npm view "$launcher@$tag" version 2>/dev/null || true)
+          if published=$(npm view "$launcher@$tag" version 2>&1); then
+            :
+          else
+            case $published in
+              *E404*) published="" ;;
+              *)
+                printf 'cannot establish what %s@%s points at:\n%s\n' \
+                  "$launcher" "$tag" "$published" >&2
+                exit 1
+                ;;
+            esac
+          fi
+
           if [ -n "$published" ] && [ "$published" != "$version" ]; then
             oldest=$(printf '%s\n%s\n' "$published" "$version" | sort -V | head -1)
             if [ "$oldest" = "$version" ]; then
