@@ -1,7 +1,10 @@
 //! Self-update via GitHub Releases.
 //!
 //! Checks the latest release tag, compares with the running version, and
-//! downloads + replaces the binary if a newer version is available.
+//! downloads the binary if a newer version is available. [`replace`] is what
+//! then puts it where the running one is.
+
+mod replace;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -144,8 +147,8 @@ pub async fn check_for_update_from(api_base: &str, current_version: &str) -> mie
 ///
 /// `KargoError::Network` if the archive cannot be downloaded,
 /// `KargoError::SelfUpdateIntegrity` if it does not match the release's
-/// checksums, and `KargoError::Io` if the archive cannot be unpacked or the
-/// running binary cannot be replaced.
+/// checksums, `KargoError::Io` if the archive cannot be unpacked, and
+/// `KargoError::Toolchain` if the running binary cannot be replaced.
 pub async fn apply_update(info: &UpdateInfo) -> miette::Result<()> {
     let current_exe = std::env::current_exe().map_err(KargoError::Io)?;
 
@@ -160,14 +163,14 @@ pub async fn apply_update(info: &UpdateInfo) -> miette::Result<()> {
 
     let new_binary = extract_binary(&archive_path, tmp_dir.path())?;
 
-    replace_binary(&new_binary, &current_exe)?;
+    replace::binary(&new_binary, &current_exe)?;
 
     // The caller reports the new version; saying it twice reads like two updates.
     Ok(())
 }
 
 // Every failure here is an error, never a warning. This runs between the
-// download and `replace_binary`, so it is the only thing standing between a file
+// download and the replacement, so it is the only thing standing between a file
 // fetched over the network and the executable that is running; a warning nobody
 // reads would leave the update unverified in practice.
 async fn verify_download(info: &UpdateInfo, archive: &Path) -> miette::Result<()> {
@@ -415,45 +418,6 @@ fn ls_dir(dir: &Path) -> String {
         .join(", ")
 }
 
-fn replace_binary(new_binary: &Path, current_exe: &Path) -> miette::Result<()> {
-    let backup = current_exe.with_extension("old");
-
-    if let Err(e) = fs::remove_file(&backup) {
-        tracing::warn!("Failed to remove old backup file {}: {e}", backup.display());
-    }
-
-    fs::rename(current_exe, &backup).map_err(|e| KargoError::Toolchain {
-        message: format!(
-            "Cannot rename current binary to {}: {e}\n  \
-             You may need to run with elevated permissions.",
-            backup.display()
-        ),
-    })?;
-
-    fs::copy(new_binary, current_exe).map_err(|e| {
-        if let Err(revert_err) = fs::rename(&backup, current_exe) {
-            tracing::warn!("Failed to restore backup {}: {revert_err}", backup.display());
-        }
-        KargoError::Toolchain {
-            message: format!("Failed to install new binary to {}: {e}", current_exe.display()),
-        }
-    })?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Err(e) = fs::set_permissions(current_exe, fs::Permissions::from_mode(0o755)) {
-            tracing::warn!("Failed to set permissions on {}: {e}", current_exe.display());
-        }
-    }
-
-    if let Err(e) = fs::remove_file(&backup) {
-        tracing::warn!("Failed to remove backup file {}: {e}", backup.display());
-    }
-
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
 
@@ -685,43 +649,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn replace_binary_installs_the_new_bytes_and_leaves_no_backup() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let current = tmp.path().join("kargo-current");
-        let new = tmp.path().join("kargo-new");
-        fs::write(&current, b"old version").expect("the temp file is writable");
-        fs::write(&new, b"new version").expect("the temp file is writable");
-
-        replace_binary(&new, &current).expect("replacing a plain file succeeds");
-
-        assert_eq!(
-            fs::read(&current).ok().as_deref(),
-            Some(b"new version".as_slice()),
-            "the installed binary is the downloaded one"
-        );
-        assert!(
-            !current.with_extension("old").exists(),
-            "the backup is removed once the install succeeded, so it cannot be \
-             mistaken for a rollback that is still needed"
-        );
-    }
-
-    #[test]
-    fn replace_binary_fails_when_there_is_nothing_to_replace() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let new = tmp.path().join("kargo-new");
-        fs::write(&new, b"new version").expect("the temp file is writable");
-
-        let err = replace_binary(&new, &tmp.path().join("kargo-absent"))
-            .expect_err("the running binary has to exist to be moved aside");
-
-        assert!(
-            err.to_string().contains("rename"),
-            "the message names the step that failed: {err}"
-        );
-    }
-
     /// Build a gzipped tarball with `tar`, which is what `extract_binary`
     /// shells out to. Returns false when `tar` is unavailable, so the test
     /// skips rather than failing in an environment the production path could
@@ -856,49 +783,6 @@ mod tests {
         assert!(
             dest.join("docs").is_dir(),
             "a directory entry is created as a directory, not as an empty file"
-        );
-    }
-
-    #[test]
-    fn replace_binary_restores_the_original_when_the_install_fails() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let current = tmp.path().join("kargo-current");
-        fs::write(&current, b"old version").expect("the temp file is writable");
-        // A directory cannot be copied over a file, so the copy fails after
-        // the rename has already moved the running binary aside.
-        let new = tmp.path().join("kargo-new");
-        fs::create_dir(&new).expect("the temp dir is writable");
-
-        let err = replace_binary(&new, &current).expect_err("copying a directory over the binary cannot succeed");
-
-        assert!(
-            err.to_string().contains("Failed to install new binary"),
-            "the message names the step that failed: {err}"
-        );
-        assert_eq!(
-            fs::read(&current).ok().as_deref(),
-            Some(b"old version".as_slice()),
-            "a failed install has to roll the previous binary back, or the tool \
-             has deleted itself"
-        );
-    }
-
-    #[test]
-    fn replace_binary_overwrites_a_stale_backup() {
-        let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let current = tmp.path().join("kargo-current");
-        let new = tmp.path().join("kargo-new");
-        fs::write(&current, b"old version").expect("the temp file is writable");
-        fs::write(&new, b"new version").expect("the temp file is writable");
-        // Left behind by an earlier interrupted update.
-        fs::write(current.with_extension("old"), b"ancient version").expect("the temp file is writable");
-
-        replace_binary(&new, &current).expect("a stale backup does not block an update");
-
-        assert_eq!(fs::read(&current).ok().as_deref(), Some(b"new version".as_slice()));
-        assert!(
-            !current.with_extension("old").exists(),
-            "the stale backup is cleaned up along with the new one"
         );
     }
 
