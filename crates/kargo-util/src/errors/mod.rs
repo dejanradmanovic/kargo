@@ -170,6 +170,19 @@ pub enum KargoError {
         message: String,
     },
 
+    /// `self update` was asked to replace a binary a package manager owns.
+    #[error("Kargo was installed with {manager}, which manages this binary")]
+    #[diagnostic(
+        code(kargo::managed_install),
+        help("Update it with `{update}`. `kargo self update --force` replaces the file anyway, and {manager} then reports a version it did not install")
+    )]
+    ManagedInstall {
+        /// The package manager that placed the file, as a user would name it.
+        manager: String,
+        /// The command that updates Kargo on that channel.
+        update: String,
+    },
+
     /// A repository asked Kargo to slow down, and went on asking.
     ///
     /// Separate from [`Network`](KargoError::Network) because the next step is

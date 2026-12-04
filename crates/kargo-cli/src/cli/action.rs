@@ -81,6 +81,9 @@ pub enum SelfAction {
         /// Only check for updates, don't install
         #[arg(long)]
         check: bool,
+        /// Update even when a package manager installed this binary
+        #[arg(long)]
+        force: bool,
     },
     /// Show version, config paths, cache size
     Info,

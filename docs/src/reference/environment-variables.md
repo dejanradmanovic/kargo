@@ -98,12 +98,23 @@ Alongside what it exports, Kargo honors these from your environment:
 | `JAVA_HOME` | JDK discovery |
 | `ANDROID_HOME`, `ANDROID_SDK_ROOT` | Android SDK discovery |
 | `KARGO_HOME` | Overrides `~/.kargo` — useful in CI where only project paths are cached |
+| `KARGO_INSTALLED_BY` | The package manager that installed Kargo, which `self update` will not replace |
 | `NO_COLOR` | Disables colored output |
 | `RUST_LOG` | Verbosity of internal `tracing` output, for debugging Kargo itself |
 
 ```bash
 export KARGO_HOME="$CI_PROJECT_DIR/.kargo-home"
 ```
+
+`KARGO_INSTALLED_BY` names the package manager that installed Kargo, and
+[`kargo self update`](commands.md#kargo-self) refuses to replace a binary one
+owns. Every channel is recognised by the directory it installs into, so the
+variable is a fallback: the npm launcher sets it to `npm` for the dependency
+trees where the platform package is not visible in the path it resolved. The
+path wins wherever it carries a channel's own layout, because the variable is
+inherited by everything Kargo runs. `npm`, `homebrew`, `scoop`, `snap`,
+`chocolatey` and `winget` are the values it reads, and any other is ignored — a
+wrapper of your own cannot claim the binary this way.
 
 ## Terminal output
 

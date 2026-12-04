@@ -38,6 +38,7 @@ crates/kargo-maven/src/checksum.rs extract_hash
 crates/kargo-maven/src/cache/prune.rs reconstruct_coordinate
 crates/kargo-maven/src/download.rs verdict
 crates/kargo-maven/src/pom/effective.rs imports
+crates/kargo-ops/src/install_channel.rs from_path
 crates/kargo-ops/src/lib.rs requested_target
 crates/kargo-ops/src/ops_add/edit.rs insert
 crates/kargo-ops/src/ops_add/mod.rs Requested
