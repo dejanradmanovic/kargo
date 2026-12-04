@@ -600,9 +600,11 @@ jobs:
           # The status code decides, not curl's exit status: `-w` writes the
           # effective URL even when the request failed, so testing that for
           # emptiness would never detect a failure at all. Note the missing `-f`
-          # -- the status is what is wanted here, not an error exit.
+          # -- the status is what is wanted here, not an error exit. It is
+          # bounded because this job is serialized: a hung connection would
+          # hold the concurrency group rather than just this run.
           version="${RELEASE_TAG#v}"
-          probe=$(curl -sSL -o /dev/null -w '%{http_code} %{url_effective}' "https://community.chocolatey.org/api/v2/package/kargo" || true)
+          probe=$(curl -sSL --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code} %{url_effective}' "https://community.chocolatey.org/api/v2/package/kargo" || true)
           code=${probe%% *}
           url=${probe#* }
 
