@@ -10,4 +10,4 @@
 # are already over the limit and splitting one is a refactor, not a doc change,
 # so the documentation landed and the number followed it.
 500 crates/kargo-toolchain/src/sdk/jdk.rs
-456 crates/kargo-ops/src/ops_self_update.rs
+420 crates/kargo-ops/src/ops_self_update/mod.rs
