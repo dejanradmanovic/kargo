@@ -102,12 +102,15 @@ dispatch, because publishing it would take the `latest` dist-tag with it.
 - **`STORE_LOGIN`**, from `snapcraft export-login`, as an organization or
   repository secret. Without it `publish-snap` skips with a warning.
 
-  The job passes it as the action's `store_login` input rather than the
-  `SNAPCRAFT_STORE_CREDENTIALS` environment variable, because snapcraft 7+ only
-  ships as a snap and the `snapcore/snapcraft` container -- the one way to run
-  `export-login` without a Linux machine -- was abandoned in 2021 and produces
-  the pre-7 format. Both inputs are supported; switch to the environment
-  variable when a snapcraft 7+ credential is available.
+  It goes in the `SNAPCRAFT_STORE_CREDENTIALS` environment variable. The
+  action's `store_login` input is not usable: it runs `snapcraft login --with`,
+  which current snapcraft refuses -- *"'--with' is no longer supported"* -- and
+  exits 64 before uploading anything. That is how v0.8.0's two snap jobs failed.
+
+  If an upload now fails to authenticate, rather than failing on `--with`, then
+  the credential itself is the pre-7 format from the abandoned
+  `snapcore/snapcraft` container and has to be re-exported with snapcraft 7+ on
+  a Linux machine: `snapcraft export-login --snaps kargo --channels stable,beta -`.
 - **Upload before requesting classic confinement**, not after. The review team
   reviews a revision, so there has to be one: upload, then ask on the forum
   under *store-requests*, justifying the three points above. Until it is

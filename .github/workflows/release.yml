@@ -349,16 +349,17 @@ jobs:
         with:
           path: rendered/snap
 
-      # `store_login` rather than the SNAPCRAFT_STORE_CREDENTIALS environment
-      # variable: the credential comes from `snapcraft export-login`, and the
-      # only snapcraft that runs anywhere but this workflow is the abandoned
-      # snapcore/snapcraft container, which produces the pre-7 format. Both
-      # inputs are supported by the action; switch to the environment variable
-      # once a snapcraft 7+ credential is available.
+      # The credential goes through SNAPCRAFT_STORE_CREDENTIALS, not the
+      # action's `store_login` input: that input runs `snapcraft login --with`,
+      # which current snapcraft refuses outright -- "'--with' is no longer
+      # supported. Export the auth to the environment variable
+      # 'SNAPCRAFT_STORE_CREDENTIALS' instead" -- and exits 64 before it
+      # uploads anything.
       - uses: snapcore/action-publish@v1
         if: steps.ready.outputs.go == 'true'
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.STORE_LOGIN }}
         with:
-          store_login: ${{ secrets.STORE_LOGIN }}
           snap: ${{ steps.build.outputs.snap }}
           release: ${{ steps.ready.outputs.channel }}
 
@@ -513,16 +514,15 @@ jobs:
             exit 0
           fi
 
-          gh repo fork microsoft/winget-pkgs --clone=false --remote=false || true
-          owner=$(gh api user --jq .login)
-          branch="kargo-$version"
-
           # Submitted but not merged: a review can sit open for days, and the
           # directory check above cannot see it. Opening a second pull request
           # for the same version would be noise for Microsoft's reviewers.
+          # Asked before the fork, because answering it needs no fork: a re-run
+          # with nothing left to do must not be able to fail on forking.
           # No `|| echo 0` here: a failed lookup must not read as "none open".
           # It would force-push a branch that could be under active review, and
           # `set -e` stopping the job is the only safe answer.
+          branch="kargo-$version"
           open=$(gh pr list --repo microsoft/winget-pkgs --head "$branch" \
             --state open --json number --jq 'length')
           if [ "$open" != "0" ]; then
@@ -530,7 +530,33 @@ jobs:
             exit 0
           fi
 
-          git clone --depth 1 "https://x-access-token:$GH_TOKEN@github.com/$owner/winget-pkgs.git" fork
+          # No `--remote=false`: gh rejects that flag outright when a repository
+          # argument is given, and no `|| true`, which hid exactly that error
+          # until the clone below failed on a fork that was never created.
+          # Forking an existing fork is a no-op, so this is safe to re-run.
+          gh repo fork microsoft/winget-pkgs --clone=false
+          owner=$(gh api user --jq .login)
+          fork="https://x-access-token:$GH_TOKEN@github.com/$owner/winget-pkgs.git"
+
+          # Forking is asynchronous and winget-pkgs is enormous, so git access
+          # lags the API: the repository object exists well before a clone of it
+          # can succeed. `ls-remote` is read-only and tests the one thing the
+          # clone actually needs, so a slow fork waits here instead of failing
+          # the step on a clone that was simply too early.
+          ready=no
+          for _ in $(seq 1 30); do
+            if git ls-remote --exit-code "$fork" HEAD >/dev/null 2>&1; then
+              ready=yes
+              break
+            fi
+            sleep 10
+          done
+          if [ "$ready" != yes ]; then
+            echo "$owner/winget-pkgs was not clonable within five minutes" >&2
+            exit 1
+          fi
+
+          git clone --depth 1 "$fork" fork
 
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
