@@ -3,16 +3,28 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Publishing a channel against a tag that already exists -- the first upload
+  # to a store that reviews before it accepts, or a channel that failed and
+  # needs re-running without a new version.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish the channels from, e.g. v0.7.0"
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 env:
   CARGO_TERM_COLOR: always
+  # The tag every channel works from: the pushed one, or the one asked for.
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   build:
     name: Build (${{ matrix.target }})
+    if: github.event_name == 'push'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -73,6 +85,7 @@ jobs:
   release:
     name: Create Release
     needs: build
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -125,6 +138,7 @@ jobs:
   publish-brew-scoop:
     name: Publish to the tap and bucket
     needs: release
+    if: ${{ always() && contains(fromJSON('["success","skipped"]'), needs.release.result) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -141,9 +155,9 @@ jobs:
           # equivalent of npm's `next` dist-tag to publish a prerelease beside
           # the stable one. Pushing it would make `brew install
           # kargobuild/tap/kargo` serve an rc to everyone.
-          case "${GITHUB_REF_NAME#v}" in
+          case "${RELEASE_TAG#v}" in
             *-*)
-              echo "::notice title=Prerelease skipped::${GITHUB_REF_NAME} is a prerelease, so the tap and bucket are left on the last stable release."
+              echo "::notice title=Prerelease skipped::${RELEASE_TAG} is a prerelease, so the tap and bucket are left on the last stable release."
               echo "ready=false" >> "$GITHUB_OUTPUT"
               exit 0
               ;;
@@ -169,13 +183,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download "$GITHUB_REF_NAME" --pattern sha256sums.txt \
+          gh release download "$RELEASE_TAG" --pattern sha256sums.txt \
             --dir release --repo "$GITHUB_REPOSITORY"
 
       - name: Render the formula and the manifest
         if: steps.token.outputs.ready == 'true'
         run: |
-          node scripts/render-packaging.mjs "${GITHUB_REF_NAME#v}" \
+          node scripts/render-packaging.mjs "${RELEASE_TAG#v}" \
             release/sha256sums.txt rendered
 
       # Committed only when the content actually changed, so a re-run after a
@@ -191,7 +205,7 @@ jobs:
           PACKAGING_TOKEN: ${{ secrets.PACKAGING_TOKEN }}
         run: |
           set -eu
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -237,6 +251,7 @@ jobs:
   publish-snap:
     name: Publish to Snapcraft (${{ matrix.platform }})
     needs: release
+    if: ${{ always() && contains(fromJSON('["success","skipped"]'), needs.release.result) }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -253,17 +268,17 @@ jobs:
       - name: Check that the store credentials are present
         id: ready
         env:
-          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+          STORE_LOGIN: ${{ secrets.STORE_LOGIN }}
         run: |
           # Unlike the tap and the bucket, snap has real channels, so a
           # prerelease has somewhere to go: beta rather than stable.
-          case "${GITHUB_REF_NAME#v}" in
+          case "${RELEASE_TAG#v}" in
             *-*) echo "channel=beta" >> "$GITHUB_OUTPUT" ;;
             *) echo "channel=stable" >> "$GITHUB_OUTPUT" ;;
           esac
 
-          if [ -z "$SNAPCRAFT_STORE_CREDENTIALS" ]; then
-            echo "::warning title=Snap not published::SNAPCRAFT_STORE_CREDENTIALS is not set, so the kargo snap still points at the previous release. See packaging/README.md."
+          if [ -z "$STORE_LOGIN" ]; then
+            echo "::warning title=Snap not published::STORE_LOGIN is not set, so the kargo snap still points at the previous release. See packaging/README.md."
             echo "go=false" >> "$GITHUB_OUTPUT"
           else
             echo "go=true" >> "$GITHUB_OUTPUT"
@@ -281,13 +296,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download "$GITHUB_REF_NAME" --pattern sha256sums.txt \
+          gh release download "$RELEASE_TAG" --pattern sha256sums.txt \
             --dir release --repo "$GITHUB_REPOSITORY"
 
       - name: Render snapcraft.yaml
         if: steps.ready.outputs.go == 'true'
         run: |
-          node scripts/render-packaging.mjs "${GITHUB_REF_NAME#v}" \
+          node scripts/render-packaging.mjs "${RELEASE_TAG#v}" \
             release/sha256sums.txt rendered
 
       - uses: snapcore/action-build@v1
@@ -296,11 +311,16 @@ jobs:
         with:
           path: rendered/snap
 
+      # `store_login` rather than the SNAPCRAFT_STORE_CREDENTIALS environment
+      # variable: the credential comes from `snapcraft export-login`, and the
+      # only snapcraft that runs anywhere but this workflow is the abandoned
+      # snapcore/snapcraft container, which produces the pre-7 format. Both
+      # inputs are supported by the action; switch to the environment variable
+      # once a snapcraft 7+ credential is available.
       - uses: snapcore/action-publish@v1
         if: steps.ready.outputs.go == 'true'
-        env:
-          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
         with:
+          store_login: ${{ secrets.STORE_LOGIN }}
           snap: ${{ steps.build.outputs.snap }}
           release: ${{ steps.ready.outputs.channel }}
 
@@ -309,6 +329,7 @@ jobs:
   publish-aur:
     name: Publish to the AUR
     needs: release
+    if: ${{ always() && contains(fromJSON('["success","skipped"]'), needs.release.result) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -320,9 +341,9 @@ jobs:
         run: |
           # pacman's version comparison has no notion of a prerelease, so an rc
           # would read as newer than the release it precedes.
-          case "${GITHUB_REF_NAME#v}" in
+          case "${RELEASE_TAG#v}" in
             *-*)
-              echo "::notice title=Prerelease skipped::${GITHUB_REF_NAME} is a prerelease, so kargo-bin stays on the last stable release."
+              echo "::notice title=Prerelease skipped::${RELEASE_TAG} is a prerelease, so kargo-bin stays on the last stable release."
               echo "go=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac
           if [ -z "$AUR_SSH_KEY" ]; then
@@ -344,13 +365,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download "$GITHUB_REF_NAME" --pattern sha256sums.txt \
+          gh release download "$RELEASE_TAG" --pattern sha256sums.txt \
             --dir release --repo "$GITHUB_REPOSITORY"
 
       - name: Render the PKGBUILD
         if: steps.ready.outputs.go == 'true'
         run: |
-          node scripts/render-packaging.mjs "${GITHUB_REF_NAME#v}" \
+          node scripts/render-packaging.mjs "${RELEASE_TAG#v}" \
             release/sha256sums.txt rendered
 
       - name: Push to the AUR
@@ -359,7 +380,7 @@ jobs:
           AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
         run: |
           set -eu
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
 
           mkdir -p ~/.ssh
           printf '%s\n' "$AUR_SSH_KEY" > ~/.ssh/aur
@@ -396,6 +417,7 @@ jobs:
   publish-winget:
     name: Publish to winget
     needs: release
+    if: ${{ always() && contains(fromJSON('["success","skipped"]'), needs.release.result) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -405,9 +427,9 @@ jobs:
         env:
           WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
         run: |
-          case "${GITHUB_REF_NAME#v}" in
+          case "${RELEASE_TAG#v}" in
             *-*)
-              echo "::notice title=Prerelease skipped::${GITHUB_REF_NAME} is a prerelease, so no winget manifest is submitted."
+              echo "::notice title=Prerelease skipped::${RELEASE_TAG} is a prerelease, so no winget manifest is submitted."
               echo "go=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac
           if [ -z "$WINGET_TOKEN" ]; then
@@ -429,13 +451,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download "$GITHUB_REF_NAME" --pattern sha256sums.txt \
+          gh release download "$RELEASE_TAG" --pattern sha256sums.txt \
             --dir release --repo "$GITHUB_REPOSITORY"
 
       - name: Render the manifests
         if: steps.ready.outputs.go == 'true'
         run: |
-          node scripts/render-packaging.mjs "${GITHUB_REF_NAME#v}" \
+          node scripts/render-packaging.mjs "${RELEASE_TAG#v}" \
             release/sha256sums.txt rendered
 
       - name: Open the pull request
@@ -444,7 +466,7 @@ jobs:
           GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
         run: |
           set -eu
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           path="manifests/k/KargoBuild/Kargo/$version"
 
           # Each version is its own directory upstream, so an existing one means
@@ -481,6 +503,7 @@ jobs:
   publish-npm:
     name: Publish to npm
     needs: release
+    if: ${{ always() && contains(fromJSON('["success","skipped"]'), needs.release.result) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -521,7 +544,7 @@ jobs:
         if: steps.enabled.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release download "$GITHUB_REF_NAME" --dir release --repo "$GITHUB_REPOSITORY"
+        run: gh release download "$RELEASE_TAG" --dir release --repo "$GITHUB_REPOSITORY"
 
       - name: Verify every archive against sha256sums.txt
         if: steps.enabled.outputs.ready == 'true'
@@ -551,7 +574,7 @@ jobs:
 
       - name: Stamp the tag into all six manifests
         if: steps.enabled.outputs.ready == 'true'
-        run: node scripts/stamp-npm-version.mjs "${GITHUB_REF_NAME#v}"
+        run: node scripts/stamp-npm-version.mjs "${RELEASE_TAG#v}"
 
       # Platform packages first: the launcher pins them by exact version, so
       # publishing it first would leave a window where it resolves to nothing.
@@ -566,7 +589,7 @@ jobs:
         run: |
           set -eu
 
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
 
           # Without this a prerelease tag would take over `latest` and become
           # the default install for everyone.

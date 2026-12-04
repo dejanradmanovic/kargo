@@ -78,12 +78,23 @@ than `stable`.
 
 - **Register the name**: `snapcraft register kargo`. Snapcraft is the only
   registry here where a name can be held without publishing.
-- **Request classic confinement.** A classic snap cannot be released to a stable
-  channel until the Snap Store review team approves it, on the forum under
-  *store-requests*. Expect to justify the three points above.
-- **`SNAPCRAFT_STORE_CREDENTIALS`**, from `snapcraft export-login`, as an
-  organization or repository secret. Without it `publish-snap` skips with a
-  warning.
+- **`STORE_LOGIN`**, from `snapcraft export-login`, as an organization or
+  repository secret. Without it `publish-snap` skips with a warning.
+
+  The job passes it as the action's `store_login` input rather than the
+  `SNAPCRAFT_STORE_CREDENTIALS` environment variable, because snapcraft 7+ only
+  ships as a snap and the `snapcore/snapcraft` container -- the one way to run
+  `export-login` without a Linux machine -- was abandoned in 2021 and produces
+  the pre-7 format. Both inputs are supported; switch to the environment
+  variable when a snapcraft 7+ credential is available.
+- **Upload before requesting classic confinement**, not after. The review team
+  reviews a revision, so there has to be one: upload, then ask on the forum
+  under *store-requests*, justifying the three points above. Until it is
+  granted the snap cannot reach a stable channel.
+- The first upload does not need a release. `release.yml` takes a
+  `workflow_dispatch` with a tag, so a channel can be published against a tag
+  that already exists -- which is also how a channel that failed is re-run
+  without inventing a version.
 
 An unused registered name can be reclaimed by the store after a long enough
 period of inactivity, so the registration alone is not a permanent hold —
