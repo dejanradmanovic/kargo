@@ -20,6 +20,10 @@ reviews:
     title:
       mode: "off"
 
+  slop_detection:
+    enabled: true
+    label: slop
+
   path_filters:
     - "!target/**"
     - "!docs/book/**"
