@@ -110,13 +110,27 @@ set in the shell you pasted into.
   # does, then take the version from the same tag:
   node scripts/stamp-npm-version.mjs "${tag#v}"
 
-  # Refuse to publish before all five are staged: an empty bin/ would burn the
-  # version permanently.
-  [ "$(ls packaging/npm/platforms/*/bin/kargo* 2>/dev/null | wc -l)" -eq 5 ]
+  platforms="darwin-arm64 darwin-x64 linux-arm64 linux-x64 win32-x64"
 
-  # Platform packages first, launcher last, for the reason above.
-  npm publish --access public packaging/npm/platforms/linux-x64
-  # ... the other four, then:
+  # Named rather than counted, so a missing binary is reported instead of
+  # passing on a stray file elsewhere. Publishing any of these without all five
+  # staged burns versions that cannot be reissued.
+  for slug in $platforms; do
+    case $slug in
+      win32-x64) exe=kargo.exe ;;
+      *) exe=kargo ;;
+    esac
+    test -s "packaging/npm/platforms/$slug/bin/$exe" || {
+      echo "not staged: packaging/npm/platforms/$slug/bin/$exe" >&2
+      exit 1
+    }
+  done
+
+  # All five, then the launcher: it pins them by exact version, so a launcher
+  # published without them is broken on every platform it cannot resolve.
+  for slug in $platforms; do
+    npm publish --access public "packaging/npm/platforms/$slug"
+  done
   npm publish --access public packaging/npm/kargo
 )
 ```
