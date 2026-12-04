@@ -231,6 +231,79 @@ jobs:
           scoop-bucket:scoop
           SATELLITES
 
+  # One snap per architecture, each built on a runner of that architecture --
+  # the snap repackages the release archive for its own platform, so there is
+  # nothing to cross-build.
+  publish-snap:
+    name: Publish to Snapcraft (${{ matrix.platform }})
+    needs: release
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      # One architecture failing should not withhold the other.
+      fail-fast: false
+      matrix:
+        include:
+          - platform: amd64
+            os: ubuntu-latest
+          - platform: arm64
+            os: ubuntu-24.04-arm
+    steps:
+      - name: Check that the store credentials are present
+        id: ready
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          # Unlike the tap and the bucket, snap has real channels, so a
+          # prerelease has somewhere to go: beta rather than stable.
+          case "${GITHUB_REF_NAME#v}" in
+            *-*) echo "channel=beta" >> "$GITHUB_OUTPUT" ;;
+            *) echo "channel=stable" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+          if [ -z "$SNAPCRAFT_STORE_CREDENTIALS" ]; then
+            echo "::warning title=Snap not published::SNAPCRAFT_STORE_CREDENTIALS is not set, so the kargo snap still points at the previous release. See packaging/README.md."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.ready.outputs.go == 'true'
+      - uses: actions/setup-node@v6
+        if: steps.ready.outputs.go == 'true'
+        with:
+          node-version: "24"
+
+      - name: Download the release checksums
+        if: steps.ready.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern sha256sums.txt \
+            --dir release --repo "$GITHUB_REPOSITORY"
+
+      - name: Render snapcraft.yaml
+        if: steps.ready.outputs.go == 'true'
+        run: |
+          node scripts/render-packaging.mjs "${GITHUB_REF_NAME#v}" \
+            release/sha256sums.txt rendered
+
+      - uses: snapcore/action-build@v1
+        if: steps.ready.outputs.go == 'true'
+        id: build
+        with:
+          path: rendered/snap
+
+      - uses: snapcore/action-publish@v1
+        if: steps.ready.outputs.go == 'true'
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ steps.build.outputs.snap }}
+          release: ${{ steps.ready.outputs.channel }}
+
   # The AUR is its own git host, so this pushes over SSH rather than HTTPS.
   # kargo-bin wraps the published archive; it does not build from source.
   publish-aur:

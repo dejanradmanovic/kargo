@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 const TEMPLATES = [
   { from: "homebrew/kargo.rb.tmpl", to: "homebrew/Formula/kargo.rb" },
   { from: "scoop/kargo.json.tmpl", to: "scoop/bucket/kargo.json" },
+  { from: "snap/snapcraft.yaml.tmpl", to: "snap/snap/snapcraft.yaml" },
   { from: "aur/PKGBUILD.tmpl", to: "aur/PKGBUILD" },
   { from: "aur/.SRCINFO.tmpl", to: "aur/.SRCINFO" },
   {

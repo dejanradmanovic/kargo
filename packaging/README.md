@@ -8,6 +8,7 @@ Distribution metadata for the channels that are not the GitHub release itself.
 | `npm/` | npmjs.com | Six real packages. Binaries are **restaged** into them. | registry publish |
 | `homebrew/` | `kargobuild/homebrew-tap` | A template. URL + checksum. | git push, ours |
 | `scoop/` | `kargobuild/scoop-bucket` | A template. URL + checksum. | git push, ours |
+| `snap/` | Snap Store `kargo` | A template. Fetches + verifies the archive at build time. | store upload |
 | `aur/` | AUR `kargo-bin` | Two templates. URL + checksum. | git push over SSH |
 | `winget/` | `microsoft/winget-pkgs` | Three templates, keyed by version. | **pull request** |
 
@@ -43,6 +44,50 @@ Two things it will not do:
   satellite currently points at — both formats embed it in the download URL, so
   one grep covers Ruby and JSON alike — and refuses to replace it with an older
   one. The same version still copies, which is what makes a retry work.
+
+## Snap
+
+`confinement: classic`, for the same reasons the `go`, `node`, `rustup` and
+`flutter` snaps are — all four are classic, which was the evidence for choosing
+it rather than a guess:
+
+- Kargo keeps toolchains and the build cache in `~/.kargo`, and the `home`
+  interface does not reach hidden directories in `$HOME`.
+- It executes compilers it downloaded itself, which a confined snap cannot do.
+- It builds whatever directory it is pointed at, anywhere on disk.
+
+Users therefore need `snap install kargo --classic`. That is not a wart to
+remove; it is what the tool requires.
+
+The snap does not build from source. `override-build` downloads the release
+archive for the architecture being built, checks it against the checksum
+rendered into the file, and installs the binary — so the snap ships the same
+bytes as every other channel. `lint: ignore: [classic]` is there because the
+binary links against the host's glibc, which is the point of a classic snap and
+what the prebuilt archive does everywhere else.
+
+One snap per architecture, each built on a runner of that architecture, so there
+is nothing to cross-compile. `fail-fast: false`, because one architecture
+failing should not withhold the other.
+
+Snap is the only OS channel with real channels, so unlike the tap and the bucket
+it has somewhere to put a prerelease: an `-rc` tag releases to `beta` rather
+than `stable`.
+
+### One-time setup
+
+- **Register the name**: `snapcraft register kargo`. Snapcraft is the only
+  registry here where a name can be held without publishing.
+- **Request classic confinement.** A classic snap cannot be released to a stable
+  channel until the Snap Store review team approves it, on the forum under
+  *store-requests*. Expect to justify the three points above.
+- **`SNAPCRAFT_STORE_CREDENTIALS`**, from `snapcraft export-login`, as an
+  organization or repository secret. Without it `publish-snap` skips with a
+  warning.
+
+An unused registered name can be reclaimed by the store after a long enough
+period of inactivity, so the registration alone is not a permanent hold —
+publishing is.
 
 ## AUR and winget
 
