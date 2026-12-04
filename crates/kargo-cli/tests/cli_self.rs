@@ -61,6 +61,21 @@ fn self_update_check_prints_current_version() {
 }
 
 #[test]
+fn self_update_refuses_to_replace_a_binary_npm_installed() {
+    let home = home();
+
+    let assert = kargo(home.path())
+        .env("KARGO_INSTALLED_BY", "npm")
+        .args(["self", "update"])
+        .assert();
+
+    assert
+        .code(2)
+        .stderr(predicate::str::contains("npm"))
+        .stderr(predicate::str::contains("npm i -g @kargobuild/kargo@latest"));
+}
+
+#[test]
 fn self_clean_empties_the_caches_it_reclaims() {
     let home = home();
     let artifact = populate(home.path(), "cache");

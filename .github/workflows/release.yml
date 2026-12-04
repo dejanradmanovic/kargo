@@ -3,16 +3,28 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Publishing a channel against a tag that already exists -- the first upload
+  # to a store that reviews before it accepts, or a channel that failed and
+  # needs re-running without a new version.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish the channels from, e.g. v0.7.0"
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 env:
   CARGO_TERM_COLOR: always
+  # The tag every channel works from: the pushed one, or the one asked for.
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   build:
     name: Build (${{ matrix.target }})
+    if: github.event_name == 'push'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -47,7 +59,7 @@ jobs:
           key: ${{ matrix.target }}
 
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }} -p kargo-cli
+        run: cargo build --release --target ${{ matrix.target }} -p kargo-build-cli
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
 
@@ -73,6 +85,7 @@ jobs:
   release:
     name: Create Release
     needs: build
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -118,3 +131,743 @@ jobs:
           files: |
             artifacts/kargo-*
             artifacts/sha256sums.txt
+
+  # Points the Homebrew tap and the Scoop bucket at this release. Neither
+  # restages a binary -- they carry a URL and a checksum -- so unlike the npm
+  # job this one only needs sha256sums.txt.
+  publish-brew-scoop:
+    name: Publish to the tap and bucket
+    needs: release
+    if: ${{ always() && contains(fromJSON('["success","skipped"]'), needs.release.result) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Both satellites are separate repositories, and GITHUB_TOKEN cannot write
+      # outside this one. Skipping with a warning rather than failing matches
+      # release-plz.yml: a release that misses a channel beats one that aborts.
+      - name: Check for the packaging token
+        id: token
+        env:
+          PACKAGING_TOKEN: ${{ secrets.PACKAGING_TOKEN }}
+        run: |
+          # A tap holds one formula and a bucket one manifest, so there is no
+          # equivalent of npm's `next` dist-tag to publish a prerelease beside
+          # the stable one. Pushing it would make `brew install
+          # kargobuild/tap/kargo` serve an rc to everyone.
+          case "${RELEASE_TAG#v}" in
+            *-*)
+              echo "::notice title=Prerelease skipped::${RELEASE_TAG} is a prerelease, so the tap and bucket are left on the last stable release."
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
+
+          if [ -z "$PACKAGING_TOKEN" ]; then
+            echo "::warning title=Tap and bucket not updated::PACKAGING_TOKEN is not set, so kargobuild/homebrew-tap and kargobuild/scoop-bucket still point at the previous release. See packaging/README.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.token.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v6
+        if: steps.token.outputs.ready == 'true'
+        with:
+          node-version: "24"
+
+      - name: Download the release checksums
+        if: steps.token.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$RELEASE_TAG" --pattern sha256sums.txt \
+            --dir release --repo "$GITHUB_REPOSITORY"
+
+      - name: Render the formula and the manifest
+        if: steps.token.outputs.ready == 'true'
+        run: |
+          node scripts/render-packaging.mjs "${RELEASE_TAG#v}" \
+            release/sha256sums.txt rendered homebrew scoop
+
+      # Committed only when the content actually changed, so a re-run after a
+      # half-finished release is a no-op on whichever side already landed.
+      #
+      # It also refuses to go backwards. Re-running an old release from the
+      # Actions UI is one click, and without this it would fast-forward the
+      # satellites onto that older version -- downgrading everyone's next `brew
+      # upgrade`. Same version still copies, which is what makes a retry work.
+      - name: Push to the tap and the bucket
+        if: steps.token.outputs.ready == 'true'
+        env:
+          PACKAGING_TOKEN: ${{ secrets.PACKAGING_TOKEN }}
+        run: |
+          set -eu
+          version="${RELEASE_TAG#v}"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          while IFS=: read -r repo source; do
+            git clone --depth 1 \
+              "https://x-access-token:$PACKAGING_TOKEN@github.com/$GITHUB_REPOSITORY_OWNER/$repo.git" \
+              "work/$repo"
+
+            # Both formats embed the release they point at in the download URL,
+            # so one grep reads the current version without parsing Ruby or JSON.
+            # Empty means the satellite has never been published to.
+            current=$(grep -rhoE 'releases/download/v[0-9][^/]*' "work/$repo" |
+              head -1 | sed 's#.*/v##' || true)
+
+            if [ -n "$current" ] && [ "$current" != "$version" ]; then
+              oldest=$(printf '%s\n%s\n' "$current" "$version" | sort -V | head -1)
+              if [ "$oldest" = "$version" ]; then
+                echo "::warning title=$repo not downgraded::$repo is at $current; refusing to replace it with the older $version."
+                continue
+              fi
+            fi
+
+            cp -R "rendered/$source/." "work/$repo/"
+            (
+              cd "work/$repo"
+              git add -A
+              if git diff --cached --quiet; then
+                echo "$repo is already at $version"
+              else
+                git commit -m "kargo $version"
+                git push
+                echo "$repo updated to $version"
+              fi
+            )
+          done <<'SATELLITES'
+          homebrew-tap:homebrew
+          scoop-bucket:scoop
+          SATELLITES
+
+  # One snap per architecture, each built on a runner of that architecture --
+  # the snap repackages the release archive for its own platform, so there is
+  # nothing to cross-build.
+  publish-snap:
+    name: Publish to Snapcraft (${{ matrix.platform }})
+    needs: release
+    # One publisher at a time per architecture and channel. The version check
+    # below reads the channel and then the build takes minutes, so two overlapping
+    # runs would both pass it against the same state and the later one could
+    # move the channel backwards. Serialized, the second re-reads what the first
+    # published. Never cancel-in-progress: interrupting an upload is worse than
+    # waiting for it. The channel is derived from the tag rather than read from
+    # the step below, because a job-level key cannot see a step's output.
+    concurrency:
+      group: snap-${{ matrix.platform }}-${{ contains(inputs.tag || github.ref_name, '-') && 'beta' || 'stable' }}
+      cancel-in-progress: false
+    if: ${{ always() && contains(fromJSON('["success","skipped"]'), needs.release.result) }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      # One architecture failing should not withhold the other.
+      fail-fast: false
+      matrix:
+        include:
+          - platform: amd64
+            os: ubuntu-latest
+          - platform: arm64
+            os: ubuntu-24.04-arm
+    steps:
+      - name: Check that the store credentials are present
+        id: ready
+        env:
+          STORE_LOGIN: ${{ secrets.STORE_LOGIN }}
+        run: |
+          # Unlike the tap and the bucket, snap has real channels, so a
+          # prerelease has somewhere to go: beta rather than stable.
+          case "${RELEASE_TAG#v}" in
+            *-*) echo "channel=beta" >> "$GITHUB_OUTPUT" ;;
+            *) echo "channel=stable" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+          if [ -z "$STORE_LOGIN" ]; then
+            echo "::warning title=Snap not published::STORE_LOGIN is not set, so the kargo snap still points at the previous release. See packaging/README.md."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # The same refusal the tap, bucket and AUR carry: a dispatch of an
+          # older tag would otherwise downgrade everyone on the next
+          # `snap refresh`. The store API needs no credential to read.
+          version="${RELEASE_TAG#v}"
+          channel=$(grep "^channel=" "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)
+          info=$(curl -fsS -H "Snap-Device-Series: 16" "https://api.snapcraft.io/v2/snaps/info/kargo?fields=version" || true)
+          current=$(printf '%s' "$info" | jq -r --arg c "$channel" --arg a "${{ matrix.platform }}" '[.["channel-map"][]? | select(.channel.name==$c and .channel.architecture==$a) | .version] | first // empty' 2>/dev/null || true)
+
+          # A tag push is always the newest version, so an unreadable store must
+          # not block it. A dispatch is the only way to ask for an older one, so
+          # there the check has to be conclusive before anything is published --
+          # otherwise an outage turns the guard off exactly when it is needed.
+          if [ -z "$info" ] && [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "::warning title=Snap not published::Could not read the store, and a dispatch can name an older tag than ${channel} already serves. Re-run when the store is reachable."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ -n "$current" ] && [ "$current" != "$version" ]; then
+            oldest=$(printf "%s\n%s\n" "$current" "$version" | sort -V | head -1)
+            if [ "$oldest" = "$version" ]; then
+              echo "::warning title=Snap not downgraded::${{ matrix.platform }} $channel is at $current; refusing to replace it with the older $version."
+              echo "go=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: steps.ready.outputs.go == 'true'
+      - uses: actions/setup-node@v6
+        if: steps.ready.outputs.go == 'true'
+        with:
+          node-version: "24"
+
+      - name: Download the release checksums
+        if: steps.ready.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$RELEASE_TAG" --pattern sha256sums.txt \
+            --dir release --repo "$GITHUB_REPOSITORY"
+
+      - name: Render snapcraft.yaml
+        if: steps.ready.outputs.go == 'true'
+        run: |
+          node scripts/render-packaging.mjs "${RELEASE_TAG#v}" \
+            release/sha256sums.txt rendered snap
+
+      - uses: snapcore/action-build@v1
+        if: steps.ready.outputs.go == 'true'
+        id: build
+        with:
+          path: rendered/snap
+
+      # The credential goes through SNAPCRAFT_STORE_CREDENTIALS, not the
+      # action's `store_login` input: that input runs `snapcraft login --with`,
+      # which current snapcraft refuses outright -- "'--with' is no longer
+      # supported. Export the auth to the environment variable
+      # 'SNAPCRAFT_STORE_CREDENTIALS' instead" -- and exits 64 before it
+      # uploads anything.
+      - uses: snapcore/action-publish@v1
+        if: steps.ready.outputs.go == 'true'
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.STORE_LOGIN }}
+        with:
+          snap: ${{ steps.build.outputs.snap }}
+          release: ${{ steps.ready.outputs.channel }}
+
+  # The AUR is its own git host, so this pushes over SSH rather than HTTPS.
+  # kargo-bin wraps the published archive; it does not build from source.
+  publish-aur:
+    name: Publish to the AUR
+    needs: release
+    if: ${{ always() && contains(fromJSON('["success","skipped"]'), needs.release.result) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check that the AUR key is present
+        id: ready
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          # pacman's version comparison has no notion of a prerelease, so an rc
+          # would read as newer than the release it precedes.
+          case "${RELEASE_TAG#v}" in
+            *-*)
+              echo "::notice title=Prerelease skipped::${RELEASE_TAG} is a prerelease, so kargo-bin stays on the last stable release."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          if [ -z "$AUR_SSH_KEY" ]; then
+            echo "::warning title=AUR not updated::AUR_SSH_KEY is not set, so kargo-bin still points at the previous release. See packaging/README.md."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.ready.outputs.go == 'true'
+      - uses: actions/setup-node@v6
+        if: steps.ready.outputs.go == 'true'
+        with:
+          node-version: "24"
+
+      - name: Download the release checksums
+        if: steps.ready.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$RELEASE_TAG" --pattern sha256sums.txt \
+            --dir release --repo "$GITHUB_REPOSITORY"
+
+      - name: Render the PKGBUILD
+        if: steps.ready.outputs.go == 'true'
+        run: |
+          node scripts/render-packaging.mjs "${RELEASE_TAG#v}" \
+            release/sha256sums.txt rendered aur
+
+      - name: Push to the AUR
+        if: steps.ready.outputs.go == 'true'
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          set -eu
+          version="${RELEASE_TAG#v}"
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$AUR_SSH_KEY" > ~/.ssh/aur
+          chmod 600 ~/.ssh/aur
+          ssh-keyscan -t rsa,ed25519 aur.archlinux.org >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o IdentitiesOnly=yes"
+
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git clone "ssh://aur@aur.archlinux.org/kargo-bin.git" work
+
+          current=$(grep -rhoE 'releases/download/v[0-9][^/]*' work | head -1 |
+            sed 's#.*/v##' || true)
+          if [ -n "$current" ] && [ "$current" != "$version" ]; then
+            oldest=$(printf '%s\n%s\n' "$current" "$version" | sort -V | head -1)
+            if [ "$oldest" = "$version" ]; then
+              echo "::warning title=AUR not downgraded::kargo-bin is at $current; refusing to replace it with the older $version."
+              exit 0
+            fi
+          fi
+
+          cp rendered/aur/PKGBUILD rendered/aur/.SRCINFO work/
+          cd work
+          git add -A
+          if git diff --cached --quiet; then
+            echo "kargo-bin is already at $version"
+          else
+            git commit -m "kargo $version"
+            git push
+          fi
+
+  # winget manifests live in a repository we do not own, so this opens a pull
+  # request against microsoft/winget-pkgs rather than pushing.
+  publish-winget:
+    name: Publish to winget
+    needs: release
+    if: ${{ always() && contains(fromJSON('["success","skipped"]'), needs.release.result) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check that the winget token is present
+        id: ready
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          case "${RELEASE_TAG#v}" in
+            *-*)
+              echo "::notice title=Prerelease skipped::${RELEASE_TAG} is a prerelease, so no winget manifest is submitted."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          if [ -z "$WINGET_TOKEN" ]; then
+            echo "::warning title=winget not submitted::WINGET_TOKEN is not set, so no pull request was opened against microsoft/winget-pkgs. See packaging/README.md."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.ready.outputs.go == 'true'
+      - uses: actions/setup-node@v6
+        if: steps.ready.outputs.go == 'true'
+        with:
+          node-version: "24"
+
+      - name: Download the release checksums
+        if: steps.ready.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$RELEASE_TAG" --pattern sha256sums.txt \
+            --dir release --repo "$GITHUB_REPOSITORY"
+
+      - name: Render the manifests
+        if: steps.ready.outputs.go == 'true'
+        run: |
+          node scripts/render-packaging.mjs "${RELEASE_TAG#v}" \
+            release/sha256sums.txt rendered winget
+
+      - name: Open the pull request
+        if: steps.ready.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          set -eu
+          version="${RELEASE_TAG#v}"
+          path="manifests/k/KargoBuild/Kargo/$version"
+
+          # Merged already: the manifest directory exists upstream.
+          if gh api "repos/microsoft/winget-pkgs/contents/$path" >/dev/null 2>&1; then
+            echo "$path already exists upstream, nothing to submit"
+            exit 0
+          fi
+
+          # Submitted but not merged: a review can sit open for days, and the
+          # directory check above cannot see it. Opening a second pull request
+          # for the same version would be noise for Microsoft's reviewers.
+          # Asked before the fork, because answering it needs no fork: a re-run
+          # with nothing left to do must not be able to fail on forking.
+          # No `|| echo 0` here: a failed lookup must not read as "none open".
+          # It would force-push a branch that could be under active review, and
+          # `set -e` stopping the job is the only safe answer.
+          branch="kargo-$version"
+          open=$(gh pr list --repo microsoft/winget-pkgs --head "$branch" \
+            --state open --json number --jq 'length')
+          if [ "$open" != "0" ]; then
+            echo "a pull request for $version is already open, nothing to submit"
+            exit 0
+          fi
+
+          # No `--remote=false`: gh rejects that flag outright when a repository
+          # argument is given, and no `|| true`, which hid exactly that error
+          # until the clone below failed on a fork that was never created.
+          # Forking an existing fork is a no-op, so this is safe to re-run.
+          gh repo fork microsoft/winget-pkgs --clone=false
+          owner=$(gh api user --jq .login)
+          fork="https://x-access-token:$GH_TOKEN@github.com/$owner/winget-pkgs.git"
+
+          # Forking is asynchronous and winget-pkgs is enormous, so git access
+          # lags the API: the repository object exists well before a clone of it
+          # can succeed. `ls-remote` is read-only and tests the one thing the
+          # clone actually needs, so a slow fork waits here instead of failing
+          # the step on a clone that was simply too early.
+          ready=no
+          for _ in $(seq 1 30); do
+            if git ls-remote --exit-code "$fork" HEAD >/dev/null 2>&1; then
+              ready=yes
+              break
+            fi
+            sleep 10
+          done
+          if [ "$ready" != yes ]; then
+            echo "$owner/winget-pkgs was not clonable within five minutes" >&2
+            exit 1
+          fi
+
+          git clone --depth 1 "$fork" fork
+
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          cd fork
+          git checkout -b "$branch"
+          mkdir -p "$path"
+          cp -R "../rendered/winget/$path/." "$path/"
+          git add "$path"
+          git commit -m "New version: KargoBuild.Kargo version $version"
+
+          # Interrupted after the push but before the pull request: the branch is
+          # on our fork with no review attached to it, and a fresh commit would
+          # be rejected as a non-fast-forward. It is our fork and the branch has
+          # no reviewers, so replacing it is safe and is what makes the
+          # documented retry path actually work.
+          git push --force origin "$branch"
+
+          gh pr create --repo microsoft/winget-pkgs \
+            --head "$owner:$branch" --base master \
+            --title "New version: KargoBuild.Kargo version $version" \
+            --body "Automated submission from kargobuild/kargo for v$version. Manifests are generated from templates in \`packaging/winget/\`, with the SHA-256 taken from the release's own \`sha256sums.txt\`."
+
+  # Chocolatey only runs on Windows, so this is the one publisher not on ubuntu.
+  # Every run step is bash for consistency with the others; Git Bash is on the
+  # windows runner and so is choco.
+  publish-chocolatey:
+    name: Publish to Chocolatey
+    needs: release
+    # One push at a time: the guard below reads the latest version on the feed
+    # and `choco push` then takes a while, so two overlapping runs could both
+    # clear it. Never cancel-in-progress -- an interrupted push is worse.
+    concurrency:
+      group: chocolatey
+      cancel-in-progress: false
+    if: ${{ always() && contains(fromJSON('["success","skipped"]'), needs.release.result) }}
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check that the api key is present
+        id: ready
+        env:
+          CHOCO_API_KEY: ${{ secrets.CHOCO_API_KEY }}
+        run: |
+          # The community feed normalises versions to SemVer 1.0, where a dotted
+          # prerelease label like -rc.1 is not valid, so a prerelease has
+          # nowhere to go here any more than it does on the tap.
+          case "${RELEASE_TAG#v}" in
+            *-*)
+              echo "::notice title=Prerelease skipped::${RELEASE_TAG} is a prerelease, so the Chocolatey package stays on the last stable release."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+
+          if [ -z "$CHOCO_API_KEY" ]; then
+            echo "::warning title=Chocolatey not published::CHOCO_API_KEY is not set, so the kargo package still points at the previous release. See packaging/README.md."
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+
+          # The same refusal the other channels carry. /api/v2/package/<id>
+          # redirects to the newest nupkg, so the effective URL carries the
+          # version without parsing OData.
+          #
+          # The status code decides, not curl's exit status: `-w` writes the
+          # effective URL even when the request failed, so testing that for
+          # emptiness would never detect a failure at all. Note the missing `-f`
+          # -- the status is what is wanted here, not an error exit. It is
+          # bounded because this job is serialized: a hung connection would
+          # hold the concurrency group rather than just this run.
+          version="${RELEASE_TAG#v}"
+          probe=$(curl -sSL --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code} %{url_effective}' "https://community.chocolatey.org/api/v2/package/kargo" || true)
+          code=${probe%% *}
+          url=${probe#* }
+
+          current=""
+          conclusive=no
+          case $code in
+            200)
+              # A 200 that did not land on a nupkg tells us nothing about the
+              # current version, so it is no more conclusive than an error.
+              case $url in
+                *.nupkg)
+                  file=${url##*/}
+                  file=${file%.nupkg}
+                  current=${file#kargo.}
+                  conclusive=yes
+                  ;;
+              esac
+              ;;
+            404)
+              # Never published. A first publication, not a failed lookup, and
+              # the difference matters: one is safe to proceed on and the other
+              # is not.
+              conclusive=yes
+              ;;
+          esac
+
+          # A tag push is always the newest version, so an unreachable feed must
+          # not block it. A dispatch can name an older one, so there the lookup
+          # has to have actually succeeded.
+          if [ "$conclusive" != yes ] && [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "::warning title=Chocolatey not published::The feed answered ${code:-nothing} rather than a package, and a dispatch can name an older tag than it already serves. Re-run when it is reachable."
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+
+          if [ -n "$current" ] && [ "$current" != "$version" ]; then
+            oldest=$(printf '%s\n%s\n' "$current" "$version" | sort -V | head -1)
+            if [ "$oldest" = "$version" ]; then
+              echo "::warning title=Chocolatey not downgraded::kargo is at $current; refusing to replace it with the older $version."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: steps.ready.outputs.go == 'true'
+      - uses: actions/setup-node@v6
+        if: steps.ready.outputs.go == 'true'
+        with:
+          node-version: "24"
+
+      - name: Download the release checksums
+        if: steps.ready.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release download "$RELEASE_TAG" --pattern sha256sums.txt --dir release --repo "$GITHUB_REPOSITORY"
+
+      - name: Render the nuspec and the install script
+        if: steps.ready.outputs.go == 'true'
+        run: node scripts/render-packaging.mjs "${RELEASE_TAG#v}" release/sha256sums.txt rendered chocolatey
+
+      # Moderation reviews a first submission by hand, so expect the push to
+      # succeed and the package to sit pending until a human approves it.
+      - name: Pack and push
+        if: steps.ready.outputs.go == 'true'
+        env:
+          CHOCO_API_KEY: ${{ secrets.CHOCO_API_KEY }}
+        run: |
+          set -eu
+          cd rendered/chocolatey
+          choco pack kargo.nuspec
+          choco push "kargo.${RELEASE_TAG#v}.nupkg" --source https://push.chocolatey.org/ --api-key "$CHOCO_API_KEY"
+
+  # Republishes the same binaries through npm. One job rather than a step on
+  # `release` so a registry outage cannot un-publish the GitHub release, and so
+  # it can be re-run alone.
+  publish-npm:
+    name: Publish to npm
+    needs: release
+    # Serialized per dist-tag, for the same reason publish-snap is: the guard
+    # below reads what the tag points at and the publish loop then runs for
+    # several packages, so two overlapping runs targeting the same tag could
+    # both clear it and the later one move the tag backwards. The tag is
+    # derived from the release rather than read from the step, because a
+    # job-level key cannot see a step's output.
+    concurrency:
+      group: npm-${{ contains(inputs.tag || github.ref_name, '-') && 'next' || 'latest' }}
+      cancel-in-progress: false
+    if: ${{ always() && contains(fromJSON('["success","skipped"]'), needs.release.result) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Trusted publishing: npm mints a short-lived credential from this token
+      # and attaches provenance, so there is no NPM_TOKEN to rotate or leak.
+      id-token: write
+    steps:
+      # A trusted publisher is configured per package on npmjs.com, which needs
+      # the package to exist, so the first publish of each of the six is manual.
+      # Until that is done this would fail every release; skipping with a
+      # warning matches how release-plz.yml handles a missing token.
+      - name: Check that npm publishing is switched on
+        id: enabled
+        env:
+          NPM_PUBLISH: ${{ vars.NPM_PUBLISH }}
+        run: |
+          if [ "$NPM_PUBLISH" != "true" ]; then
+            echo "::warning title=npm publishing is off::Set the NPM_PUBLISH repository variable to true once the six packages have a trusted publisher. See packaging/npm/README.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.enabled.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v6
+        if: steps.enabled.outputs.ready == 'true'
+        with:
+          # Trusted publishing needs npm 11.5.1 or newer.
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+
+      # Deliberately the release assets rather than the build artifacts: npm has
+      # to ship the bytes a user downloading the release would get, and this is
+      # the only place that can tell the two apart.
+      - name: Download the published release
+        if: steps.enabled.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release download "$RELEASE_TAG" --dir release --repo "$GITHUB_REPOSITORY"
+
+      - name: Verify every archive against sha256sums.txt
+        if: steps.enabled.outputs.ready == 'true'
+        working-directory: release
+        run: sha256sum --check sha256sums.txt
+
+      - name: Stage each binary into its platform package
+        if: steps.enabled.outputs.ready == 'true'
+        run: |
+          set -eu
+          while IFS=: read -r target slug kind; do
+            dest="packaging/npm/platforms/$slug/bin"
+            mkdir -p "$dest"
+            if [ "$kind" = zip ]; then
+              unzip -j "release/kargo-$target.zip" kargo.exe -d "$dest"
+            else
+              tar xzf "release/kargo-$target.tar.gz" -C "$dest" kargo
+              chmod +x "$dest/kargo"
+            fi
+          done <<'TARGETS'
+          x86_64-apple-darwin:darwin-x64:tar
+          aarch64-apple-darwin:darwin-arm64:tar
+          x86_64-unknown-linux-gnu:linux-x64:tar
+          aarch64-unknown-linux-gnu:linux-arm64:tar
+          x86_64-pc-windows-msvc:win32-x64:zip
+          TARGETS
+
+      - name: Stamp the tag into all six manifests
+        if: steps.enabled.outputs.ready == 'true'
+        run: node scripts/stamp-npm-version.mjs "${RELEASE_TAG#v}"
+
+      # Platform packages first: the launcher pins them by exact version, so
+      # publishing it first would leave a window where it resolves to nothing.
+      #
+      # Each one is skipped when that exact name@version is already on the
+      # registry, because npm refuses to republish a version and a run that died
+      # after the third platform would otherwise need a whole new release to
+      # finish. Only a confirmed E404 counts as "not published": a network or
+      # auth failure must not read as absence and publish over nothing.
+      - name: Publish
+        if: steps.enabled.outputs.ready == 'true'
+        run: |
+          set -eu
+
+          version="${RELEASE_TAG#v}"
+
+          # Without this a prerelease tag would take over `latest` and become
+          # the default install for everyone.
+          case $version in
+            *-*) tag=next ;;
+            *) tag=latest ;;
+          esac
+
+          # A dispatch can name an older tag. Publishing a version that was never
+          # published is not a no-op there -- it would take the dist-tag with it
+          # and move fresh installs backwards. Already-published versions are
+          # skipped below, so only the never-published older case needs this.
+          # Only a confirmed 404 means the dist-tag is unset, the same rule the
+          # per-version check below follows. Swallowing every error would turn an
+          # auth or network failure into "no dist-tag" and publish straight past
+          # the guard -- the one thing it exists to prevent.
+          launcher=$(node -p "require('./packaging/npm/kargo/package.json').name")
+          if published=$(npm view "$launcher@$tag" version 2>&1); then
+            :
+          else
+            case $published in
+              *E404*) published="" ;;
+              *)
+                printf 'cannot establish what %s@%s points at:\n%s\n' \
+                  "$launcher" "$tag" "$published" >&2
+                exit 1
+                ;;
+            esac
+          fi
+
+          if [ -n "$published" ] && [ "$published" != "$version" ]; then
+            oldest=$(printf '%s\n%s\n' "$published" "$version" | sort -V | head -1)
+            if [ "$oldest" = "$version" ]; then
+              echo "::warning title=npm not downgraded::$launcher@$tag is $published; refusing to publish the older $version, which would take the $tag dist-tag with it."
+              exit 0
+            fi
+          fi
+
+          echo "publishing $version under the $tag dist-tag"
+
+          publish() {
+            directory=$1
+            name=$(node -p "require('./$directory/package.json').name")
+
+            if found=$(npm view "$name@$version" version 2>&1) && [ -n "$found" ]; then
+              echo "$name@$version is already published, skipping"
+              return 0
+            fi
+
+            case $found in
+              *E404*) ;;
+              *)
+                printf 'cannot establish whether %s@%s exists:\n%s\n' \
+                  "$name" "$version" "$found" >&2
+                return 1
+                ;;
+            esac
+
+            npm publish --access public --tag "$tag" "$directory"
+          }
+
+          for platform in packaging/npm/platforms/*/; do
+            publish "${platform%/}"
+          done
+          publish packaging/npm/kargo

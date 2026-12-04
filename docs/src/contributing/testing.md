@@ -2,9 +2,15 @@
 
 ```bash
 cargo test --workspace          # everything
-cargo test -p kargo-core        # one crate
-cargo test -p kargo-resolver nearest   # one test by name substring
+cargo test -p kargo-build-core        # one crate
+cargo test -p kargo-build-resolver nearest   # one test by name substring
 ```
+
+`-p` takes the **published** crate name, which carries a `build-` infix that the
+directory does not: `crates/kargo-core/` is published as `kargo-build-core`.
+Six of the plain names were taken on crates.io by an unrelated project, so the
+tree keeps its names and only the registry sees the longer ones. `cargo test`
+from inside the crate directory needs no `-p` at all.
 
 CI runs the workspace suite on Linux, macOS, and Windows. A test that assumes a
 path separator or a home directory layout will fail on one of them.
@@ -182,11 +188,11 @@ Each needs Maven Central, a Kotlin toolchain, and a JDK, so each is opt-in and
 `cargo test` skips them with a note:
 
 ```bash
-KARGO_E2E=1 cargo test -p kargo-cli --test e2e_sample_projects
-KARGO_E2E=1 cargo test -p kargo-cli --test e2e_annotation_processing
-KARGO_E2E=1 cargo test -p kargo-cli --test e2e_reporting_commands
-KARGO_E2E=1 cargo test -p kargo-cli --test e2e_android
-KARGO_E2E=1 cargo test -p kargo-cli --test e2e_templates
+KARGO_E2E=1 cargo test -p kargo-build-cli --test e2e_sample_projects
+KARGO_E2E=1 cargo test -p kargo-build-cli --test e2e_annotation_processing
+KARGO_E2E=1 cargo test -p kargo-build-cli --test e2e_reporting_commands
+KARGO_E2E=1 cargo test -p kargo-build-cli --test e2e_android
+KARGO_E2E=1 cargo test -p kargo-build-cli --test e2e_templates
 ```
 
 `e2e_android` also needs an installed Android platform, two for the

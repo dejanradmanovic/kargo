@@ -91,7 +91,7 @@ Last reviewed against the source tree at version **0.2.0**.
 | [Apple SDK discovery](guide/toolchains.md#apple-sdks) | 🟢 | Via `xcrun`. |
 | Android SDK installation | 🟢 | `kargo toolchain install --android [level]`. |
 | [Kotlin compile daemon](guide/toolchains.md#the-kotlin-compile-daemon) | 🟢 | Reused across builds; `kargo cache stop-daemon` stops it. |
-| [`kargo self update`](reference/commands.md#kargo-self) | 🟢 | |
+| [`kargo self update`](reference/commands.md#kargo-self) | 🟢 | Refuses on an npm, Homebrew, Scoop, Chocolatey, winget or Snap install, naming that channel's upgrade instead; `--force` overrides. |
 
 ## Distribution
 

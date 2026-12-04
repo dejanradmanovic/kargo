@@ -1,0 +1,77 @@
+name: kargo
+title: Kargo
+summary: A fast, modern build and dependency management tool for Kotlin
+description: |
+  Kargo replaces Gradle's complexity with a single declarative Kargo.toml
+  manifest while staying compatible with the Maven ecosystem. It drives the
+  Kotlin compilers directly, and downloads and pins the Kotlin toolchain and a
+  JDK per project.
+
+  Documentation: https://kargo.build/
+
+version: "{{version}}"
+license: MIT OR Apache-2.0
+website: https://kargo.build
+source-code: https://github.com/kargobuild/kargo
+issues: https://github.com/kargobuild/kargo/issues
+
+base: core24
+grade: stable
+
+# Classic, for the same reasons the go, node, rustup and flutter snaps are:
+#
+#   * Kargo keeps its toolchains and build cache in ~/.kargo, and the `home`
+#     interface does not reach hidden directories in $HOME.
+#   * It executes compilers it downloaded itself -- kotlinc, a JDK, KSP -- which
+#     is not something a confined snap can do.
+#   * It builds whatever project directory it is pointed at, anywhere on disk.
+#
+# Classic needs manual approval from the Snap Store review team before it can be
+# released; see packaging/README.md.
+confinement: classic
+
+platforms:
+  amd64:
+  arm64:
+
+apps:
+  kargo:
+    command: bin/kargo
+
+parts:
+  kargo:
+    plugin: nil
+    # A classic snap gets no runtime of its own, so an unpatched binary resolves
+    # glibc from the host and fails wherever that is older than the builder's.
+    # patchelf points the interpreter and rpath at core24 inside the snap, which
+    # is what basing on core24 is for. Needs snapcraft 7.3+, which core24 already
+    # implies.
+    build-attributes:
+      - enable-patchelf
+    build-packages:
+      - ca-certificates
+      - curl
+    # The published release archive rather than a build from source, so the snap
+    # ships the same bytes as every other channel, verified against the same
+    # sha256sums.txt before it is unpacked.
+    override-build: |
+      set -eu
+      case "$CRAFT_ARCH_BUILD_FOR" in
+        amd64)
+          asset=kargo-x86_64-unknown-linux-gnu.tar.gz
+          sum={{sha256:kargo-x86_64-unknown-linux-gnu.tar.gz}}
+          ;;
+        arm64)
+          asset=kargo-aarch64-unknown-linux-gnu.tar.gz
+          sum={{sha256:kargo-aarch64-unknown-linux-gnu.tar.gz}}
+          ;;
+        *)
+          echo "no Kargo release archive for $CRAFT_ARCH_BUILD_FOR" >&2
+          exit 1
+          ;;
+      esac
+
+      curl -fsSLO "https://github.com/kargobuild/kargo/releases/download/v{{version}}/$asset"
+      echo "$sum  $asset" | sha256sum --check
+      tar xzf "$asset" kargo
+      install -Dm755 kargo "$CRAFT_PART_INSTALL/bin/kargo"

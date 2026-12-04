@@ -1,11 +1,15 @@
 [package]
-name = "kargo-cli"
+name = "kargo-build-cli"
 description = "Kargo CLI binary: command-line interface for the Kargo Kotlin build tool"
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [lints]
 workspace = true

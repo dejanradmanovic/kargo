@@ -1,0 +1,18 @@
+pkgbase = kargo-bin
+	pkgdesc = A fast, modern build and dependency management tool for Kotlin
+	pkgver = {{version}}
+	pkgrel = 1
+	url = https://kargo.build
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	license = Apache-2.0
+	provides = kargo
+	conflicts = kargo
+	options = !strip
+	source_x86_64 = kargo-{{version}}-x86_64.tar.gz::https://github.com/kargobuild/kargo/releases/download/v{{version}}/kargo-x86_64-unknown-linux-gnu.tar.gz
+	sha256sums_x86_64 = {{sha256:kargo-x86_64-unknown-linux-gnu.tar.gz}}
+	source_aarch64 = kargo-{{version}}-aarch64.tar.gz::https://github.com/kargobuild/kargo/releases/download/v{{version}}/kargo-aarch64-unknown-linux-gnu.tar.gz
+	sha256sums_aarch64 = {{sha256:kargo-aarch64-unknown-linux-gnu.tar.gz}}
+
+pkgname = kargo-bin

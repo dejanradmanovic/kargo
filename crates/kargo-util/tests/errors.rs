@@ -1,6 +1,6 @@
 //! `KargoError` display text, and the exit code each variant maps to.
 
-use kargo_util::errors::{KargoError, EXIT_NETWORK};
+use kargo_util::errors::{KargoError, EXIT_NETWORK, EXIT_USAGE};
 
 #[test]
 fn io_error_display() {
@@ -81,5 +81,40 @@ fn self_update_integrity_exits_with_the_network_code() {
         err.exit_code(),
         EXIT_NETWORK,
         "exit codes are a documented interface; an unverifiable download is a          repository failure, as a checksum mismatch already is"
+    );
+}
+
+#[test]
+fn managed_install_names_the_manager_and_the_command() {
+    let err = KargoError::ManagedInstall {
+        manager: "Homebrew".to_string(),
+        update: "brew upgrade kargo".to_string(),
+    };
+
+    assert_eq!(
+        err.to_string(),
+        "Kargo was installed with Homebrew, which manages this binary"
+    );
+    let help = miette::Diagnostic::help(&err)
+        .map(|help| help.to_string())
+        .unwrap_or_default();
+    assert!(
+        help.contains("brew upgrade kargo") && help.contains("--force"),
+        "a refusal has to name the command that works and the way past it: {help}"
+    );
+}
+
+#[test]
+fn managed_install_exits_with_the_usage_code() {
+    let err = KargoError::ManagedInstall {
+        manager: "npm".to_string(),
+        update: "npm i -g @kargobuild/kargo@latest".to_string(),
+    };
+
+    assert_eq!(
+        err.exit_code(),
+        EXIT_USAGE,
+        "exit codes are a documented interface; nothing is wrong with the machine, \
+         the command itself is the wrong one to run here"
     );
 }

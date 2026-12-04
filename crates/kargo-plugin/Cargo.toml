@@ -1,11 +1,19 @@
 [package]
-name = "kargo-plugin"
+name = "kargo-build-plugin"
 description = "Plugin system: subcommand discovery, Rhai embedded scripting, WASM extensions (future), hook dispatch"
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+name = "kargo_plugin"
+path = "src/lib.rs"
 
 [lints]
 workspace = true

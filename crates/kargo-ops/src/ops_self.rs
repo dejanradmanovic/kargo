@@ -9,9 +9,11 @@ use kargo_core::config;
 use kargo_toolchain::install;
 use kargo_toolchain::sdk;
 use kargo_toolchain::version::KotlinVersion;
+use kargo_util::errors::KargoError;
 use kargo_util::fs::dir_size;
 use kargo_util::ui;
 
+use crate::install_channel;
 use crate::ops_completions;
 use crate::ops_self_update::{self, UpdateCheck};
 
@@ -145,7 +147,7 @@ pub fn cmd_clean() -> Result<()> {
             continue;
         }
         let size = dir_size(&dir);
-        fs::remove_dir_all(&dir).map_err(kargo_util::errors::KargoError::Io)?;
+        fs::remove_dir_all(&dir).map_err(KargoError::Io)?;
         ui::status("Removed", &format!("{label} ({})", format_bytes(size)));
         total_freed += size;
     }
@@ -163,9 +165,18 @@ pub fn cmd_clean() -> Result<()> {
 ///
 /// # Errors
 ///
-/// Whatever the release lookup and, when installing, the download,
-/// verification and binary replacement report.
-pub async fn cmd_update(pkg_version: &str, check_only: bool) -> Result<()> {
+/// `KargoError::ManagedInstall` when a package manager owns the binary and
+/// `force` is not set, and otherwise whatever the release lookup and, when
+/// installing, the download, verification and binary replacement report.
+pub async fn cmd_update(pkg_version: &str, check_only: bool, force: bool) -> Result<()> {
+    let owner = install_channel::owner();
+
+    // Ahead of the release lookup: whether this binary may be replaced does not
+    // depend on what is published.
+    if let Some(refusal) = refusal(owner, check_only, force) {
+        return Err(refusal.into());
+    }
+
     ui::status_info("Current", &format!("Kargo {pkg_version}"));
     ui::status("Checking", "for updates");
 
@@ -177,7 +188,8 @@ pub async fn cmd_update(pkg_version: &str, check_only: bool) -> Result<()> {
             ui::status_info("Available", &format!("{} -> {}", info.current, info.latest));
 
             if check_only {
-                ui::note("run `kargo self update` to install");
+                let command = owner.map_or("kargo self update", |owner| owner.update);
+                ui::note(&format!("run `{command}` to install"));
                 return Ok(());
             }
 
@@ -189,6 +201,17 @@ pub async fn cmd_update(pkg_version: &str, check_only: bool) -> Result<()> {
     }
 
     Ok(())
+}
+
+// `--check` installs nothing and `--force` is the override, so a plain
+// `self update` is the only one a package manager's binary refuses.
+fn refusal(owner: Option<&install_channel::Owner>, check_only: bool, force: bool) -> Option<KargoError> {
+    let owner = owner.filter(|_| !check_only && !force)?;
+
+    Some(KargoError::ManagedInstall {
+        manager: owner.name.to_string(),
+        update: owner.update.to_string(),
+    })
 }
 
 // The binary that just replaced this process is the one asked for the scripts: a
@@ -220,6 +243,52 @@ fn format_bytes(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NPM: install_channel::Owner = install_channel::Owner {
+        name: "npm",
+        update: "npm i -g @kargobuild/kargo@latest",
+    };
+
+    #[test]
+    fn a_managed_binary_is_refused_and_told_what_to_run() {
+        use miette::Diagnostic;
+
+        let refusal = refusal(Some(&NPM), false, false).expect("npm manages the binary it installed");
+        let help = refusal.help().map(|help| help.to_string()).unwrap_or_default();
+
+        assert!(
+            refusal.to_string().contains("npm"),
+            "the message has to name the manager, or the refusal reads as arbitrary: {refusal}"
+        );
+        assert!(
+            help.contains(NPM.update) && help.contains("--force"),
+            "the help owes both the command that works and the way past it: {help}"
+        );
+    }
+
+    #[test]
+    fn checking_for_an_update_is_never_refused() {
+        assert!(
+            refusal(Some(&NPM), true, false).is_none(),
+            "`--check` installs nothing, so there is nothing to refuse"
+        );
+    }
+
+    #[test]
+    fn force_is_the_way_past_the_refusal() {
+        assert!(
+            refusal(Some(&NPM), false, true).is_none(),
+            "`--force` is the override for someone who knows what they are replacing"
+        );
+    }
+
+    #[test]
+    fn a_binary_nobody_manages_is_not_refused() {
+        assert!(
+            refusal(None, false, false).is_none(),
+            "self update is the documented way to update a hand-placed binary"
+        );
+    }
 
     #[test]
     fn the_config_line_says_whether_the_file_is_there_yet() {

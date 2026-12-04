@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: KargoBuild.Kargo
+PackageVersion: {{version}}
+# The release publishes a zip holding a single kargo.exe, so winget treats it as
+# a portable nested in an archive rather than running an installer.
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+- RelativeFilePath: kargo.exe
+  PortableCommandAlias: kargo
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/kargobuild/kargo/releases/download/v{{version}}/kargo-x86_64-pc-windows-msvc.zip
+  InstallerSha256: {{sha256upper:kargo-x86_64-pc-windows-msvc.zip}}
+ManifestType: installer
+ManifestVersion: 1.6.0

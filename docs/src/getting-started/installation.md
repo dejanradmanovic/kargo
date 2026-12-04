@@ -90,6 +90,112 @@ Confirm it works:
 kargo --version
 ```
 
+## Install with a package manager
+
+```bash
+brew install kargobuild/tap/kargo      # macOS and Linux
+```
+
+```powershell
+scoop bucket add kargobuild https://github.com/kargobuild/scoop-bucket
+scoop install kargo
+
+winget install KargoBuild.Kargo        # or this
+choco install kargo                    # or this
+```
+
+```bash
+sudo snap install kargo --classic      # Ubuntu and other snap distros
+paru -S kargo-bin                      # Arch, or any AUR helper
+```
+
+`--classic` is required and not a shortcut: Kargo keeps its toolchains in
+`~/.kargo`, which a confined snap cannot reach because the `home` interface does
+not cover hidden directories, and it executes compilers it downloaded itself.
+The `go`, `node`, `rustup` and `flutter` snaps are classic for the same reasons.
+
+Every one of them carries the SHA-256 of the archive it fetches, taken from the
+release's own `sha256sums.txt`, so the download is verified without you doing it
+by hand. Afterwards `brew upgrade kargo`, `scoop update kargo`,
+`winget upgrade KargoBuild.Kargo`, `choco upgrade kargo`,
+`sudo snap refresh kargo` and your AUR helper's upgrade all work as normal.
+
+| Channel | Published by | Lag behind a release |
+|---|---|---|
+| Homebrew tap | us, automatically | minutes |
+| Scoop bucket | us, automatically | minutes |
+| AUR `kargo-bin` | us, automatically | minutes |
+| Snap | us, automatically | minutes |
+| Chocolatey | us, but through moderation | hours to days |
+| winget | us, but through review | hours to days |
+
+All six are ours — none is a third party repackaging Kargo. winget is the only
+two with a queue in front of them: winget manifests go through a pull request
+into `microsoft/winget-pkgs`, and a Chocolatey push sits pending until a
+moderator approves it, so both can lag a release. The other four do not.
+
+Two names are qualified rather than plain, both because `kargo` was taken by
+[Akuity's GitOps promoter](https://kargo.io/):
+
+- `brew install kargo` installs theirs, so ours is reached through the tap.
+- The AUR package is `kargo-bin`, since their CLI holds `kargo-cli-bin` there.
+  It `provides` and `conflicts` with `kargo`, so a source package can replace it
+  cleanly later.
+
+Prereleases reach one channel only. Snap has real channels, so an `-rc` tag goes
+to `beta` — `sudo snap install kargo --classic --beta`. A tap holds one formula and a
+bucket one manifest, with nowhere to put a candidate beside the stable release,
+so an `-rc` leaves Homebrew, Scoop, winget, Chocolatey and the AUR on the last stable
+version. Otherwise the [release
+page](https://github.com/kargobuild/kargo/releases) is how you get one.
+
+
+## Install with npm
+
+For a project that already has Node in its toolchain, or a CI image that has npm
+and little else:
+
+```bash
+npm i -g @kargobuild/kargo
+kargo --version
+```
+
+Or without installing anything globally:
+
+```bash
+npx @kargobuild/kargo new hello
+```
+
+`@kargobuild/kargo` carries no binary of its own. It declares one
+`optionalDependencies` entry per platform, each tagged with `os` and `cpu`, so
+npm installs the one that matches the host and skips the other four:
+
+| Host | Package |
+|---|---|
+| Linux, x86-64 | `@kargobuild/kargo-linux-x64` |
+| Linux, ARM64 | `@kargobuild/kargo-linux-arm64` |
+| macOS, Apple silicon | `@kargobuild/kargo-darwin-arm64` |
+| macOS, Intel | `@kargobuild/kargo-darwin-x64` |
+| Windows, x86-64 | `@kargobuild/kargo-win32-x64` |
+
+Any client that honours `os` and `cpu` resolves it the same way, pnpm and Yarn
+included.
+
+Two things to know before choosing this path over the archive above:
+
+- **`kargo` starts through Node.** What lands on your `PATH` is a launcher that
+  execs the native binary, costing tens of milliseconds per invocation that the
+  prebuilt archive does not. For a command you run all day, prefer the binary.
+- **`--omit=optional` and `--no-optional` break it.** Either flag skips the
+  platform package, and `kargo` then exits reporting exactly that. Install
+  without them.
+
+musl systems, Alpine included, are not covered: the Linux packages declare
+`"libc": ["glibc"]`, so npm skips them there and the launcher has nothing to
+run. Use [Install from source](#install-from-source).
+
+To pin a version rather than take the newest, `npm i -g @kargobuild/kargo@0.7.0`.
+
 ## Install from source
 
 For a platform with no published binary, or to run an unreleased `main`. This path
@@ -161,6 +267,28 @@ release. From a source checkout:
 git pull && cargo install --path crates/kargo-cli --force
 ```
 
+Installed through a package manager? Use its own upgrade — `brew upgrade kargo`,
+`scoop update kargo`, `winget upgrade KargoBuild.Kargo`, `choco upgrade kargo`,
+`sudo snap refresh kargo`, `npm i -g @kargobuild/kargo@latest`, or your AUR
+helper. `self update` would replace a file the package manager believes it owns:
+its metadata would go on reporting the version it installed, and with npm the
+next `npm install` reverts the binary.
+
+So `self update` refuses there, naming that channel's own upgrade command, and
+exits 2. It recognises each channel's install directory from the path it is
+running from — npm's platform package included, and a Scoop or Chocolatey root
+you have moved with `SCOOP`, `SCOOP_GLOBAL` or `ChocolateyInstall` — and the npm
+launcher also sets
+[`KARGO_INSTALLED_BY`](../reference/environment-variables.md#variables-kargo-reads)
+for the trees where that package is not what it resolved. `--check` is never
+refused, since it installs nothing, and `kargo self update --force` replaces the
+binary anyway for when that is what you want.
+
+The AUR package is the one channel this cannot see: it installs to `/usr/bin`,
+where a binary you placed yourself is indistinguishable from one pacman placed,
+so `self update` proceeds and leaves the package database describing a version
+that is no longer there.
+
 ## Uninstalling
 
 Remove the binary, then the one directory Kargo writes to:
@@ -171,6 +299,12 @@ rm -rf ~/.kargo
 ```
 
 Installed from source instead? `cargo uninstall kargo-cli` removes the binary.
+Through a package manager, use its own: `brew uninstall kargo`,
+`scoop uninstall kargo`, `winget uninstall KargoBuild.Kargo`,
+`choco uninstall kargo`,
+`sudo snap remove kargo`, or `pacman -R kargo-bin`.
+Through npm, `npm rm -g @kargobuild/kargo` removes it and the platform package
+with it. Either way, `~/.kargo` is left behind and is yours to delete.
 
 ## Platform notes
 

@@ -1,0 +1,53 @@
+class Kargo < Formula
+  desc "Fast, modern build and dependency management tool for Kotlin"
+  homepage "https://kargo.build"
+  version "{{version}}"
+  license any_of: ["MIT", "Apache-2.0"]
+
+  # Prebuilt binaries rather than a build from source: the formula would
+  # otherwise need Rust, and the release already publishes what this installs.
+  on_macos do
+    on_arm do
+      url "https://github.com/kargobuild/kargo/releases/download/v{{version}}/kargo-aarch64-apple-darwin.tar.gz"
+      sha256 "{{sha256:kargo-aarch64-apple-darwin.tar.gz}}"
+    end
+    on_intel do
+      url "https://github.com/kargobuild/kargo/releases/download/v{{version}}/kargo-x86_64-apple-darwin.tar.gz"
+      sha256 "{{sha256:kargo-x86_64-apple-darwin.tar.gz}}"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "https://github.com/kargobuild/kargo/releases/download/v{{version}}/kargo-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "{{sha256:kargo-aarch64-unknown-linux-gnu.tar.gz}}"
+    end
+    on_intel do
+      url "https://github.com/kargobuild/kargo/releases/download/v{{version}}/kargo-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "{{sha256:kargo-x86_64-unknown-linux-gnu.tar.gz}}"
+    end
+  end
+
+  def install
+    bin.install "kargo"
+    generate_completions_from_executable(bin/"kargo", "completions")
+  end
+
+  def caveats
+    <<~EOS
+      Kargo downloads and pins the Kotlin compiler and a JDK per project, under
+      ~/.kargo. Nothing else to install.
+
+      Toolchains and the build cache live outside the prefix, so `brew uninstall`
+      leaves them behind. Remove them with:
+        rm -rf ~/.kargo
+    EOS
+  end
+
+  # Deliberately only --version. `kargo new` would be a better test, but any
+  # command that can reach for a toolchain may download a JDK, and Homebrew runs
+  # this sandboxed and offline.
+  test do
+    assert_match version.to_s, shell_output("#{bin}/kargo --version")
+  end
+end

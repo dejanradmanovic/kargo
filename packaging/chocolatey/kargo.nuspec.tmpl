@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>kargo</id>
+    <version>{{version}}</version>
+    <title>Kargo</title>
+    <authors>The Kargo contributors</authors>
+    <owners>kargobuild</owners>
+    <projectUrl>https://kargo.build</projectUrl>
+    <!-- jsDelivr pinned to the release tag, not raw.githubusercontent or a
+         branch: CPMR0076 rejects the first, the icon guidelines ask the second. -->
+    <iconUrl>https://cdn.jsdelivr.net/gh/kargobuild/kargo@v{{version}}/docs/src/assets/kargo-mark.svg</iconUrl>
+    <projectSourceUrl>https://github.com/kargobuild/kargo</projectSourceUrl>
+    <!-- Moderation asks where the packaging itself lives, separately from the
+         project, so a reviewer can read what the install script does. -->
+    <packageSourceUrl>https://github.com/kargobuild/kargo/tree/main/packaging/chocolatey</packageSourceUrl>
+    <docsUrl>https://kargo.build/</docsUrl>
+    <bugTrackerUrl>https://github.com/kargobuild/kargo/issues</bugTrackerUrl>
+    <licenseUrl>https://github.com/kargobuild/kargo/blob/main/LICENSE-APACHE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <releaseNotes>https://github.com/kargobuild/kargo/releases/tag/v{{version}}</releaseNotes>
+    <summary>A fast, modern build and dependency management tool for Kotlin</summary>
+    <description>
+Kargo replaces Gradle's complexity with a single declarative `Kargo.toml`
+manifest while staying compatible with the Maven ecosystem. It drives the
+Kotlin compilers directly, and downloads and pins the Kotlin toolchain and a
+JDK per project.
+
+Documentation: https://kargo.build/
+    </description>
+    <tags>kargo kotlin build-tool maven kmp package-manager gradle-alternative cli</tags>
+  </metadata>
+  <files>
+    <file src="tools/**" target="tools" />
+  </files>
+</package>

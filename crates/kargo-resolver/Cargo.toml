@@ -1,11 +1,19 @@
 [package]
-name = "kargo-resolver"
+name = "kargo-build-resolver"
 description = "Dependency resolution engine: Maven-compatible nearest-wins algorithm, transitive deps, scope propagation, lockfile management"
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+name = "kargo_resolver"
+path = "src/lib.rs"
 
 [lints]
 workspace = true

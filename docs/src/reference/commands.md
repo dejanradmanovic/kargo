@@ -374,7 +374,7 @@ See [The Build Cache](../guide/build-cache.md).
 > 🟢 Implemented.
 
 ```bash
-kargo self update [--check]
+kargo self update [--check] [--force]
 kargo self info
 kargo self clean
 ```
@@ -386,6 +386,13 @@ toolchains and stale cache entries.
 download against the release's published checksums. If it cannot verify the
 download it installs nothing and leaves the current binary in place.
 `--check` only reports whether a newer version exists.
+
+`update` refuses when a package manager owns the binary — npm, Homebrew, Scoop,
+Chocolatey, winget or Snap — because replacing the file leaves that manager
+reporting a version it did not install, and with npm the next `npm install`
+reverts it. The refusal names the channel's own upgrade command and exits 2.
+`--check` is never refused, since it installs nothing; `--force` replaces the
+binary anyway. See [Updating](../getting-started/installation.md#updating).
 
 Once the new binary is in place, `update` regenerates every completion script
 installed with [`kargo completions --install`](#kargo-completions), so they

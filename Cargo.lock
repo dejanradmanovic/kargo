@@ -1187,17 +1187,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-cli"
-version = "0.7.0"
+name = "kargo-build-cli"
+version = "0.8.0"
 dependencies = [
  "assert_cmd",
  "clap",
  "clap_complete",
  "console 0.16.6",
  "dialoguer",
- "kargo-core",
- "kargo-ops",
- "kargo-util",
+ "kargo-build-core",
+ "kargo-build-ops",
+ "kargo-build-util",
  "miette",
  "notify",
  "predicates",
@@ -1210,13 +1210,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-compiler"
-version = "0.7.0"
+name = "kargo-build-compiler"
+version = "0.8.0"
 dependencies = [
- "kargo-core",
- "kargo-maven",
- "kargo-toolchain",
- "kargo-util",
+ "kargo-build-core",
+ "kargo-build-maven",
+ "kargo-build-toolchain",
+ "kargo-build-util",
  "miette",
  "petgraph",
  "reqwest",
@@ -1232,10 +1232,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-core"
-version = "0.7.0"
+name = "kargo-build-core"
+version = "0.8.0"
 dependencies = [
- "kargo-util",
+ "kargo-build-util",
  "miette",
  "semver",
  "serde",
@@ -1246,16 +1246,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-lint"
-version = "0.7.0"
+name = "kargo-build-lint"
+version = "0.8.0"
 
 [[package]]
-name = "kargo-maven"
-version = "0.7.0"
+name = "kargo-build-maven"
+version = "0.8.0"
 dependencies = [
  "indicatif",
- "kargo-core",
- "kargo-util",
+ "kargo-build-core",
+ "kargo-build-util",
  "md-5",
  "miette",
  "quick-xml",
@@ -1274,17 +1274,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-ops"
-version = "0.7.0"
+name = "kargo-build-ops"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "indicatif",
- "kargo-compiler",
- "kargo-core",
- "kargo-maven",
- "kargo-resolver",
- "kargo-toolchain",
- "kargo-util",
+ "kargo-build-compiler",
+ "kargo-build-core",
+ "kargo-build-maven",
+ "kargo-build-resolver",
+ "kargo-build-toolchain",
+ "kargo-build-util",
  "miette",
  "reqwest",
  "semver",
@@ -1301,16 +1301,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-plugin"
-version = "0.7.0"
+name = "kargo-build-plugin"
+version = "0.8.0"
 
 [[package]]
-name = "kargo-resolver"
-version = "0.7.0"
+name = "kargo-build-resolver"
+version = "0.8.0"
 dependencies = [
- "kargo-core",
- "kargo-maven",
- "kargo-util",
+ "kargo-build-core",
+ "kargo-build-maven",
+ "kargo-build-util",
  "miette",
  "petgraph",
  "reqwest",
@@ -1325,14 +1325,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-toolchain"
-version = "0.7.0"
+name = "kargo-build-toolchain"
+version = "0.8.0"
 dependencies = [
  "console 0.16.6",
  "dialoguer",
  "futures-util",
  "indicatif",
- "kargo-util",
+ "kargo-build-util",
  "miette",
  "reqwest",
  "semver",
@@ -1349,8 +1349,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-util"
-version = "0.7.0"
+name = "kargo-build-util"
+version = "0.8.0"
 dependencies = [
  "console 0.16.6",
  "indicatif",
@@ -1439,7 +1439,7 @@ version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ef1d73c59a56771343712b22ea5615092c612c16ba291c0979e3105dfeec4890"
 dependencies = [
- "sha2 0.11.2",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -1698,9 +1698,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkg-config"
@@ -2172,9 +2172,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.2"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b0e5c7d67bc53f435386b2130fdc900488c5703770f6d8a4633060e34288a27"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",

@@ -159,8 +159,8 @@ until it is chosen, the file stays absent.
 ## Development tips
 
 ```bash
-cargo test -p kargo-core              # one crate
-cargo test -p kargo-resolver resolve  # one test by name
+cargo test -p kargo-build-core              # one crate
+cargo test -p kargo-build-resolver resolve  # one test by name
 RUST_LOG=debug cargo run -- build     # internal tracing output
 cargo build --release                 # target/release/kargo
 cargo run -- --help
