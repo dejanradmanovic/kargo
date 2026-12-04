@@ -36,6 +36,11 @@ source set is the target name in camelCase plus `Main` or `Test`.
 
 ## expect and actual
 
+> **Status:** 🔴 Does not build yet. `kargo build` compiles each source set
+> separately, and the Kotlin compiler rejects an `expect` declaration unless
+> the matching `actual` is in the same compilation. Common code that does not
+> use `expect`/`actual` is unaffected, and `kargo check` accepts both.
+
 Declare the shape in common code, implement it per platform:
 
 ```kotlin

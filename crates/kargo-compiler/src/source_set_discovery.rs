@@ -32,6 +32,29 @@ pub struct DiscoveredSources {
     pub(crate) grouped: BTreeMap<String, Vec<String>>,
 }
 
+/// One source set's contents: what a compiler is handed for it, and the
+/// resource roots it owns.
+#[derive(Debug, Clone)]
+pub struct Files {
+    /// The set's name, which the unit compiled from it is named for.
+    pub set: String,
+    /// Its Kotlin and Java files.
+    pub kotlin: Vec<PathBuf>,
+    /// Its resource roots.
+    pub resources: Vec<PathBuf>,
+}
+
+fn files_of(chain: &[&SourceSet]) -> Vec<Files> {
+    chain
+        .iter()
+        .map(|set| Files {
+            set: set.name.clone(),
+            kotlin: collect_kotlin_files(&set.kotlin_dirs),
+            resources: set.resource_dirs.clone(),
+        })
+        .collect()
+}
+
 impl DiscoveredSources {
     /// The main source sets `target` compiles, from `commonMain` down to the
     /// target's own set.
@@ -47,6 +70,53 @@ impl DiscoveredSources {
     /// The test source sets `target` compiles, in the same order.
     pub fn test_chain(&self, target: KotlinTarget) -> Vec<&SourceSet> {
         self.chain(&self.test_sources, target, "Test")
+    }
+
+    /// Each main source set `target` compiles, with what it holds.
+    pub fn main_files(&self, target: KotlinTarget) -> Vec<Files> {
+        files_of(&self.main_chain(target))
+    }
+
+    /// Each test source set `target` compiles, with what it holds.
+    pub fn test_files(&self, target: KotlinTarget) -> Vec<Files> {
+        files_of(&self.test_chain(target))
+    }
+
+    /// The main source sets a test source set compiles against, in chain
+    /// order.
+    ///
+    /// A test set's `depends_on` names its parent test set and its own main
+    /// set, so walking it reaches exactly the main sets that test is allowed
+    /// to see. Which is the point of asking: a unit whose classpath named
+    /// every main set would have one platform's sources in another platform's
+    /// test fingerprint.
+    pub fn main_chain_of_test(&self, test_set: &str, target: KotlinTarget) -> Vec<&SourceSet> {
+        let reached = self.reachable_from(test_set);
+        self.main_chain(target)
+            .into_iter()
+            .filter(|set| reached.contains(&set.name))
+            .collect()
+    }
+
+    // Both lists, because a test set's chain alternates between them.
+    fn reachable_from(&self, start: &str) -> HashSet<String> {
+        let mut queue = vec![start.to_string()];
+        let mut seen = HashSet::new();
+
+        while let Some(name) = queue.pop() {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            if let Some(set) = self
+                .main_sources
+                .iter()
+                .chain(&self.test_sources)
+                .find(|s| s.name == name)
+            {
+                queue.extend(set.depends_on.iter().cloned());
+            }
+        }
+        seen
     }
 
     // The Maven layout's one set is named `main` or `test` and serves whichever
