@@ -1,11 +1,19 @@
 [package]
-name = "kargo-core"
+name = "kargo-build-core"
 description = "Core data types for Kargo: manifest parsing, packages, workspaces, targets, source sets, dependencies, profiles, flavors, variants, lockfiles"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+name = "kargo_core"
+path = "src/lib.rs"
 
 [lints]
 workspace = true

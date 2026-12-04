@@ -1,11 +1,19 @@
 [package]
-name = "kargo-lint"
+name = "kargo-build-lint"
 description = "Lint engine and code formatter for Kotlin: tree-sitter parsing, built-in rules, auto-fix, SARIF output"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+name = "kargo_lint"
+path = "src/lib.rs"
 
 [lints]
 workspace = true

@@ -126,6 +126,35 @@ in both jobs:
 The same limitation applies to CI on the release pull request: opened with the
 default token, no checks run on it.
 
+## crates.io
+
+The ten crates publish as **`kargo-build-*`**, not `kargo-*`. Six of the plain
+names were taken on crates.io by an unrelated project before this one was
+published, and cargo refuses to publish a crate whose dependencies are not on
+the registry, so the whole set had to move together.
+
+Only the published name changed. Directories, the dependency keys in
+`[workspace.dependencies]`, every `use kargo_core::` and the `kargo` binary are
+all untouched — a package's registry name, its directory and the crate name Rust
+sees are three separate things. Each crate pins its own with
+`[lib] name = "kargo_core"`, which is also what keeps that crate's own
+`tests/` compiling.
+
+The one place it shows is `cargo`'s `-p`, which takes the published name:
+`cargo test -p kargo-build-core`, not `-p kargo-core`.
+
+Publishing is the `publish-crates` job in `release.yml`, beside the other four
+channels, rather than release-plz's own `publish`. release-plz publishes *before*
+it pushes the tag, so a missing or expired registry token would cost the whole
+release — no tag, and therefore no binaries — instead of one channel.
+
+The job needs a **`CARGO_REGISTRY_TOKEN`** secret and skips with a warning
+without one. It walks the crates in dependency order, because cargo rejects a
+crate whose dependencies are not yet on the registry, and skips any version
+already published so a run that died halfway can be re-run. A version missed
+entirely is recoverable: crates.io accepts versions out of order, so a later
+release still publishes.
+
 ## Releasing by hand
 
 Pushing a `v*` tag still builds and publishes everything — that path never

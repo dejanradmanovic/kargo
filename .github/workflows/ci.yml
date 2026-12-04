@@ -104,7 +104,7 @@ jobs:
             kargo-e2e-${{ runner.os }}-
       - name: Warm the sample dependency caches
         run: |
-          cargo build -p kargo-cli
+          cargo build -p kargo-build-cli
           for sample in tests/projects/*/; do
             (cd "$sample" && "$GITHUB_WORKSPACE/target/debug/kargo" fetch)
           done
@@ -113,23 +113,23 @@ jobs:
       - name: Sample project builds
         env:
           KARGO_E2E: 1
-        run: cargo test -p kargo-cli --test e2e_sample_projects -- --test-threads=1
+        run: cargo test -p kargo-build-cli --test e2e_sample_projects -- --test-threads=1
       - name: Annotation processing
         env:
           KARGO_E2E: 1
-        run: cargo test -p kargo-cli --test e2e_annotation_processing -- --test-threads=1
+        run: cargo test -p kargo-build-cli --test e2e_annotation_processing -- --test-threads=1
       - name: Reporting commands
         env:
           KARGO_E2E: 1
-        run: cargo test -p kargo-cli --test e2e_reporting_commands -- --test-threads=1
+        run: cargo test -p kargo-build-cli --test e2e_reporting_commands -- --test-threads=1
       - name: Android template build
         env:
           KARGO_E2E: 1
-        run: cargo test -p kargo-cli --test e2e_android -- --test-threads=1
+        run: cargo test -p kargo-build-cli --test e2e_android -- --test-threads=1
       - name: Service template builds
         env:
           KARGO_E2E: 1
-        run: cargo test -p kargo-cli --test e2e_templates -- --test-threads=1
+        run: cargo test -p kargo-build-cli --test e2e_templates -- --test-threads=1
 
   fmt:
     name: Format
@@ -184,7 +184,7 @@ jobs:
           restore-keys: kargo-e2e-${{ runner.os }}-
       - name: Warm the sample dependency caches
         run: |
-          cargo build -p kargo-cli
+          cargo build -p kargo-build-cli
           for sample in tests/projects/*/; do
             (cd "$sample" && "$GITHUB_WORKSPACE/target/debug/kargo" fetch)
           done
@@ -199,13 +199,13 @@ jobs:
         env:
           KARGO_E2E: 1
         run: |
-          cargo llvm-cov --no-report -p kargo-cli \
+          cargo llvm-cov --no-report -p kargo-build-cli \
             --test e2e_sample_projects -- --test-threads=1
-          cargo llvm-cov --no-report -p kargo-cli \
+          cargo llvm-cov --no-report -p kargo-build-cli \
             --test e2e_annotation_processing -- --test-threads=1
-          cargo llvm-cov --no-report -p kargo-cli \
+          cargo llvm-cov --no-report -p kargo-build-cli \
             --test e2e_reporting_commands -- --test-threads=1
-          cargo llvm-cov --no-report -p kargo-cli \
+          cargo llvm-cov --no-report -p kargo-build-cli \
             --test e2e_android -- --test-threads=1
       # Reporting is split from the gate so that a threshold failure still
       # leaves an lcov.info to upload. The regex drops test targets by path;
