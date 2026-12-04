@@ -231,6 +231,177 @@ jobs:
           scoop-bucket:scoop
           SATELLITES
 
+  # The AUR is its own git host, so this pushes over SSH rather than HTTPS.
+  # kargo-bin wraps the published archive; it does not build from source.
+  publish-aur:
+    name: Publish to the AUR
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check that the AUR key is present
+        id: ready
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          # pacman's version comparison has no notion of a prerelease, so an rc
+          # would read as newer than the release it precedes.
+          case "${GITHUB_REF_NAME#v}" in
+            *-*)
+              echo "::notice title=Prerelease skipped::${GITHUB_REF_NAME} is a prerelease, so kargo-bin stays on the last stable release."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          if [ -z "$AUR_SSH_KEY" ]; then
+            echo "::warning title=AUR not updated::AUR_SSH_KEY is not set, so kargo-bin still points at the previous release. See packaging/README.md."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.ready.outputs.go == 'true'
+      - uses: actions/setup-node@v6
+        if: steps.ready.outputs.go == 'true'
+        with:
+          node-version: "24"
+
+      - name: Download the release checksums
+        if: steps.ready.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern sha256sums.txt \
+            --dir release --repo "$GITHUB_REPOSITORY"
+
+      - name: Render the PKGBUILD
+        if: steps.ready.outputs.go == 'true'
+        run: |
+          node scripts/render-packaging.mjs "${GITHUB_REF_NAME#v}" \
+            release/sha256sums.txt rendered
+
+      - name: Push to the AUR
+        if: steps.ready.outputs.go == 'true'
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$AUR_SSH_KEY" > ~/.ssh/aur
+          chmod 600 ~/.ssh/aur
+          ssh-keyscan -t rsa,ed25519 aur.archlinux.org >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o IdentitiesOnly=yes"
+
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git clone "ssh://aur@aur.archlinux.org/kargo-bin.git" work
+
+          current=$(grep -rhoE 'releases/download/v[0-9][^/]*' work | head -1 |
+            sed 's#.*/v##' || true)
+          if [ -n "$current" ] && [ "$current" != "$version" ]; then
+            oldest=$(printf '%s\n%s\n' "$current" "$version" | sort -V | head -1)
+            if [ "$oldest" = "$version" ]; then
+              echo "::warning title=AUR not downgraded::kargo-bin is at $current; refusing to replace it with the older $version."
+              exit 0
+            fi
+          fi
+
+          cp rendered/aur/PKGBUILD rendered/aur/.SRCINFO work/
+          cd work
+          git add -A
+          if git diff --cached --quiet; then
+            echo "kargo-bin is already at $version"
+          else
+            git commit -m "kargo $version"
+            git push
+          fi
+
+  # winget manifests live in a repository we do not own, so this opens a pull
+  # request against microsoft/winget-pkgs rather than pushing.
+  publish-winget:
+    name: Publish to winget
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check that the winget token is present
+        id: ready
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          case "${GITHUB_REF_NAME#v}" in
+            *-*)
+              echo "::notice title=Prerelease skipped::${GITHUB_REF_NAME} is a prerelease, so no winget manifest is submitted."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          if [ -z "$WINGET_TOKEN" ]; then
+            echo "::warning title=winget not submitted::WINGET_TOKEN is not set, so no pull request was opened against microsoft/winget-pkgs. See packaging/README.md."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.ready.outputs.go == 'true'
+      - uses: actions/setup-node@v6
+        if: steps.ready.outputs.go == 'true'
+        with:
+          node-version: "24"
+
+      - name: Download the release checksums
+        if: steps.ready.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern sha256sums.txt \
+            --dir release --repo "$GITHUB_REPOSITORY"
+
+      - name: Render the manifests
+        if: steps.ready.outputs.go == 'true'
+        run: |
+          node scripts/render-packaging.mjs "${GITHUB_REF_NAME#v}" \
+            release/sha256sums.txt rendered
+
+      - name: Open the pull request
+        if: steps.ready.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+          path="manifests/k/KargoBuild/Kargo/$version"
+
+          # Each version is its own directory upstream, so an existing one means
+          # this release was already submitted -- a re-run must not open a
+          # duplicate pull request.
+          if gh api "repos/microsoft/winget-pkgs/contents/$path" >/dev/null 2>&1; then
+            echo "$path already exists upstream, nothing to submit"
+            exit 0
+          fi
+
+          gh repo fork microsoft/winget-pkgs --clone=false --remote=false || true
+          owner=$(gh api user --jq .login)
+          git clone --depth 1 "https://x-access-token:$GH_TOKEN@github.com/$owner/winget-pkgs.git" fork
+
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          cd fork
+          git checkout -b "kargo-$version"
+          mkdir -p "$path"
+          cp -R "../rendered/winget/$path/." "$path/"
+          git add "$path"
+          git commit -m "New version: KargoBuild.Kargo version $version"
+          git push -u origin "kargo-$version"
+
+          gh pr create --repo microsoft/winget-pkgs \
+            --head "$owner:kargo-$version" --base master \
+            --title "New version: KargoBuild.Kargo version $version" \
+            --body "Automated submission from kargobuild/kargo for v$version. Manifests are generated from templates in \`packaging/winget/\`, with the SHA-256 taken from the release's own \`sha256sums.txt\`."
+
   # Republishes the same binaries through npm. One job rather than a step on
   # `release` so a registry outage cannot un-publish the GitHub release, and so
   # it can be re-run alone.

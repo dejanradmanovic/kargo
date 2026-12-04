@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: KargoBuild.Kargo
+PackageVersion: {{version}}
+PackageLocale: en-US
+Publisher: Kargo
+PublisherUrl: https://kargo.build
+PublisherSupportUrl: https://github.com/kargobuild/kargo/issues
+PackageName: Kargo
+PackageUrl: https://kargo.build
+License: MIT OR Apache-2.0
+LicenseUrl: https://github.com/kargobuild/kargo/blob/main/LICENSE-APACHE
+Copyright: Copyright (c) The Kargo contributors
+ShortDescription: A fast, modern build and dependency management tool for Kotlin.
+Description: |-
+  Kargo replaces Gradle's complexity with a single declarative Kargo.toml
+  manifest while staying compatible with the Maven ecosystem. It drives the
+  Kotlin compilers directly and downloads and pins the Kotlin toolchain and a
+  JDK per project.
+Moniker: kargo
+Tags:
+- build-tool
+- dependency-management
+- gradle-alternative
+- kotlin
+- maven
+- package-manager
+ReleaseNotesUrl: https://github.com/kargobuild/kargo/releases/tag/v{{version}}
+Documentations:
+- DocumentLabel: Documentation
+  DocumentUrl: https://kargo.build/
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

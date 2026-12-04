@@ -8,9 +8,25 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// `to` may itself carry {{version}}: winget keys its manifests by version in the
+// path rather than overwriting one file.
 const TEMPLATES = [
   { from: "homebrew/kargo.rb.tmpl", to: "homebrew/Formula/kargo.rb" },
   { from: "scoop/kargo.json.tmpl", to: "scoop/bucket/kargo.json" },
+  { from: "aur/PKGBUILD.tmpl", to: "aur/PKGBUILD" },
+  { from: "aur/.SRCINFO.tmpl", to: "aur/.SRCINFO" },
+  {
+    from: "winget/KargoBuild.Kargo.yaml.tmpl",
+    to: "winget/manifests/k/KargoBuild/Kargo/{{version}}/KargoBuild.Kargo.yaml",
+  },
+  {
+    from: "winget/KargoBuild.Kargo.installer.yaml.tmpl",
+    to: "winget/manifests/k/KargoBuild/Kargo/{{version}}/KargoBuild.Kargo.installer.yaml",
+  },
+  {
+    from: "winget/KargoBuild.Kargo.locale.en-US.yaml.tmpl",
+    to: "winget/manifests/k/KargoBuild/Kargo/{{version}}/KargoBuild.Kargo.locale.en-US.yaml",
+  },
 ];
 
 const [version, sumsPath, outDir] = process.argv.slice(2);
@@ -42,22 +58,27 @@ const packaging = join(dirname(dirname(fileURLToPath(import.meta.url))), "packag
 // Rendered in full before anything is written: a half-written output directory
 // is one a later step could push as if it were complete.
 const outputs = TEMPLATES.map(({ from, to }) => {
+  const sum = (asset) => {
+    const found = sums.get(asset);
+    if (found === undefined) {
+      fail(`${from} wants ${asset}, which is not in ${sumsPath}`);
+    }
+    return found;
+  };
+
+  // winget manifests carry the checksum in upper case, as every manifest already
+  // in winget-pkgs does; the others use the lower case from sha256sums.txt.
   const rendered = readFileSync(join(packaging, from), "utf8")
     .replaceAll("{{version}}", version)
-    .replace(/\{\{sha256:([^}]+)\}\}/g, (_, asset) => {
-      const sum = sums.get(asset);
-      if (sum === undefined) {
-        fail(`${from} wants ${asset}, which is not in ${sumsPath}`);
-      }
-      return sum;
-    });
+    .replace(/\{\{sha256:([^}]+)\}\}/g, (_, asset) => sum(asset))
+    .replace(/\{\{sha256upper:([^}]+)\}\}/g, (_, asset) => sum(asset).toUpperCase());
 
   const leftover = rendered.match(/\{\{[^}]+\}\}/);
   if (leftover) {
     fail(`${from} left ${leftover[0]} unsubstituted`);
   }
 
-  return { to, rendered };
+  return { to: to.replaceAll("{{version}}", version), rendered };
 });
 
 for (const { to, rendered } of outputs) {

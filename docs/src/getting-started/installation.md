@@ -90,7 +90,7 @@ Confirm it works:
 kargo --version
 ```
 
-## Install with Homebrew or Scoop
+## Install with a package manager
 
 ```bash
 brew install kargobuild/tap/kargo      # macOS and Linux
@@ -99,14 +99,45 @@ brew install kargobuild/tap/kargo      # macOS and Linux
 ```powershell
 scoop bucket add kargobuild https://github.com/kargobuild/scoop-bucket
 scoop install kargo
+
+winget install KargoBuild.Kargo        # or this
 ```
 
-Both carry the SHA-256 of the archive they fetch, so the download is verified
-without you doing it by hand. After the first install, `brew upgrade kargo` and
-`scoop update kargo` work as normal.
+```bash
+paru -S kargo-bin                      # Arch, or any AUR helper
+```
 
-The tap is qualified by its owner because `kargo` in Homebrew core is a
-different tool
+Every one of them carries the SHA-256 of the archive it fetches, taken from the
+release's own `sha256sums.txt`, so the download is verified without you doing it
+by hand. Afterwards `brew upgrade kargo`, `scoop update kargo`,
+`winget upgrade KargoBuild.Kargo` and your AUR helper's upgrade all work as
+normal.
+
+| Channel | Published by | Lag behind a release |
+|---|---|---|
+| Homebrew tap | us, automatically | minutes |
+| Scoop bucket | us, automatically | minutes |
+| AUR `kargo-bin` | us, automatically | minutes |
+| winget | us, but through review | hours to days |
+
+All four are ours — none is a third party repackaging Kargo. winget is the only
+one with a queue in front of it: manifests go through a pull request into
+`microsoft/winget-pkgs` and a review, so `winget install` can lag a release.
+Nothing else does.
+
+Two names are qualified rather than plain, both because `kargo` was taken by
+[Akuity's GitOps promoter](https://kargo.io/):
+
+- `brew install kargo` installs theirs, so ours is reached through the tap.
+- The AUR package is `kargo-bin`, since their CLI holds `kargo-cli-bin` there.
+  It `provides` and `conflicts` with `kargo`, so a source package can replace it
+  cleanly later.
+
+Prereleases are deliberately absent from all four. A tap holds one formula and a
+bucket one manifest, with nowhere to put a release candidate beside the stable
+one, so an `-rc` tag leaves every channel on the last stable version. The
+[release page](https://github.com/kargobuild/kargo/releases) is how you get one.
+
 
 ## Install with npm
 
@@ -225,9 +256,10 @@ release. From a source checkout:
 git pull && cargo install --path crates/kargo-cli --force
 ```
 
-Through Homebrew or Scoop, use `brew upgrade kargo` or `scoop update kargo`, for
-the same reason as npm below: `self update` replaces a file the package manager
-believes it owns.
+Installed through a package manager? Use its own upgrade — `brew upgrade kargo`,
+`scoop update kargo`, `winget upgrade KargoBuild.Kargo`, or your AUR helper —
+for the same reason as npm below: `self update` replaces a file the package
+manager believes it owns.
 
 Installed through npm? Use `npm i -g @kargobuild/kargo@latest`. Do not use `self
 update` there: it replaces the binary inside the platform package, which the
@@ -244,7 +276,9 @@ rm -rf ~/.kargo
 ```
 
 Installed from source instead? `cargo uninstall kargo-cli` removes the binary.
-Through Homebrew, `brew uninstall kargo`; through Scoop, `scoop uninstall kargo`.
+Through a package manager, use its own: `brew uninstall kargo`,
+`scoop uninstall kargo`, `winget uninstall KargoBuild.Kargo`, or
+`pacman -R kargo-bin`.
 Through npm, `npm rm -g @kargobuild/kargo` removes it and the platform package
 with it. Either way, `~/.kargo` is left behind and is yours to delete.
 

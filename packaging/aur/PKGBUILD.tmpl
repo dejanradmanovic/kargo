@@ -1,0 +1,30 @@
+# Keep in step with .SRCINFO.tmpl beside this file: the AUR reads .SRCINFO, not
+# the PKGBUILD, so a field changed in one and not the other is invisible until a
+# user installs the package.
+# Maintainer: Dejan Radmanovic <office@decodex.net>
+pkgname=kargo-bin
+pkgver={{version}}
+pkgrel=1
+pkgdesc="A fast, modern build and dependency management tool for Kotlin"
+arch=('x86_64' 'aarch64')
+url="https://kargo.build"
+license=('MIT' 'Apache-2.0')
+provides=('kargo')
+conflicts=('kargo')
+options=('!strip')
+source_x86_64=("kargo-$pkgver-x86_64.tar.gz::https://github.com/kargobuild/kargo/releases/download/v$pkgver/kargo-x86_64-unknown-linux-gnu.tar.gz")
+source_aarch64=("kargo-$pkgver-aarch64.tar.gz::https://github.com/kargobuild/kargo/releases/download/v$pkgver/kargo-aarch64-unknown-linux-gnu.tar.gz")
+sha256sums_x86_64=('{{sha256:kargo-x86_64-unknown-linux-gnu.tar.gz}}')
+sha256sums_aarch64=('{{sha256:kargo-aarch64-unknown-linux-gnu.tar.gz}}')
+
+package() {
+    install -Dm755 "$srcdir/kargo" "$pkgdir/usr/bin/kargo"
+
+    # Generated rather than shipped: the release archive holds only the binary.
+    "$srcdir/kargo" completions bash > "$srcdir/kargo.bash"
+    "$srcdir/kargo" completions zsh > "$srcdir/_kargo"
+    "$srcdir/kargo" completions fish > "$srcdir/kargo.fish"
+    install -Dm644 "$srcdir/kargo.bash" "$pkgdir/usr/share/bash-completion/completions/kargo"
+    install -Dm644 "$srcdir/_kargo" "$pkgdir/usr/share/zsh/site-functions/_kargo"
+    install -Dm644 "$srcdir/kargo.fish" "$pkgdir/usr/share/fish/vendor_completions.d/kargo.fish"
+}

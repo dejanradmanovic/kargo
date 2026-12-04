@@ -3,11 +3,13 @@
 Distribution metadata for the channels that are not the GitHub release itself.
 `release.yml` owns all of it; nothing here is edited by hand per release.
 
-| Directory | Channel | Shape |
-|---|---|---|
-| `npm/` | npmjs.com | Six real packages. Binaries are **restaged** into them. |
-| `homebrew/` | `kargobuild/homebrew-tap` | A template. Carries a URL and a checksum. |
-| `scoop/` | `kargobuild/scoop-bucket` | A template. Carries a URL and a checksum. |
+| Directory | Channel | Shape | Destination |
+|---|---|---|---|
+| `npm/` | npmjs.com | Six real packages. Binaries are **restaged** into them. | registry publish |
+| `homebrew/` | `kargobuild/homebrew-tap` | A template. URL + checksum. | git push, ours |
+| `scoop/` | `kargobuild/scoop-bucket` | A template. URL + checksum. | git push, ours |
+| `aur/` | AUR `kargo-bin` | Two templates. URL + checksum. | git push over SSH |
+| `winget/` | `microsoft/winget-pkgs` | Three templates, keyed by version. | **pull request** |
 
 That difference is the reason npm is the only channel that re-verifies the
 archives: it republishes the bytes under our own name, so it has to check them
@@ -42,6 +44,35 @@ Two things it will not do:
   one grep covers Ruby and JSON alike — and refuses to replace it with an older
   one. The same version still copies, which is what makes a retry work.
 
+## AUR and winget
+
+Both render from the same script and the same `sha256sums.txt`, and both skip a
+prerelease for the same reason as the tap: there is nowhere to put a release
+candidate beside the stable version, and pacman's version comparison would read
+an `-rc` as *newer* than the release it precedes.
+
+They differ in where the result goes.
+
+**AUR** is its own git host, so `publish-aur` pushes over SSH to
+`aur@aur.archlinux.org`. It carries the same downgrade guard as the tap. The
+package is `kargo-bin` rather than `kargo` because Akuity's CLI holds
+`kargo-cli-bin` there; it `provides` and `conflicts` with `kargo` so a source
+package can replace it later. `PKGBUILD` and `.SRCINFO` are **both** templates
+and must stay in step — the AUR reads `.SRCINFO`, so a field changed in one and
+not the other is invisible until someone installs. Everything that varies comes
+from the same substitution, so only the static fields can drift.
+
+**winget** manifests live in a repository we do not own, so `publish-winget`
+forks `microsoft/winget-pkgs`, commits the three manifests and opens a pull
+request. Each version is its own directory upstream, which gives the idempotency
+check for free: an existing directory means the release was already submitted
+and a re-run opens nothing. Microsoft reviews the pull request, so this is the
+one channel with a queue in front of it.
+
+The checksum is upper case there and lower case everywhere else, which is why
+the renderer has `{{sha256upper:...}}` — every manifest already in winget-pkgs
+is upper case.
+
 ### One-time setup
 
 Two repositories, both public, both empty to start:
@@ -67,6 +98,19 @@ Until it is set, `publish-brew-scoop` skips with a warning and both satellites
 keep pointing at the previous release. The same is true once the PAT expires,
 which makes an expiry a missed channel rather than a failed release — and easy
 to miss, since the only sign is the warning.
+
+Two more secrets, each gating one job the same way:
+
+- **`AUR_SSH_KEY`** — the private half of an SSH key registered on an
+  aur.archlinux.org account. The AUR creates the package repository on first
+  push, so nothing needs reserving there first.
+- **`WINGET_TOKEN`** — a classic PAT with `public_repo`, used to fork
+  winget-pkgs and open the pull request. It must be classic rather than
+  fine-grained: forking an unrelated public repository is not something a
+  fine-grained token can be scoped to.
+
+The very first winget submission may need doing by hand, since a brand-new
+package identifier gets more scrutiny than a version bump to an existing one.
 
 ### Why not the main Homebrew and Scoop registries
 
