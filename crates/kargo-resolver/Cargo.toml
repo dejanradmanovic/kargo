@@ -1,6 +1,7 @@
 [package]
 name = "kargo-build-resolver"
 description = "Dependency resolution engine: Maven-compatible nearest-wins algorithm, transitive deps, scope propagation, lockfile management"
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

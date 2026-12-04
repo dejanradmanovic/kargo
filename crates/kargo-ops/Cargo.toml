@@ -1,6 +1,7 @@
 [package]
 name = "kargo-build-ops"
 description = "High-level operations wiring CLI commands to core subsystems: build, run, test, add, remove, publish, package, audit, etc."
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,6 +1,7 @@
 [package]
 name = "kargo-build-maven"
 description = "Maven repository protocol: POM parsing, metadata.xml, artifact download, checksum verification, local cache, authentication, publishing"
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

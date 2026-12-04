@@ -1,6 +1,7 @@
 [package]
 name = "kargo-build-core"
 description = "Core data types for Kargo: manifest parsing, packages, workspaces, targets, source sets, dependencies, profiles, flavors, variants, lockfiles"
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
