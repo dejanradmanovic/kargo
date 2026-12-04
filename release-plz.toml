@@ -9,26 +9,46 @@
 # how the clone was made -- an ssh host alias produces a URL that does not exist.
 repo_url = "https://github.com/kargobuild/kargo"
 
-# None of these crates are published to crates.io. Without this, release-plz runs
-# `cargo publish` on all ten of them.
-publish = false
+# release-plz publishes all ten crates, in dependency order, as part of the same
+# command that pushes the tag. One tool owns the release.
+#
+# The order is publish-then-tag, so a registry failure stops the release before
+# the tag exists and therefore before any binary is built. That is deliberate --
+# a release is either on crates.io and tagged, or neither -- and it is why
+# `release-plz.yml` refuses to run at all when CARGO_REGISTRY_TOKEN is missing,
+# rather than discovering it half way through.
+publish = true
 
 # `release.yml` is the only thing that creates a GitHub release, because it is
 # what attaches the platform binaries. release-plz pushes the tag and stops.
 git_release_enable = false
 
 # cargo-semver-checks compares a crate's public API against the version already
-# on crates.io. Nothing here is on crates.io, so there is nothing to compare to.
+# on crates.io. Pre-1.0 that comparison cannot block anything useful: the 0.x
+# minor is the compatibility boundary, and `features_always_increment_minor`
+# below already bumps the minor for any feature. Worth turning on at 1.0, when a
+# breaking change starts costing a major.
 semver_check = false
 
-# Where "the last release" comes from. The default is the cargo registry, where
-# none of these crates exist, so every crate would look unreleased and the first
-# changelog would be the entire history. Git tags are the record here.
-git_only = true
+# Must be false while `publish` is true: release-plz rejects the combination,
+# because git-only mode skips `cargo publish` altogether. So "the last release"
+# now comes from the cargo registry rather than from git tags.
+#
+# Two consequences, both real:
+#
+#   * Until the first publish, no `kargo-build-*` exists on the registry, so
+#     every crate looks unreleased and the first changelog is the whole history.
+#     The release pull request is reviewed before merging and `CHANGELOG.md` is
+#     editable on its branch, so that is a trim rather than a trap -- but it is
+#     the one release where reading the diff is not optional.
+#   * A version that reached the registry but whose tag push failed looks
+#     released here while no tag exists. Re-running will not create the tag; see
+#     the recovery note in docs/src/contributing/releasing.md.
+git_only = false
 
 # Every package resolves its previous release through this template, so it has to
-# match the tags that exist: `v0.2.0`, not `kargo-core-v0.2.0`. Creating the tag
-# is enabled only for kargo-cli below, so one release still means one tag.
+# match the tags that exist: `v0.2.0`, not `kargo-build-core-v0.2.0`. Creating the tag
+# is enabled only for kargo-build-cli below, so one release still means one tag.
 git_tag_name = "v{{ version }}"
 
 # Pre-1.0, release-plz's default is that a feature bumps only the patch. This
@@ -36,15 +56,15 @@ git_tag_name = "v{{ version }}"
 # and so does Cargo, which treats the 0.x minor as the compatibility boundary.
 features_always_increment_minor = true
 
-# Tag and changelog are owned by kargo-cli below, so a release produces one tag
+# Tag and changelog are owned by kargo-build-cli below, so a release produces one tag
 # and one changelog rather than ten of each. Every crate is still processed and
 # still gets the version bump.
 git_tag_enable = false
 changelog_update = false
 
-# kargo-cli carries the release: the one tag, and the one changelog.
+# kargo-build-cli carries the release: the one tag, and the one changelog.
 [[package]]
-name = "kargo-cli"
+name = "kargo-build-cli"
 
 # The one tag of a release, named as `release.yml` expects: it triggers on
 # `push: tags: ["v*"]` and builds the binaries from it. The name itself comes
@@ -59,18 +79,18 @@ changelog_path = "CHANGELOG.md"
 # Without this the changelog would carry only commits that touched
 # crates/kargo-cli/, which is a small fraction of the work. Keep this list in
 # sync with `[workspace].members` in Cargo.toml. An included commit bumps
-# kargo-cli itself by at most a patch; the real bump comes from version_group,
+# kargo-build-cli itself by at most a patch; the real bump comes from version_group,
 # which assigns the whole group the highest next version in it.
 changelog_include = [
-    "kargo-ops",
-    "kargo-core",
-    "kargo-resolver",
-    "kargo-maven",
-    "kargo-compiler",
-    "kargo-plugin",
-    "kargo-lint",
-    "kargo-toolchain",
-    "kargo-util",
+    "kargo-build-ops",
+    "kargo-build-core",
+    "kargo-build-resolver",
+    "kargo-build-maven",
+    "kargo-build-compiler",
+    "kargo-build-plugin",
+    "kargo-build-lint",
+    "kargo-build-toolchain",
+    "kargo-build-util",
 ]
 
 # One version across all ten crates, which is what today's single
@@ -82,39 +102,39 @@ changelog_include = [
 version_group = "kargo"
 
 [[package]]
-name = "kargo-ops"
+name = "kargo-build-ops"
 version_group = "kargo"
 
 [[package]]
-name = "kargo-core"
+name = "kargo-build-core"
 version_group = "kargo"
 
 [[package]]
-name = "kargo-resolver"
+name = "kargo-build-resolver"
 version_group = "kargo"
 
 [[package]]
-name = "kargo-maven"
+name = "kargo-build-maven"
 version_group = "kargo"
 
 [[package]]
-name = "kargo-compiler"
+name = "kargo-build-compiler"
 version_group = "kargo"
 
 [[package]]
-name = "kargo-plugin"
+name = "kargo-build-plugin"
 version_group = "kargo"
 
 [[package]]
-name = "kargo-lint"
+name = "kargo-build-lint"
 version_group = "kargo"
 
 [[package]]
-name = "kargo-toolchain"
+name = "kargo-build-toolchain"
 version_group = "kargo"
 
 [[package]]
-name = "kargo-util"
+name = "kargo-build-util"
 version_group = "kargo"
 
 [changelog]

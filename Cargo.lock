@@ -1187,7 +1187,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-cli"
+name = "kargo-build-cli"
 version = "0.7.0"
 dependencies = [
  "assert_cmd",
@@ -1195,9 +1195,9 @@ dependencies = [
  "clap_complete",
  "console 0.16.6",
  "dialoguer",
- "kargo-core",
- "kargo-ops",
- "kargo-util",
+ "kargo-build-core",
+ "kargo-build-ops",
+ "kargo-build-util",
  "miette",
  "notify",
  "predicates",
@@ -1210,13 +1210,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-compiler"
+name = "kargo-build-compiler"
 version = "0.7.0"
 dependencies = [
- "kargo-core",
- "kargo-maven",
- "kargo-toolchain",
- "kargo-util",
+ "kargo-build-core",
+ "kargo-build-maven",
+ "kargo-build-toolchain",
+ "kargo-build-util",
  "miette",
  "petgraph",
  "reqwest",
@@ -1232,10 +1232,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-core"
+name = "kargo-build-core"
 version = "0.7.0"
 dependencies = [
- "kargo-util",
+ "kargo-build-util",
  "miette",
  "semver",
  "serde",
@@ -1246,16 +1246,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-lint"
+name = "kargo-build-lint"
 version = "0.7.0"
 
 [[package]]
-name = "kargo-maven"
+name = "kargo-build-maven"
 version = "0.7.0"
 dependencies = [
  "indicatif",
- "kargo-core",
- "kargo-util",
+ "kargo-build-core",
+ "kargo-build-util",
  "md-5",
  "miette",
  "quick-xml",
@@ -1274,17 +1274,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-ops"
+name = "kargo-build-ops"
 version = "0.7.0"
 dependencies = [
  "chrono",
  "indicatif",
- "kargo-compiler",
- "kargo-core",
- "kargo-maven",
- "kargo-resolver",
- "kargo-toolchain",
- "kargo-util",
+ "kargo-build-compiler",
+ "kargo-build-core",
+ "kargo-build-maven",
+ "kargo-build-resolver",
+ "kargo-build-toolchain",
+ "kargo-build-util",
  "miette",
  "reqwest",
  "semver",
@@ -1301,16 +1301,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-plugin"
+name = "kargo-build-plugin"
 version = "0.7.0"
 
 [[package]]
-name = "kargo-resolver"
+name = "kargo-build-resolver"
 version = "0.7.0"
 dependencies = [
- "kargo-core",
- "kargo-maven",
- "kargo-util",
+ "kargo-build-core",
+ "kargo-build-maven",
+ "kargo-build-util",
  "miette",
  "petgraph",
  "reqwest",
@@ -1325,14 +1325,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-toolchain"
+name = "kargo-build-toolchain"
 version = "0.7.0"
 dependencies = [
  "console 0.16.6",
  "dialoguer",
  "futures-util",
  "indicatif",
- "kargo-util",
+ "kargo-build-util",
  "miette",
  "reqwest",
  "semver",
@@ -1349,7 +1349,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kargo-util"
+name = "kargo-build-util"
 version = "0.7.0"
 dependencies = [
  "console 0.16.6",
