@@ -1,6 +1,7 @@
 [package]
 name = "kargo-build-toolchain"
 description = "Kotlin toolchain management: compiler auto-download, version switching, JDK discovery, SDK detection (Xcode, Android SDK)"
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

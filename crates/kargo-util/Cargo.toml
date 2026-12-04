@@ -1,6 +1,7 @@
 [package]
 name = "kargo-build-util"
 description = "Shared utilities for the Kargo build tool: error types, FS helpers, process spawning, hashing, TOML helpers, progress UI"
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

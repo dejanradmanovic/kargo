@@ -1,6 +1,7 @@
 [package]
 name = "kargo-build-plugin"
 description = "Plugin system: subcommand discovery, Rhai embedded scripting, WASM extensions (future), hook dispatch"
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

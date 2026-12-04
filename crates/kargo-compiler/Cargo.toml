@@ -1,6 +1,7 @@
 [package]
 name = "kargo-build-compiler"
 description = "Kotlin compiler orchestration: kotlinc invocation, Compose plugin, KSP/KAPT, CInterop, incremental builds, unit graph, job queue, build cache"
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

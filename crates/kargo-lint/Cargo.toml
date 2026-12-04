@@ -1,6 +1,7 @@
 [package]
 name = "kargo-build-lint"
 description = "Lint engine and code formatter for Kotlin: tree-sitter parsing, built-in rules, auto-fix, SARIF output"
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
