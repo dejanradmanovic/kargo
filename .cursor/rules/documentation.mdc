@@ -1,7 +1,0 @@
----
-description: What the published book under docs/ is for, and who it is written for
-globs: ["docs/**"]
----
-
-See `## Documentation` in the root `CLAUDE.md` for who reads `docs/`, what belongs there, and
-what belongs in a `CLAUDE.md` or an issue instead. That file is the source of truth.
