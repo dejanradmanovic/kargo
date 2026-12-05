@@ -516,7 +516,7 @@ mod tests {
 
         let fp_dir = fingerprint::storage_dir(&ctx.project_dir, ctx.target.kebab_name(), &ctx.profile_name);
         assert!(
-            fingerprint::load_resources(&fp_dir, "main").is_none(),
+            fingerprint::load_resources(&fp_dir, PACKAGE_MARKER).is_none(),
             "recording a hash no jar was built from would skip the repackage that is still owed"
         );
     }
