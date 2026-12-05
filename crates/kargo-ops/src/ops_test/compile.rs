@@ -62,7 +62,7 @@ pub(super) fn test_runtime_jars(session: &Session<'_>, compiles_against: &[PathB
 /// Each compiles against the main sets its own `depends_on` reaches, and
 /// against the test sets above it — not against every main set there is, which
 /// would put one platform's sources in another platform's fingerprint.
-pub(super) fn assemble_units(session: &Session<'_>, sets: Vec<Files>) -> Vec<CompilationUnit> {
+pub(super) fn assemble_units(session: &Session<'_>, sets: Vec<Files>) -> miette::Result<Vec<CompilationUnit>> {
     let build = session.build;
     let profile = build
         .manifest
@@ -99,7 +99,8 @@ pub(super) fn assemble_units(session: &Session<'_>, sets: Vec<Files>) -> Vec<Com
         });
     }
 
-    units
+    kargo_compiler::unit::reject_colliding_outputs(&units)?;
+    Ok(units)
 }
 
 // The main units this test set is allowed to see, by the name the build gave
@@ -199,6 +200,12 @@ mod tests {
     use super::*;
     use crate::ops_test::tests::fixture::{build_result, session};
 
+    /// [`assemble_units`] for a project whose source set names cannot
+    /// collide, which is every project in these tests.
+    fn assemble_units_ok(session: &Session<'_>, sets: Vec<Files>) -> Vec<CompilationUnit> {
+        assemble_units(session, sets).expect("no two source sets collide")
+    }
+
     /// One test source set holding `sources`, as `test_files` would have
     /// collected it.
     fn set(name: &str, sources: Vec<PathBuf>) -> Files {
@@ -220,7 +227,7 @@ mod tests {
         .expect("the fixture parses");
         let session = session(tmp.path(), &build);
 
-        let units = assemble_units(&session, vec![set("test", vec![tmp.path().join("AppTest.kt")])]);
+        let units = assemble_units_ok(&session, vec![set("test", vec![tmp.path().join("AppTest.kt")])]);
 
         assert!(
             units[0].compiler_args.contains(&"-Xcontext-receivers".to_string()),
@@ -236,7 +243,7 @@ mod tests {
         let session = session(tmp.path(), &build);
         let source = tmp.path().join("AppTest.kt");
 
-        let units = assemble_units(&session, vec![set("test", vec![source.clone()])]);
+        let units = assemble_units_ok(&session, vec![set("test", vec![source.clone()])]);
 
         assert_eq!(units.len(), 1);
         assert_eq!(units[0].name, "test");
@@ -252,7 +259,7 @@ mod tests {
         let session = session(tmp.path(), &build);
 
         assert!(
-            assemble_units(&session, vec![set("commonTest", vec![])]).is_empty(),
+            assemble_units_ok(&session, vec![set("commonTest", vec![])]).is_empty(),
             "an empty set would be a compiler invocation with no files and an output \
              directory to explain"
         );
@@ -271,7 +278,7 @@ mod tests {
         ];
         let session = session(tmp.path(), &build);
 
-        let units = assemble_units(
+        let units = assemble_units_ok(
             &session,
             vec![
                 set("commonTest", vec![tmp.path().join("SharedTest.kt")]),
@@ -314,7 +321,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let build = build_result(tmp.path(), vec![]);
         let session = session(tmp.path(), &build);
-        let units = assemble_units(&session, vec![set("test", vec![tmp.path().join("AppTest.kt")])]);
+        let units = assemble_units_ok(&session, vec![set("test", vec![tmp.path().join("AppTest.kt")])]);
         let unit = &units[0];
 
         let fp_dir = kargo_compiler::fingerprint::storage_dir(tmp.path(), "jvm", "dev");
@@ -336,7 +343,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let build = build_result(tmp.path(), vec![]);
         let session = session(tmp.path(), &build);
-        let units = assemble_units(&session, vec![set("test", vec![tmp.path().join("AppTest.kt")])]);
+        let units = assemble_units_ok(&session, vec![set("test", vec![tmp.path().join("AppTest.kt")])]);
         let unit = &units[0];
         let fp_dir = kargo_compiler::fingerprint::storage_dir(tmp.path(), "jvm", "dev");
         let kotlin_version = build.preflight.toolchain.version.to_string();

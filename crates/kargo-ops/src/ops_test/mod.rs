@@ -109,7 +109,7 @@ pub async fn test(project_dir: &Path, target: Option<&str>, filter: Option<&str>
         daemon,
     };
 
-    let units = compile::assemble_units(&session, sets);
+    let units = compile::assemble_units(&session, sets)?;
     let files: usize = units.iter().map(|unit| unit.sources.len()).sum();
     ui::status("Compiling", &format!("{files} test source file(s)"));
     for unit in &units {

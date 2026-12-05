@@ -20,7 +20,7 @@ use super::Phase;
 /// multiplatform project whether or not the directory does, and an empty unit
 /// would be a compiler invocation with no files and an output directory to
 /// explain.
-pub(crate) fn assemble_units(phase: Phase<'_>) -> Vec<CompilationUnit> {
+pub(crate) fn assemble_units(phase: Phase<'_>) -> miette::Result<Vec<CompilationUnit>> {
     let ctx = phase.ctx;
     let shared = Shared::of(phase);
     let mut units: Vec<CompilationUnit> = Vec::new();
@@ -44,7 +44,8 @@ pub(crate) fn assemble_units(phase: Phase<'_>) -> Vec<CompilationUnit> {
         root.processor_jars = shared.processor_jars.clone();
     }
 
-    units
+    kargo_compiler::unit::reject_colliding_outputs(&units)?;
+    Ok(units)
 }
 
 /// Describe every main source set as one unit, under `name`.
@@ -261,7 +262,7 @@ mod tests {
             ..fixture::phase(&ctx, &cache, &opts)
         };
 
-        let units = assemble_units(phase);
+        let units = assemble_units(phase).expect("no two source sets collide");
 
         assert_eq!(
             units.iter().map(|u| u.name.as_str()).collect::<Vec<_>>(),
@@ -292,6 +293,35 @@ mod tests {
     }
 
     #[test]
+    fn a_declared_set_twinning_a_discovered_one_by_case_is_refused() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let mut ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        // `[source-sets.JvmMain]` beside a `src/jvmMain`: the declaration is
+        // matched by exact name, so discovery keeps both. The manifest cannot
+        // reject this, because the set it collides with is not declared.
+        fixture::main_chain(&mut ctx, &["commonMain", "JvmMain", "jvmMain"]);
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+        let sources = vec![
+            fixture::source_set("commonMain", vec![tmp.path().join("Common.kt")]),
+            fixture::source_set("JvmMain", vec![tmp.path().join("Declared.kt")]),
+            fixture::source_set("jvmMain", vec![tmp.path().join("Jvm.kt")]),
+        ];
+        let phase = Phase {
+            main_sources: &sources,
+            ..fixture::phase(&ctx, &cache, &opts)
+        };
+
+        let err = assemble_units(phase).expect_err("the two claim one directory");
+
+        assert!(
+            format!("{err:?}").contains("differ only in case"),
+            "a cache hit empties the directory before restoring, so one set's classes would \
+             disappear rather than fail: {err:?}"
+        );
+    }
+
+    #[test]
     fn a_unit_compiles_against_only_the_sets_it_sits_under() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let mut ctx = fixture::context(tmp.path(), fixture::manifest(""));
@@ -315,7 +345,7 @@ mod tests {
             ..fixture::phase(&ctx, &cache, &opts)
         };
 
-        let units = assemble_units(phase);
+        let units = assemble_units(phase).expect("no two source sets collide");
 
         let aside = ctx.classes_dir.join("asideMain");
         assert!(
@@ -347,7 +377,7 @@ mod tests {
             ..fixture::phase(&ctx, &cache, &opts)
         };
 
-        let units = assemble_units(phase);
+        let units = assemble_units(phase).expect("no two source sets collide");
 
         assert_eq!(
             units[1].classpath.first(),
@@ -388,7 +418,7 @@ mod tests {
             ..fixture::phase(&ctx, &cache, &opts)
         };
 
-        let units = assemble_units(phase);
+        let units = assemble_units(phase).expect("no two source sets collide");
 
         assert!(
             units[0].sources.contains(&generated),

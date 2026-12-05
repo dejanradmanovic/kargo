@@ -66,7 +66,7 @@ impl CompilationOutput {
 
 /// Compile every main source set whose unit is not already current.
 pub(super) fn run_main_compilation(phase: Phase<'_>) -> miette::Result<CompilationOutput> {
-    let units = units::assemble_units(phase);
+    let units = units::assemble_units(phase)?;
     let mut outcomes = Vec::with_capacity(units.len());
 
     for unit in &units {
@@ -305,7 +305,9 @@ mod tests {
             main_sources: &sources,
             ..fixture::phase(&ctx, &cache, &opts)
         };
-        let unit = units::assemble_units(phase).remove(0);
+        let unit = units::assemble_units(phase)
+            .expect("one source set collides with nothing")
+            .remove(0);
 
         let fp_dir = fingerprint::storage_dir(&ctx.project_dir, "jvm", "dev");
         let kotlin_version = ctx.preflight.toolchain.version.to_string();
@@ -342,7 +344,7 @@ mod tests {
             main_sources: &sources,
             ..fixture::phase(&ctx, &cache, &opts)
         };
-        let units = units::assemble_units(phase);
+        let units = units::assemble_units(phase).expect("no two source sets collide");
 
         let fp_dir = fingerprint::storage_dir(&ctx.project_dir, "jvm", "dev");
         let kotlin_version = ctx.preflight.toolchain.version.to_string();
