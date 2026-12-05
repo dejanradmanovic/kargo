@@ -218,6 +218,27 @@ compiles as a separate crate linking yours the way a real consumer does.
   `assert!(condition, "what went wrong")`. For an error case, assert `result.is_err()` and
   verify the message.
 
+## Documentation
+
+`docs/` is the published book, and all of it but `docs/src/contributing/` is end-user
+documentation rather than the project's specification: it is read by people deciding whether to
+use Kargo and by people using it, and it is read without the repository beside it. Write for
+them.
+
+- `docs/src/contributing/` is the one exception. Those pages are written for whoever works on
+  Kargo, so crate names, module boundaries and the reasons behind them are their subject rather
+  than a leak. Everything below is about the rest of the book.
+- Say what the tool does for the reader and what they type. Not how it is built, which module
+  owns it, or what the plan is.
+- No internal vocabulary. A reader who has never opened `crates/` must not meet a type name, a
+  function, a crate, a module boundary, or a word that only means something next to the source.
+- Status markers (`## Implementation Status` in `docs/src/status.md` defines them) are the one
+  place a gap is stated, and they say it in the reader's terms: what does not work, what to do
+  instead. Not what the code does today and not what is being built towards.
+- `docs/src/design/` explains *why Kargo behaves as it does*, for a reader evaluating or
+  debugging it. It is not a place for implementation notes; those belong in a comment on the
+  item, a commit message, or an issue.
+
 ## Commit Style
 
 Conventional Commits:
