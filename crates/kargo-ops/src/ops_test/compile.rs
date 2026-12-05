@@ -76,7 +76,7 @@ pub(super) fn assemble_units(session: &Session<'_>, sets: Vec<Files>) -> Vec<Com
 
     let mut units: Vec<CompilationUnit> = Vec::new();
     for set in sets.into_iter().filter(|set| !set.kotlin.is_empty()) {
-        let mut compiles_against: Vec<PathBuf> = units.iter().map(|unit| unit.output_dir.clone()).collect();
+        let mut compiles_against = test_output(session, &set.set, &units);
         compiles_against.extend(main_output(session, &set.set));
 
         // A test sees `internal` in the main code it covers, and in the test
@@ -107,10 +107,20 @@ pub(super) fn assemble_units(session: &Session<'_>, sets: Vec<Files>) -> Vec<Com
 // no output directory to name.
 fn main_output(session: &Session<'_>, test_set: &str) -> Vec<PathBuf> {
     let build = session.build;
-    let allowed = build.discovered.main_chain_of_test(test_set, build.target);
+    let allowed = build.discovered.main_ancestors_of(test_set, build.target);
+    outputs_of(&allowed, &build.main_units)
+}
 
-    build
-        .main_units
+// The test units above this one, which is not the same as every unit compiled
+// before it: two test sets can sit beside each other in a target's chain.
+fn test_output(session: &Session<'_>, test_set: &str, built: &[CompilationUnit]) -> Vec<PathBuf> {
+    let build = session.build;
+    let allowed = build.discovered.test_ancestors_of(test_set, build.target);
+    outputs_of(&allowed, built)
+}
+
+fn outputs_of(allowed: &[&kargo_core::source_set::SourceSet], units: &[CompilationUnit]) -> Vec<PathBuf> {
+    units
         .iter()
         .filter(|unit| allowed.iter().any(|set| set.name == unit.name))
         .map(|unit| unit.output_dir.clone())
@@ -251,7 +261,14 @@ mod tests {
     #[test]
     fn a_test_unit_compiles_against_the_test_sets_above_it() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let build = build_result(tmp.path(), vec![]);
+        let mut build = build_result(tmp.path(), vec![]);
+        // Which test sets sit above which is what decides this, rather than
+        // the order they happen to arrive in.
+        let src = tmp.path().join("src");
+        build.discovered.test_sources = vec![
+            kargo_core::source_set::SourceSet::new("commonTest", src.clone()),
+            kargo_core::source_set::SourceSet::new("jvmTest", src).with_depends_on("commonTest"),
+        ];
         let session = session(tmp.path(), &build);
 
         let units = assemble_units(

@@ -64,7 +64,7 @@ Last reviewed against the source tree at version **0.2.0**.
 | [Multi-target builds](guide/multiplatform.md) | 🟡 | Targets build one at a time via `--target`; no single-pass KMP build. |
 | [Source-set hierarchy inference](reference/source-sets.md) | 🟢 | Intermediate sets are inferred from the target list, a build compiles the chain for its own target, and resources merge along it. |
 | [Explicit `[source-sets.*]`](reference/source-sets.md#explicit-overrides) | 🟢 | Declared directories, parents and target groupings replace what the conventions infer. |
-| [`expect`/`actual`](guide/multiplatform.md#expect-and-actual) | 🔴 | A build compiles each source set separately, and the compiler rejects an `expect` with no `actual` in the same compilation. `kargo check` accepts both. |
+| [`expect`/`actual`](guide/multiplatform.md#expect-and-actual) | 🔴 | `kargo build` fails on them. `kargo check` accepts them, so a project can type-check and still not build. Until this works, share code without `expect`/`actual` — an interface in common code with a per-platform implementation does the same job. |
 | [`expect`/`actual` validation](guide/multiplatform.md#expectactual-validation) | ⚪ | |
 | [CInterop](guide/multiplatform.md#cinterop) | ⚪ | `[target.*.cinterop]` parses. |
 | [Compose Multiplatform](guide/compose.md) | ⚪ | `[compose]` parses and source-set discovery knows about Compose resources, but the compiler-plugin module is a stub. |

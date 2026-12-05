@@ -420,13 +420,13 @@ fn a_test_set_reaches_only_the_main_sets_below_its_own() {
     let result = discover(tmp.path(), &manifest);
 
     assert_eq!(
-        chain_names(result.main_chain_of_test("jvmTest", kargo_core::target::KotlinTarget::Jvm)),
+        chain_names(result.main_ancestors_of("jvmTest", kargo_core::target::KotlinTarget::Jvm)),
         vec!["commonMain", "jvmMain"],
         "a test compiles against its own main set and everything above it"
     );
     assert!(
         result
-            .main_chain_of_test("jvmTest", kargo_core::target::KotlinTarget::Jvm)
+            .main_ancestors_of("jvmTest", kargo_core::target::KotlinTarget::Jvm)
             .iter()
             .all(|set| set.name != "linuxX64Main"),
         "another platform's output on the classpath would put its sources in this test's \
@@ -462,7 +462,7 @@ fn a_declared_grouping_puts_itself_between_common_and_the_targets_own_set() {
         "the declared root is empty here; what matters is that it replaced src/legacyMain"
     );
     assert_eq!(
-        chain_names(result.main_chain_of_test("jvmTest", kargo_core::target::KotlinTarget::Jvm)),
+        chain_names(result.main_ancestors_of("jvmTest", kargo_core::target::KotlinTarget::Jvm)),
         vec!["commonMain", "legacyMain", "jvmMain"],
         "a test compiles against every main set its own set sits under"
     );
@@ -477,7 +477,7 @@ fn a_test_set_the_project_does_not_have_reaches_no_main_output() {
 
     assert!(
         result
-            .main_chain_of_test("jvmTest", kargo_core::target::KotlinTarget::Jvm)
+            .main_ancestors_of("jvmTest", kargo_core::target::KotlinTarget::Jvm)
             .is_empty(),
         "an unknown name must reach nothing rather than every main set there is"
     );

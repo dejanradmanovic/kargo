@@ -26,9 +26,8 @@ pub(crate) fn assemble_units(phase: Phase<'_>) -> Vec<CompilationUnit> {
     let mut units: Vec<CompilationUnit> = Vec::new();
 
     for set in phase.main_sources.iter().filter(|set| !set.kotlin.is_empty()) {
-        let ancestors: Vec<PathBuf> = units.iter().map(|unit| unit.output_dir.clone()).collect();
+        let ancestors = ancestor_output(ctx, &set.set, &units);
         let mut unit = shared.unit(ctx, &set.set, set.kotlin.clone(), ctx.classes_dir.join(&set.set));
-        unit.resource_dirs = set.resources.clone();
         unit.compiler_args
             .extend(kargo_compiler::kotlinc::friend_paths(ctx.target, &ancestors));
         unit.classpath = [ancestors, shared.classpath.clone()].concat();
@@ -61,15 +60,36 @@ pub(crate) fn assemble_flat_unit(phase: Phase<'_>, name: &str) -> CompilationUni
     sources.extend(shared.generated_files.clone());
 
     let mut unit = shared.unit(ctx, name, sources, ctx.classes_dir.clone());
-    unit.resource_dirs = phase
-        .main_sources
-        .iter()
-        .flat_map(|set| set.resources.clone())
-        .collect();
     unit.classpath = shared.classpath.clone();
     unit.generated_sources = shared.generated_dirs.clone();
     unit.processor_jars = shared.processor_jars.clone();
     unit
+}
+
+/// Every resource root the target stages, in chain order, so the most
+/// specific source set is copied last and wins a name collision.
+///
+/// Read from the source sets rather than from the units: a set can own
+/// resources and no Kotlin, which is no unit at all, and its files still
+/// belong in the jar.
+pub(crate) fn resource_roots(ctx: &crate::BuildContext) -> Vec<PathBuf> {
+    ctx.discovered
+        .main_chain(ctx.target)
+        .into_iter()
+        .flat_map(|set| set.resource_dirs.clone())
+        .collect()
+}
+
+// The output of the sets this one sits under, which is what it resolves the
+// declarations it inherits from. Only those: a target's chain can hold two
+// sets neither of which is above the other.
+fn ancestor_output(ctx: &crate::BuildContext, set: &str, built: &[CompilationUnit]) -> Vec<PathBuf> {
+    let ancestors = ctx.discovered.main_ancestors_of(set, ctx.target);
+    built
+        .iter()
+        .filter(|unit| ancestors.iter().any(|a| a.name == unit.name))
+        .map(|unit| unit.output_dir.clone())
+        .collect()
 }
 
 // What every unit in one build shares: the jars it compiles against, the
@@ -256,9 +276,66 @@ mod tests {
     }
 
     #[test]
+    fn a_source_set_owning_only_resources_still_has_them_staged() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let mut ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        fixture::main_chain(&mut ctx, &["commonMain", "jvmMain"]);
+        let owned = tmp.path().join("src").join("commonMain").join("resources");
+        ctx.discovered.main_sources[0].resource_dirs = vec![owned.clone()];
+
+        assert!(
+            resource_roots(&ctx).contains(&owned),
+            "a set can own resources and no Kotlin, which is no unit at all -- reading the \
+             roots off the units would drop its files from the jar: {:?}",
+            resource_roots(&ctx)
+        );
+    }
+
+    #[test]
+    fn a_unit_compiles_against_only_the_sets_it_sits_under() {
+        let tmp = tempfile::tempdir().expect("a temp dir is available");
+        let mut ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        // Two groupings can name one target, which puts them in its chain
+        // without either sitting above the other.
+        let src = tmp.path().join("src");
+        ctx.discovered.main_sources = vec![
+            kargo_core::source_set::SourceSet::new("commonMain", src.clone()),
+            kargo_core::source_set::SourceSet::new("asideMain", src.clone()).with_depends_on("commonMain"),
+            kargo_core::source_set::SourceSet::new("jvmMain", src).with_depends_on("commonMain"),
+        ];
+        let cache = kargo_maven::cache::LocalCache::new(tmp.path());
+        let opts = crate::ops_build::BuildOptions::default();
+        let sources = vec![
+            fixture::source_set("commonMain", vec![tmp.path().join("Common.kt")]),
+            fixture::source_set("asideMain", vec![tmp.path().join("Aside.kt")]),
+            fixture::source_set("jvmMain", vec![tmp.path().join("Jvm.kt")]),
+        ];
+        let phase = Phase {
+            main_sources: &sources,
+            ..fixture::phase(&ctx, &cache, &opts)
+        };
+
+        let units = assemble_units(phase);
+
+        let aside = ctx.classes_dir.join("asideMain");
+        assert!(
+            !units[2].classpath.contains(&aside),
+            "jvmMain does not depend on asideMain, so resolving against it would compile code \
+             that cannot see it, and carry its output in jvmMain's fingerprint: {:?}",
+            units[2].classpath
+        );
+        assert!(
+            units[2].classpath.contains(&ctx.classes_dir.join("commonMain")),
+            "the set it does sit under still has to be there: {:?}",
+            units[2].classpath
+        );
+    }
+
+    #[test]
     fn a_unit_compiles_against_the_output_of_the_sets_above_it() {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
-        let ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        let mut ctx = fixture::context(tmp.path(), fixture::manifest(""));
+        fixture::main_chain(&mut ctx, &["commonMain", "jvmMain"]);
         let cache = kargo_maven::cache::LocalCache::new(tmp.path());
         let opts = crate::ops_build::BuildOptions::default();
         let sources = vec![

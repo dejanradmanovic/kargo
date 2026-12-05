@@ -99,6 +99,16 @@ fn reject_unplaceable_name(name: &str) -> miette::Result<()> {
              ending in 'Main' or 'Test')"
         )));
     }
+    // The name is a directory under `build/` and a marker filename under
+    // `.kargo/`, and a build cache hit clears that directory, so a name
+    // carrying a separator or a parent component would have Kargo writing to
+    // and emptying a path of the manifest's choosing.
+    if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return Err(invalid(format!(
+            "[source-sets.{name}] is not a usable name: it becomes a directory, so only \
+             letters, digits, '_' and '-' are allowed"
+        )));
+    }
     Ok(())
 }
 

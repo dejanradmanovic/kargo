@@ -242,7 +242,12 @@ pub async fn build(project_dir: &Path, opts: &BuildOptions) -> miette::Result<Bu
         ..prepared.phase(&ctx, opts)
     };
     let compilation = compile::run_main_compilation(phase)?;
-    let output_jar = package::package_output(phase, &compilation.units, compilation.compiled())?;
+    let output_jar = package::package_output(
+        phase,
+        &compilation.units,
+        &units::resource_roots(&ctx),
+        compilation.compiled(),
+    )?;
 
     if !opts.quiet {
         report_outcome(phase, &compilation, output_jar.as_deref(), start.elapsed());
@@ -397,21 +402,37 @@ mod tests {
             }
         }
 
-        /// The one unit a single-target build assembles, holding the resource
-        /// roots given.
+        /// Point `ctx.discovered` at a main chain, each set depending on the
+        /// one before it.
         ///
-        /// Packaging reads the roots off the units rather than re-deriving
-        /// them from the source sets, so a test that stages resources names
-        /// them here.
-        pub(crate) fn main_unit(
-            ctx: &BuildContext,
-            resource_dirs: Vec<PathBuf>,
-        ) -> kargo_compiler::unit::CompilationUnit {
+        /// Which sets sit above which is what decides a unit's classpath and
+        /// its friend paths, so a test about either has to say.
+        pub(crate) fn main_chain(ctx: &mut BuildContext, names: &[&str]) {
+            let src = ctx.project_dir.join("src");
+            ctx.discovered.main_sources = names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    let set = kargo_core::source_set::SourceSet::new(*name, src.clone());
+                    match i.checked_sub(1).and_then(|p| names.get(p)) {
+                        Some(parent) => set.with_depends_on(*parent),
+                        None => set,
+                    }
+                })
+                .collect();
+        }
+
+        /// The one unit a single-target build assembles.
+        ///
+        /// Resource roots are packaging's own argument rather than the unit's,
+        /// because a source set can own resources and no Kotlin, so a test
+        /// that stages resources passes them separately.
+        pub(crate) fn main_unit(ctx: &BuildContext) -> kargo_compiler::unit::CompilationUnit {
             kargo_compiler::unit::CompilationUnit {
                 name: "main".into(),
                 target: ctx.target,
                 sources: vec![],
-                resource_dirs,
+                resource_dirs: vec![],
                 classpath: vec![],
                 output_dir: ctx.classes_dir.join("main"),
                 java_target: "21".to_string(),
@@ -687,7 +708,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("a temp dir is available");
         let ctx = context(tmp.path(), manifest(""));
         let classes = ctx.classes_dir.clone();
-        let units = vec![fixture::main_unit(&ctx, vec![])];
+        let units = vec![fixture::main_unit(&ctx)];
 
         let result = result_of(ctx, units, None);
 

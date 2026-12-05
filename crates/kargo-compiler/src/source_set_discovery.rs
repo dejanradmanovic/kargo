@@ -82,19 +82,29 @@ impl DiscoveredSources {
         files_of(&self.test_chain(target))
     }
 
-    /// The main source sets a test source set compiles against, in chain
-    /// order.
+    /// The main source sets `set` compiles against, in chain order.
     ///
-    /// A test set's `depends_on` names its parent test set and its own main
-    /// set, so walking it reaches exactly the main sets that test is allowed
-    /// to see. Which is the point of asking: a unit whose classpath named
-    /// every main set would have one platform's sources in another platform's
-    /// test fingerprint.
-    pub fn main_chain_of_test(&self, test_set: &str, target: KotlinTarget) -> Vec<&SourceSet> {
-        let reached = self.reachable_from(test_set);
-        self.main_chain(target)
+    /// `set` may be a main set or a test one: a test set's `depends_on` names
+    /// its parent test set and its own main set, so the same walk answers
+    /// both. Being in a target's chain is not the same as being above a
+    /// particular set in it — two groupings can both name one target, leaving
+    /// them siblings — and a unit whose classpath named its siblings would
+    /// resolve declarations it cannot see and carry their output in its
+    /// fingerprint.
+    pub fn main_ancestors_of(&self, set: &str, target: KotlinTarget) -> Vec<&SourceSet> {
+        self.ancestors(self.main_chain(target), set)
+    }
+
+    /// The test source sets `set` compiles against, in chain order.
+    pub fn test_ancestors_of(&self, set: &str, target: KotlinTarget) -> Vec<&SourceSet> {
+        self.ancestors(self.test_chain(target), set)
+    }
+
+    fn ancestors<'a>(&self, chain: Vec<&'a SourceSet>, set: &str) -> Vec<&'a SourceSet> {
+        let reached = self.reachable_from(set);
+        chain
             .into_iter()
-            .filter(|set| reached.contains(&set.name))
+            .filter(|candidate| candidate.name != set && reached.contains(&candidate.name))
             .collect()
     }
 
