@@ -132,7 +132,24 @@ fn kmp_sample_compiles_one_unit_per_source_set() {
         );
     }
 
-    // One jar, from all three units plus the merged resources.
+    let test = kargo_ok(dir, &["test"]);
+    let output = test.combined();
+    assert!(
+        output.contains("5 tests successful"),
+        "the tests from both test source sets did not all run:\n{output}"
+    );
+    assert!(output.contains("0 tests failed"), "a sample test failed:\n{output}");
+}
+
+#[test]
+fn the_kmp_samples_jar_holds_every_unit_and_the_staged_resources() {
+    require_e2e!("the_kmp_samples_jar_holds_every_unit_and_the_staged_resources");
+    let project = copy_sample("kmp-sample");
+    let dir = project.path();
+
+    kargo_ok(dir, &["build"]);
+
+    // One jar, out of three units that each wrote to their own directory.
     let jar = variant_dir(dir, "dev").join("output").join("kmp-sample-0.1.0.jar");
     let entries = jar_entries(&jar);
     for expected in [
@@ -140,6 +157,7 @@ fn kmp_sample_compiles_one_unit_per_source_set() {
         "com/example/LegacyKt.class",
         "com/example/MainKt.class",
         "application.properties",
+        "common.properties",
         "jvm.properties",
     ] {
         assert!(
@@ -148,20 +166,18 @@ fn kmp_sample_compiles_one_unit_per_source_set() {
         );
     }
 
-    // Both sets stage a file of this name, and the more specific one wins.
+    // Both sets stage a file of this name, so the more specific one replaces
+    // the other -- a collision is resolved per file, not per key.
     let staged = jar_entry_text(&jar, "application.properties");
     assert!(
-        staged.contains("owner=jvmMain") && staged.contains("shared.only=yes"),
-        "resources did not merge most-specific-last:\n{staged}"
+        staged.contains("owner=jvmMain"),
+        "the more specific source set has to win a name collision:\n{staged}"
     );
-
-    let test = kargo_ok(dir, &["test"]);
-    let output = test.combined();
     assert!(
-        output.contains("5 tests successful"),
-        "the tests from both test source sets did not all run:\n{output}"
+        jar_entry_text(&jar, "common.properties").contains("owner=commonMain"),
+        "a file only the shared set owns still belongs in the jar, or staging is a replacement \
+         rather than a merge"
     );
-    assert!(output.contains("0 tests failed"), "a sample test failed:\n{output}");
 }
 
 #[test]
