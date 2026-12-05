@@ -220,10 +220,14 @@ compiles as a separate crate linking yours the way a real consumer does.
 
 ## Documentation
 
-Everything under `docs/` is the published book. It is end-user documentation, not the project's
-specification: it is read by people deciding whether to use Kargo and by people using it, and
-it is read without the repository beside it. Write for them.
+`docs/` is the published book, and all of it but `docs/src/contributing/` is end-user
+documentation rather than the project's specification: it is read by people deciding whether to
+use Kargo and by people using it, and it is read without the repository beside it. Write for
+them.
 
+- `docs/src/contributing/` is the one exception. Those pages are written for whoever works on
+  Kargo, so crate names, module boundaries and the reasons behind them are their subject rather
+  than a leak. Everything below is about the rest of the book.
 - Say what the tool does for the reader and what they type. Not how it is built, which module
   owns it, or what the plan is.
 - No internal vocabulary. A reader who has never opened `crates/` must not meet a type name, a
